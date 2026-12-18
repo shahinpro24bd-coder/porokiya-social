@@ -294,8 +294,15 @@ async function loadSuggestions() {
   if (!box) return;
   const users = await fetchSuggestions();
   if (!document.getElementById("suggestions")) return;
-  box.innerHTML = users.length ? users.map((u) => personRow(u)).join("")
+  box.innerHTML = users.length ? users.map((u) => personRow(u,
+      `<button class="btn small" data-sugg-add="${u.id}">Add</button>`)).join("")
     : emptyState("users", "No other people yet.<br>Invite your friends!");
+  box.querySelectorAll("[data-sugg-add]").forEach((b) => b.onclick = async () => {
+    const done = setBusy(b, "Sending");
+    try { await postJson("/api/friends/request", { userId: b.dataset.suggAdd });
+      b.textContent = "Requested"; b.disabled = true; toast("Friend request sent"); }
+    catch (e) { toast(e.message); done && done(); }
+  });
 }
 function personCard(u, actions = "") {
   return `<div class="person-card">

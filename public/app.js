@@ -65,7 +65,16 @@ async function api(path, opts = {}) {
   if (!res.ok) throw new Error(data.error || "Something went wrong");
   return data;
 }
-const postJson = (path, body, method = "POST") => api(path, { method, body: JSON.stringify(body || {}) });
+const postJson = async (path, body, method = "POST") => {
+  try { return await api(path, { method, body: JSON.stringify(body || {}) }); }
+  catch (e) {
+    if (path.startsWith("/api/auth/") && /Server error|Failed to fetch|NetworkError|Load failed/i.test(e.message)) {
+      await new Promise((r) => setTimeout(r, 900));
+      return api(path, { method, body: JSON.stringify(body || {}) });
+    }
+    throw e;
+  }
+};
 function timeAgo(ts) {
   const s = Math.max(1, (Date.now() - ts) / 1000);
   if (s < 60) return "just now";

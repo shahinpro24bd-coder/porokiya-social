@@ -1,7 +1,8 @@
 // dnjbook API — Cloudflare Pages Functions, D1 (binding DB) + KV (binding PHOTOS).
 // All SQL is parameterized. No secrets in code.
 const SESSION_DAYS = 30;
-const PBKDF2_ITERATIONS = 50000; // free Workers CPU budget; raise on paid plan
+const PBKDF2_ITERATIONS = 20000; // free Workers CPU budget; legacy hashes used 50000
+const LEGACY_PBKDF2_ITERATIONS = 50000;
 const MAX_PHOTO_BYTES = 400 * 1024; // client compresses to ~300KB first
 
 const now = () => Date.now();
@@ -23,10 +24,10 @@ async function sha256Hex(text) {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-async function hashPassword(password, saltB64) {
+async function hashPassword(password, saltB64, iterations = PBKDF2_ITERATIONS) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", hash: "SHA-256", salt: fromB64url(saltB64), iterations: PBKDF2_ITERATIONS }, key, 256);
+    { name: "PBKDF2", hash: "SHA-256", salt: fromB64url(saltB64), iterations }, key, 256);
   return b64url(new Uint8Array(bits));
 }
 function timingSafeEqual(a, b) {
@@ -117,7 +118,7 @@ const SCHEMA = [
 let schemaReady = null;
 function ensureSchema(env) {
   if (!schemaReady) {
-    schemaReady = (async () => { for (const s of SCHEMA) await env.DB.prepare(s).run(); })()
+    schemaReady = env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)))
       .catch((e) => { schemaReady = null; throw e; });
   }
   return schemaReady;
@@ -135,11 +136,16 @@ export async function handleRequest(req, env) {
     if (origin && new URL(origin).host !== url.host) return err(403, "Forbidden");
   }
   try { await ensureSchema(env); return await route(req, env, url, method, seg.slice(1)); }
-  catch (e) { console.error(e); return err(500, "Something went wrong"); }
+  catch (e) { console.error("dnjbook-api-error", e && e.stack || e); return json({ error: "Server error, please try again", detail: String((e && e.message) || e).slice(0, 200) }, 500); }
 }
 
 async function route(req, env, url, method, seg) {
   const db = env.DB;
+  if (method === "GET" && seg.join("/") === "health") {
+    const row = await db.prepare("SELECT COUNT(*) AS n FROM users").first();
+    await env.PHOTOS.get("health-check");
+    return json({ ok: true, users: row.n, time: now() });
+  }
   // ---- public photo serving (unguessable UUID ids, long cache) ----
   if (method === "GET" && seg[0] === "photo" && seg[1]) {
     const got = await env.PHOTOS.getWithMetadata(`photo:${seg[1]}`, "arrayBuffer");
@@ -178,8 +184,14 @@ async function route(req, env, url, method, seg) {
     const idf = clean(b.identifier, 120).replace(/\s+/g, ""), password = typeof b.password === "string" ? b.password.trim() : "";
     const user = await db.prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE").bind(idf, idf.toLowerCase()).first();
     if (!user) { await hashPassword(password || "x", b64url(new Uint8Array(16))); return err(401, "Account not found. Check username or email."); }
-    const hash = await hashPassword(password, user.salt);
-    if (!timingSafeEqual(hash, user.password_hash)) return err(401, "Wrong password. Try again or reset password.");
+    let hash = await hashPassword(password, user.salt);
+    if (!timingSafeEqual(hash, user.password_hash)) {
+      const legacy = await hashPassword(password, user.salt, LEGACY_PBKDF2_ITERATIONS);
+      if (!timingSafeEqual(legacy, user.password_hash)) return err(401, "Wrong password. Try again or reset password.");
+      const salt = b64url(crypto.getRandomValues(new Uint8Array(16)));
+      await db.prepare("UPDATE users SET password_hash=?, salt=? WHERE id=?")
+        .bind(await hashPassword(password, salt), salt, user.id).run();
+    }
     return json({ user: publicUser(user) }, 200, { "set-cookie": await createSession(env, user.id) });
   }
   const me = await currentUser(req, env);

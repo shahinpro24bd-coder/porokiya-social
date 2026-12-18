@@ -18,6 +18,7 @@ const DB = {
     };
     return api;
   },
+  async batch(stmts) { const out=[]; for (const st of stmts) out.push(await st.run()); return out; },
 };
 const kvStore = new Map();
 const PHOTOS = {

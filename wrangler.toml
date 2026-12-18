@@ -1,6 +1,6 @@
-# Porokiya — Cloudflare Pages configuration.
+# dnjbook — Cloudflare Pages configuration.
 # Rename the app in public/config.js (APP_NAME) — nothing else needs changing.
-name = "porokiya"
+name = "dnjbook"
 pages_build_output_dir = "public"
 compatibility_date = "2026-12-18"
 

@@ -1,4 +1,4 @@
-# Porokiya — Facebook-like social media (website + installable app)
+# dnjbook — Facebook-like social media (website + installable app)
 
 One codebase, two ways to use it:
 - **Website** on Cloudflare Pages (free, no card).
@@ -7,7 +7,7 @@ One codebase, two ways to use it:
   same session, same data on website and app — there is only one backend.
 - **Android APK (direct install):** after the live URL exists, generate a signed APK/TWA
   with [PWABuilder](https://www.pwabuilder.com) (free) and share the APK file for direct
-  install. Package id suggestion: `com.porokiya.app`. TWA prep is in
+  install. Package id suggestion: `com.dnjbook.app`. TWA prep is in
   `public/.well-known/assetlinks.json` — replace the placeholder fingerprint with the
   SHA-256 fingerprint of the signing key PWABuilder gives you, then redeploy.
   Google Play Store publishing is **not** included: it needs a $25 developer account/card.
@@ -69,7 +69,7 @@ PWA: manifest + 192/512/maskable icons, service worker caches only the app shell
 9. App install check on Android Chrome: open the URL → Install App banner → install →
    log in with the same account. iPhone: Safari → Share → Add to Home Screen.
 10. Optional APK: pwabuilder.com → enter live URL → Android package (package id
-    `com.porokiya.app`) → download signed APK → put its signing-key SHA-256 fingerprint
+    `com.dnjbook.app`) → download signed APK → put its signing-key SHA-256 fingerprint
     into `public/.well-known/assetlinks.json` → push/redeploy → share APK for direct install.
 
 Local dev (optional): `npx wrangler pages dev public --d1 DB=porokiya-db --kv PHOTOS`

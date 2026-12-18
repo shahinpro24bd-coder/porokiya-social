@@ -1,1 +1,1 @@
-[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"com.porokiya.app","sha256_cert_fingerprints":["REPLACE_WITH_SHA256_FINGERPRINT_FROM_PWABUILDER_SIGNING_KEY"]}}]
+[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"com.dnjbook.app","sha256_cert_fingerprints":["REPLACE_WITH_SHA256_FINGERPRINT_FROM_PWABUILDER_SIGNING_KEY"]}}]

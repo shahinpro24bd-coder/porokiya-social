@@ -34,7 +34,7 @@ function check(name, cond, extra = "") {
   else { failed++; failures.push(name + (extra ? " — " + extra : "")); console.log("FAIL  " + name + " " + extra); }
 }
 async function call(method, path, { body, cookie, raw, headers = {} } = {}) {
-  const req = new Request("https://porokiya.test" + path, {
+  const req = new Request("https://dnjbook.test" + path, {
     method,
     headers: { ...(body !== undefined ? { "content-type": "application/json" } : {}),
       ...(cookie ? { cookie } : {}), ...headers },
@@ -150,7 +150,7 @@ check("login with new password works", r.status === 200 && r.data.user.username 
 
 // --- PWA checks ---
 const manifest = JSON.parse(readFileSync(root + "public/manifest.webmanifest", "utf8"));
-check("manifest valid + standalone", manifest.name === "Porokiya" && manifest.display === "standalone" && !!manifest.theme_color);
+check("manifest valid + standalone", manifest.name === "dnjbook" && manifest.display === "standalone" && !!manifest.theme_color);
 for (const icon of manifest.icons) {
   const buf = readFileSync(root + "public" + icon.src);
   const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20);

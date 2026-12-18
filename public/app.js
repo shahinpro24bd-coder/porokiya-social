@@ -1,5 +1,5 @@
 "use strict";
-const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "Porokiya";
+const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
 const $app = document.getElementById("app");

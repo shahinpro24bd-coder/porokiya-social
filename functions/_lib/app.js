@@ -1,4 +1,4 @@
-// Porokiya API — Cloudflare Pages Functions, D1 (binding DB) + KV (binding PHOTOS).
+// dnjbook API — Cloudflare Pages Functions, D1 (binding DB) + KV (binding PHOTOS).
 // All SQL is parameterized. No secrets in code.
 const SESSION_DAYS = 30;
 const PBKDF2_ITERATIONS = 50000; // free Workers CPU budget; raise on paid plan

@@ -1220,8 +1220,6 @@ function reelCard(r) {
           <span class="reel-act-ic">${icon("heart")}</span><span data-reel-likecount>${r.likeCount || ""}</span></button>
         <button type="button" class="reel-act" data-reel-comments aria-label="Comments">
           <span class="reel-act-ic">${icon("comment")}</span><span data-reel-commentcount>${r.commentCount || ""}</span></button>
-        <button type="button" class="reel-act" data-reel-share aria-label="Share reel">
-          <span class="reel-act-ic">${icon("share")}</span><span>Share</span></button>
         <button type="button" class="reel-act" data-reel-mute aria-label="Toggle sound">
           <span class="reel-act-ic" data-reel-mute-ic>${icon(reelsMuted ? "mute" : "sound")}</span><span>Sound</span></button>
         ${me && me.isAdmin ? `<button type="button" class="reel-act danger" data-reel-delete aria-label="Remove reel">
@@ -1562,10 +1560,6 @@ function wireReelCards(scope) {
         btn.classList.toggle("liked", d.liked);
         countEl.textContent = d.likeCount || "";
       } catch (err) { btn.classList.toggle("liked", was); toast(err.message); }
-    };
-    card.querySelector("[data-reel-share]").onclick = async () => {
-      if (navigator.share) { try { await navigator.share({ title: APP_NAME + " Reels", url: reelUrl() }); } catch {} }
-      else { try { await navigator.clipboard.writeText(reelUrl()); toast("Reels link copied"); } catch { toast(reelUrl()); } }
     };
     card.querySelector("[data-reel-mute]").onclick = () => setReelsMuted(!reelsMuted || !reelsSoundUnlocked ? false : true);
     const soundOn = () => { if (reelsEffectiveMuted()) setReelsMuted(false); else playReel(card); };
@@ -1923,7 +1917,6 @@ function homeInlineCard(r) {
     <div class="post-actions home-video-actions">
       <button type="button" data-home-like class="${r.likedByMe ? "liked" : ""}" aria-label="Like">${icon("heart")}<span>Like</span></button>
       <button type="button" data-home-comments aria-label="Comment">${icon("comment")}<span>Comment</span></button>
-      <button type="button" data-home-share aria-label="Share">${icon("share")}<span>Share</span></button>
     </div>
   </article>`;
 }
@@ -2012,10 +2005,6 @@ function wireHomeReel(card) {
     } catch (e) { likeBtn.classList.toggle("liked", was); toast(e.message); }
   };
   card.querySelector("[data-home-comments]").onclick = () => me ? openReelComments(card, id) : promptLogin();
-  card.querySelector("[data-home-share]").onclick = async () => {
-    if (navigator.share) { try { await navigator.share({ title: APP_NAME + " Reels", url: reelUrl() }); } catch {} }
-    else { try { await navigator.clipboard.writeText(reelUrl()); toast("Reels link copied"); } catch { toast(reelUrl()); } }
-  };
 }
 // Inline FB-style video post after every 5 feed posts, cycling the
 // shuffled home reels. Inserted once per slot; realtime prepends and

@@ -56,6 +56,7 @@ const ICONS = {
   upload: '<path d="M12 16V4m0 0 4.5 4.5M12 4 7.5 8.5"/><path d="M4 16v3.5A1.5 1.5 0 0 0 5.5 21h13A1.5 1.5 0 0 0 20 19.5V16"/>',
   play: '<rect x="3" y="4.5" width="18" height="15" rx="4.5"/><path d="m10.2 9.2 5 2.8-5 2.8Z" fill="currentColor" stroke="none"/>',
   heart: '<path d="M12 20.5S4 15.5 4 9.8A4.6 4.6 0 0 1 12 6a4.6 4.6 0 0 1 8 3.8c0 5.7-8 10.7-8 10.7Z"/>',
+  clapper: '<path d="M3 9.5h18V20a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 20Z"/><path d="m3.6 5.2 16.9-2.4a1.5 1.5 0 0 1 1.7 1.2l.4 2.7-18 2.5-.4-2.7A1.5 1.5 0 0 1 3.6 5.2Z"/><path d="m7.5 4.6 2.6 4M12.5 3.9l2.6 4M17.5 3.2l2.6 4"/>',
   sound: '<path d="M4 10v4h3.5L12 18V6l-4.5 4Z"/><path d="M15.5 9.5a4 4 0 0 1 0 5M18 7a7.5 7.5 0 0 1 0 10"/>',
   mute: '<path d="M4 10v4h3.5L12 18V6l-4.5 4Z"/><path d="m16 10 5 5M21 10l-5 5"/>',
   spark: '<path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4Z"/><path d="M19 16.5l.8 2.2L22 19.5l-2.2.8L19 22.5l-.8-2.2L16 19.5l2.2-.8Z"/>',
@@ -571,11 +572,13 @@ function renderAuth(mode = "login") {
       </form>
       <div class="switchline">${signup ? `Already have an account? <a id="switch">Log in</a>`
         : `New here? <a id="switch">Create new account</a>`}</div>
+      <button type="button" class="btn gray watch-videos" id="watch-videos">${icon("play")} Watch videos — no login needed</button>
     </div></div>`;
   applyTheme(currentTheme());
   document.querySelector("[data-theme-toggle]").onclick = toggleTheme;
   const tp=document.getElementById("togglePw"); if(tp) tp.onclick=()=>{const f=document.querySelector("[name=password]"); const show=f.type==="password"; f.type=show?"text":"password"; tp.textContent=show?"Hide":"Show";};
   document.getElementById("switch").onclick = () => renderAuth(signup ? "login" : "signup");
+  document.getElementById("watch-videos").onclick = () => { location.hash = "#/reels"; route(); };
   document.getElementById("authform").onsubmit = async (e) => {
     e.preventDefault();
     const btn = e.target.querySelector("button"); btn.disabled = true;
@@ -1102,6 +1105,19 @@ const commentHtml = (c, sending = false) => `<div class="comment${sending ? " se
    Only the active/nearby reel loads its player; others unload.
    ============================================================ */
 let reelsObserver = null, reelsCursor = null, reelsLoadingMore = false, reelsPreloadTimer = null, reelsSeed = "";
+let pendingReelId = null, homeReels = [], homeReelObserver = null, homeInlineIdx = 0;
+const countedReelViews = new Set();
+function countReelView(id) {
+  if (!id || countedReelViews.has(id)) return;
+  countedReelViews.add(id);
+  postJson(`/api/reels/${id}/view`, {}).catch(() => {});
+}
+function openReel(id) {
+  pendingReelId = id || null;
+  if (location.hash.startsWith("#/reels")) route(); else location.hash = "#/reels";
+}
+const fmtCount = (n) => n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M"
+  : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K" : String(n || 0);
 // Sound: preference persists; autoplay always starts muted until the first
 // sound tap in this session (browser policy), then sound stays on.
 let reelsMuted = true, reelsSoundUnlocked = false;
@@ -1131,7 +1147,7 @@ function reelPosterUrl(embedUrl) {
     const u = new URL(embedUrl);
     if (u.hostname.includes("youtube")) {
       const id = u.pathname.split("/").filter(Boolean).pop();
-      if (id) return `https://i.ytimg.com/vi/${encodeURIComponent(id)}/hqdefault.jpg`;
+      if (id) return `https://i.ytimg.com/vi/${encodeURIComponent(id)}/maxresdefault.jpg`;
     }
   } catch {}
   return "";
@@ -1142,7 +1158,7 @@ function reelCard(r) {
   return `<article class="reel" data-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}">
     <div class="reel-stage">
       <div class="reel-placeholder" aria-hidden="true">
-        ${poster ? `<img class="reel-poster" src="${esc(poster)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
+        ${poster ? `<img class="reel-poster" src="${esc(poster)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src=this.src.replace('maxresdefault','hqdefault')}else this.remove()">` : ""}
         <span class="reel-spinner" hidden></span>
         <span class="reel-play-ic">${icon("play")}</span>
       </div>
@@ -1152,14 +1168,13 @@ function reelCard(r) {
       <div class="reel-progress" hidden><span></span></div>
       <div class="reel-credit">
         <div class="reel-creator">
-          <a class="reel-creator-main" href="${esc(r.creatorProfileUrl)}" target="_blank" rel="noopener noreferrer" title="View original creator profile">
+          <span class="reel-creator-main">
             ${creatorAvatarHtml(r)}
             <span class="reel-creator-text">
               <span class="reel-creator-name">${esc(r.creatorName)}</span>
               <span class="reel-creator-sub">Original creator${handle ? ` · ${esc(handle)}` : ""}</span>
             </span>
-          </a>
-          <a class="reel-view-profile" href="${esc(r.creatorProfileUrl)}" target="_blank" rel="noopener noreferrer">View profile</a>
+          </span>
         </div>
         ${r.caption ? `<p class="reel-caption">${linkify(r.caption)}</p>` : ""}
       </div>
@@ -1172,7 +1187,7 @@ function reelCard(r) {
           <span class="reel-act-ic">${icon("share")}</span><span>Share</span></button>
         <button type="button" class="reel-act" data-reel-mute aria-label="Toggle sound">
           <span class="reel-act-ic" data-reel-mute-ic>${icon(reelsMuted ? "mute" : "sound")}</span><span>Sound</span></button>
-        ${me.isAdmin ? `<button type="button" class="reel-act danger" data-reel-delete aria-label="Remove reel">
+        ${me && me.isAdmin ? `<button type="button" class="reel-act danger" data-reel-delete aria-label="Remove reel">
           <span class="reel-act-ic">${icon("trash")}</span><span>Remove</span></button>` : ""}
       </div>
     </div>
@@ -1198,7 +1213,7 @@ function reelAutoplaySrc(r) {
   const muted = reelsEffectiveMuted();
   if (kind === "yt") {
     url.searchParams.set("autoplay", "1"); url.searchParams.set("mute", muted ? "1" : "0");
-    url.searchParams.set("playsinline", "1"); url.searchParams.set("enablejsapi", "1");
+    url.searchParams.set("playsinline", "1"); url.searchParams.set("enablejsapi", "1"); url.searchParams.set("vq", "hd1080");
     url.searchParams.set("origin", location.origin);
     const vid = url.pathname.split("/").filter(Boolean).pop();
     if (vid) { url.searchParams.set("loop", "1"); url.searchParams.set("playlist", vid); }
@@ -1350,6 +1365,8 @@ function sendPlayCommands(card) {
   const kind = reelPlayerKind(card.dataset.embed);
   const muted = reelsEffectiveMuted();
   if (kind === "yt") {
+    postToPlayer(card, JSON.stringify({ event: "command", func: "setPlaybackQualityRange", args: ["hd1080", "hd1080"] }));
+    postToPlayer(card, JSON.stringify({ event: "command", func: "setPlaybackQuality", args: ["hd1080"] }));
     postToPlayer(card, JSON.stringify({ event: "command", func: muted ? "mute" : "unMute", args: [] }));
     if (!muted) postToPlayer(card, JSON.stringify({ event: "command", func: "setVolume", args: [100] }));
     postToPlayer(card, JSON.stringify({ event: "command", func: "playVideo", args: [] }));
@@ -1436,18 +1453,20 @@ function setActiveReel(card) {
   // THEN start this one — never two videos/sounds at the same time.
   stopAllReels(card);
   card.classList.add("active");
+  countReelView(card.dataset.reel);
   loadReelPlayer(card, true);
   // Preload next reel after active settles, so scrolling feels instant
   // without competing with the active player's first load.
   const next = cards[idx + 1];
   if (next) reelsPreloadTimer = setTimeout(() => {
     if (card.classList.contains("active")) loadReelPlayer(next, false);
-  }, 800);
+  }, 250);
   syncReelSoundUI();
 }
 // Tab/app hidden: unload ALL players so no audio can continue in the
 // background; on return, reload only the active reel.
 document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stopHomeReels();
   const active = document.querySelector(".reel.active");
   if (!active) return;
   if (document.hidden) { stopAllReels(active); unloadReelPlayer(active); }
@@ -1492,6 +1511,7 @@ function wireReelCards(scope) {
     card.dataset.wired = "1";
     const id = card.dataset.reel;
     card.querySelector("[data-reel-like]").onclick = async (e) => {
+      if (!me) return promptLogin();
       const btn = e.currentTarget;
       const was = btn.classList.contains("liked");
       btn.classList.toggle("liked", !was);
@@ -1511,7 +1531,7 @@ function wireReelCards(scope) {
     const soundOn = () => { if (reelsEffectiveMuted()) setReelsMuted(false); else playReel(card); };
     card.querySelector("[data-reel-sound-pill]").onclick = soundOn;
     card.querySelector("[data-reel-tap]").onclick = soundOn;
-    card.querySelector("[data-reel-comments]").onclick = () => openReelComments(card, id);
+    card.querySelector("[data-reel-comments]").onclick = () => me ? openReelComments(card, id) : promptLogin();
     const del = card.querySelector("[data-reel-delete]");
     if (del) del.onclick = () => confirmSheet("Remove this reel?",
       "It will disappear for the whole team. The original video stays with its creator.",
@@ -1787,6 +1807,243 @@ function openAddReel() {
     done();
   };
 }
+/* ---------- Home videos: Facebook-home style shelf + inline posts ----------
+   Creator name/avatar are plain-text credit only — never a link (owner
+   order: clicking creator profile must go nowhere). Inline players are
+   always muted; sound lives only in the Reels tab. One inline player at
+   a time, destroyed when scrolled away — sound can never mix. */
+function homePosterImg(r, cls) {
+  const poster = reelPosterUrl(r.embedUrl);
+  const hue = hueOf({ displayName: r.creatorName });
+  return `<span class="${cls}" style="background:linear-gradient(160deg,hsl(${hue},62%,42%),hsl(${(hue + 70) % 360},68%,30%))">
+    ${poster ? `<img src="${esc(poster)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src=this.src.replace('maxresdefault','hqdefault')}else this.remove()">` : ""}
+  </span>`;
+}
+function homeShelfCard(r) {
+  return `<button type="button" class="home-reel-card" data-open-reel="${r.id}" aria-label="Watch reel by ${esc(r.creatorName)}">
+    ${homePosterImg(r, "home-reel-media")}
+    <span class="home-reel-shade" aria-hidden="true"></span>
+    <span class="home-reel-views">${icon("play")}<span>${fmtCount(r.viewCount)}</span></span>
+    <span class="home-reel-text">
+      ${r.caption ? `<span class="home-reel-caption">${esc(r.caption)}</span>` : ""}
+      <span class="home-reel-creator">${esc(r.creatorName)}</span>
+    </span>
+  </button>`;
+}
+function homeShelfSkeleton() {
+  return `<section class="card home-reels" aria-hidden="true">
+    <div class="home-reels-head"><span class="home-reels-ic">${icon("clapper")}</span><h2>Reels and short videos</h2></div>
+    <div class="home-reels-row">${"<span class=\"home-reel-card skel\"></span>".repeat(5)}</div>
+  </section>`;
+}
+async function loadHomeReels() {
+  const box = document.getElementById("home-reels");
+  if (!box) return;
+  try {
+    const seed = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+    const d = await api(`/api/reels?limit=12&seed=${encodeURIComponent(seed)}`);
+    homeReels = d.reels || [];
+    if (!homeReels.length) { box.innerHTML = ""; box.hidden = true; return; }
+    box.hidden = false;
+    box.innerHTML = `<section class="card home-reels">
+      <div class="home-reels-head"><span class="home-reels-ic">${icon("clapper")}</span>
+        <h2>Reels and short videos</h2></div>
+      <div class="home-reels-row">${homeReels.map(homeShelfCard).join("")}</div>
+      <button type="button" class="home-reels-more" data-see-all-reels>See more</button>
+    </section>`;
+    box.querySelector("[data-see-all-reels]").onclick = () => { location.hash = "#/reels"; };
+    box.querySelectorAll("[data-open-reel]").forEach((b) =>
+      b.onclick = () => openReel(b.dataset.openReel));
+    insertInlineReels();
+  } catch { box.innerHTML = ""; box.hidden = true; }
+}
+function homeInlineCard(r) {
+  const handle = creatorHandle(r.creatorProfileUrl);
+  return `<article class="card home-video-post" data-home-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}">
+    <div class="home-video-head">
+      ${creatorAvatarHtml(r)}
+      <div class="who"><div class="name">${esc(r.creatorName)}</div>
+      <div class="meta"><span>Original creator${handle ? ` · ${esc(handle)}` : ""}</span><span aria-hidden="true">·</span><span>${timeAgo(r.createdAt)}</span></div></div>
+      <button type="button" class="iconbtn subtle" data-open-reel="${r.id}" aria-label="Open in Reels">${icon("dots")}</button>
+    </div>
+    ${r.caption ? `<div class="home-video-caption">${linkify(r.caption)}</div>` : ""}
+    <div class="home-video-stage">
+      ${homePosterImg(r, "home-video-poster")}
+      <div class="home-video-player"></div>
+      <button type="button" class="home-video-open" data-open-reel="${r.id}" aria-label="Watch in Reels">
+        <span class="home-video-play">${icon("play")}</span>
+        <span class="home-video-views">${icon("play")}${fmtCount(r.viewCount)}</span>
+      </button>
+    </div>
+    <div class="home-video-stats">
+      <span>${r.likeCount ? `❤️ ${fmtCount(r.likeCount)}` : ""}</span>
+      <span>${r.commentCount ? `${fmtCount(r.commentCount)} comment${r.commentCount > 1 ? "s" : ""}` : ""}</span>
+    </div>
+    <div class="post-actions home-video-actions">
+      <button type="button" data-home-like class="${r.likedByMe ? "liked" : ""}" aria-label="Like">${icon("heart")}<span>Like</span></button>
+      <button type="button" data-home-comments aria-label="Comment">${icon("comment")}<span>Comment</span></button>
+      <button type="button" data-home-share aria-label="Share">${icon("share")}<span>Share</span></button>
+    </div>
+  </article>`;
+}
+function homeMutedSrc(r) {
+  const url = new URL(r.embedUrl);
+  const kind = reelPlayerKind(r.embedUrl);
+  if (kind === "yt") {
+    url.searchParams.set("autoplay", "1"); url.searchParams.set("mute", "1");
+    url.searchParams.set("playsinline", "1"); url.searchParams.set("enablejsapi", "1");
+    url.searchParams.set("vq", "hd1080"); url.searchParams.set("origin", location.origin);
+    const vid = url.pathname.split("/").filter(Boolean).pop();
+    if (vid) { url.searchParams.set("loop", "1"); url.searchParams.set("playlist", vid); }
+  } else if (kind === "vm") {
+    url.searchParams.set("autoplay", "1"); url.searchParams.set("muted", "1"); url.searchParams.set("loop", "1");
+  }
+  return url.href;
+}
+function unloadHomeReel(card) {
+  const box = card.querySelector(".home-video-player");
+  const v = box.querySelector("video");
+  if (v) { v.pause(); v.muted = true; v.removeAttribute("src"); v.load(); }
+  const f = box.querySelector("iframe");
+  if (f) f.removeAttribute("src");
+  box.innerHTML = "";
+  card.classList.remove("playing");
+}
+function stopHomeReels(except = null) {
+  document.querySelectorAll("[data-home-reel]").forEach((c) => {
+    if (c !== except) unloadHomeReel(c);
+  });
+}
+function activateHomeReel(card) {
+  if (document.hidden || card.classList.contains("playing")) return;
+  const kind = reelPlayerKind(card.dataset.embed);
+  // Only players we can guarantee muted autoplay inline; others keep the
+  // poster + tap-to-open-Reels (their tap plays with sound there).
+  if (card.dataset.kind !== "video" && !["yt", "vm"].includes(kind)) return;
+  stopHomeReels(card);
+  const box = card.querySelector(".home-video-player");
+  if (!box.firstElementChild) {
+    if (card.dataset.kind === "video") {
+      const v = document.createElement("video");
+      v.src = card.dataset.embed; v.muted = true; v.loop = true;
+      v.playsInline = true; v.autoplay = true; v.preload = "auto";
+      v.setAttribute("playsinline", ""); v.setAttribute("aria-label", "Reel video");
+      box.appendChild(v);
+      v.play().catch(() => {});
+    } else {
+      const f = document.createElement("iframe");
+      f.src = homeMutedSrc({ embedUrl: card.dataset.embed });
+      f.title = "Reel video"; f.loading = "eager";
+      f.allow = "accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen";
+      f.allowFullscreen = true;
+      f.referrerPolicy = "strict-origin-when-cross-origin";
+      box.appendChild(f);
+    }
+  }
+  card.classList.add("playing");
+  countReelView(card.dataset.homeReel);
+}
+function observeHomeReels() {
+  if (!homeReelObserver) {
+    homeReelObserver = new IntersectionObserver((entries) => {
+      for (const en of entries) {
+        if (en.isIntersecting && en.intersectionRatio >= 0.6) activateHomeReel(en.target);
+        else if (en.intersectionRatio < 0.35) unloadHomeReel(en.target);
+      }
+    }, { threshold: [0.35, 0.6] });
+  }
+  document.querySelectorAll("[data-home-reel]:not([data-observed])").forEach((c) => {
+    c.dataset.observed = "1"; homeReelObserver.observe(c);
+  });
+}
+function wireHomeReel(card) {
+  const id = card.dataset.homeReel;
+  card.querySelectorAll("[data-open-reel]").forEach((b) =>
+    b.onclick = () => openReel(id));
+  const likeBtn = card.querySelector("[data-home-like]");
+  likeBtn.onclick = async () => {
+    if (!me) return promptLogin();
+    const was = likeBtn.classList.contains("liked");
+    likeBtn.classList.toggle("liked", !was);
+    try {
+      const d = await postJson(`/api/reels/${id}/like`, {});
+      likeBtn.classList.toggle("liked", d.liked);
+    } catch (e) { likeBtn.classList.toggle("liked", was); toast(e.message); }
+  };
+  card.querySelector("[data-home-comments]").onclick = () => me ? openReelComments(card, id) : promptLogin();
+  card.querySelector("[data-home-share]").onclick = async () => {
+    if (navigator.share) { try { await navigator.share({ title: APP_NAME + " Reels", url: reelUrl() }); } catch {} }
+    else { try { await navigator.clipboard.writeText(reelUrl()); toast("Reels link copied"); } catch { toast(reelUrl()); } }
+  };
+}
+// Inline FB-style video post after every 5 feed posts, cycling the
+// shuffled home reels. Inserted once per slot; realtime prepends and
+// load-more never duplicate a slot.
+function insertInlineReels() {
+  const list = document.getElementById("feedlist");
+  if (!list || !homeReels.length) return;
+  const posts = [...list.querySelectorAll(":scope > .post")];
+  while (posts.length >= (homeInlineIdx + 1) * 5) {
+    const slot = homeInlineIdx;
+    const anchor = posts[(slot + 1) * 5 - 1];
+    if (!anchor || list.querySelector(`[data-inline-slot="${slot}"]`)) { homeInlineIdx++; continue; }
+    const r = homeReels[slot % homeReels.length];
+    anchor.insertAdjacentHTML("afterend", homeInlineCard(r));
+    const card = anchor.nextElementSibling;
+    card.dataset.inlineSlot = String(slot);
+    wireHomeReel(card);
+    homeInlineIdx++;
+  }
+  observeHomeReels();
+}
+
+/* ---------- guest videos: open for everyone, login for actions ---------- */
+function promptLogin() {
+  toast("Log in to like and comment");
+  location.hash = "#/login";
+  renderAuth("login");
+}
+function guestShell(active) {
+  $app.innerHTML = `
+  <header class="topbar">
+    <a class="logo" href="#/" aria-label="${esc(APP_NAME)} home"><img src="/logo-mark.svg" alt=""><span>dnj<b>book</b></span></a>
+    <div class="top-actions">
+      <button class="iconbtn" data-theme-toggle aria-label="Toggle dark mode"></button>
+      <button class="btn small" id="guest-login">Log in</button>
+    </div>
+  </header>
+  <div class="layout guest-layout">
+    <main class="feedcol" id="view"></main>
+  </div>
+  <nav class="bottomnav guest-nav" aria-label="Videos">
+    <button data-go="#/" class="${active === "feed" ? "active" : ""}" aria-label="Home videos">${icon("home")}<span>Videos</span></button>
+    <button data-go="#/reels" class="${active === "reels" ? "active" : ""}" aria-label="Reels">${icon("play")}<span>Reels</span></button>
+    <button id="guest-login-nav" aria-label="Log in">${icon("user")}<span>Log in</span></button>
+  </nav>`;
+  applyTheme(currentTheme());
+  document.querySelector("[data-theme-toggle]").onclick = toggleTheme;
+  document.querySelectorAll("[data-go]").forEach((el) => (el.onclick = () => (location.hash = el.dataset.go)));
+  document.getElementById("guest-login").onclick = promptLogin;
+  document.getElementById("guest-login-nav").onclick = promptLogin;
+}
+async function viewGuestHome(view) {
+  homeReels = []; homeInlineIdx = 0;
+  view.innerHTML = `<div class="page-head feed-head"><span class="eyebrow">${esc(APP_NAME)} · Videos</span>
+      <h1>Watch videos 🎬</h1><p>Open for everyone — log in to like and comment</p></div>
+    <div id="home-reels">${homeShelfSkeleton()}</div>
+    <div id="guest-videos"></div>`;
+  await loadHomeReels();
+  const box = document.getElementById("guest-videos");
+  if (!box) return;
+  if (!homeReels.length) {
+    box.innerHTML = `<div class="card">${emptyState("play", "No videos yet.<br>Check back soon!")}</div>`;
+    return;
+  }
+  box.innerHTML = homeReels.map(homeInlineCard).join("");
+  box.querySelectorAll("[data-home-reel]").forEach(wireHomeReel);
+  observeHomeReels();
+}
+
 async function viewReels(view) {
   reelsCursor = null; reelsLoadingMore = false;
   // Fresh shuffle every time Reels is opened/refreshed: same reel should
@@ -1798,20 +2055,21 @@ async function viewReels(view) {
       <div class="reels-feed" id="reels-feed">${reelSkeleton()}</div>
       <div class="reels-head">
         <h1>Reels</h1>
-        ${me.isAdmin ? `<button class="reels-add" id="add-reel-btn" aria-label="Add reel">${icon("plus")}<span>Add</span></button>` : ""}
+        ${me && me.isAdmin ? `<button class="reels-add" id="add-reel-btn" aria-label="Add reel">${icon("plus")}<span>Add</span></button>` : ""}
       </div>
     </div>`;
   const addBtn = document.getElementById("add-reel-btn");
   if (addBtn) addBtn.onclick = openAddReel;
-  const d = await api(`/api/reels?limit=20&seed=${encodeURIComponent(reelsSeed)}`);
+  const startId = pendingReelId; pendingReelId = null;
+  const d = await api(`/api/reels?limit=20&seed=${encodeURIComponent(reelsSeed)}${startId ? `&start=${encodeURIComponent(startId)}` : ""}`);
   reelsCursor = d.nextCursor;
   const feed = document.getElementById("reels-feed");
   if (!feed) return;
   if (!d.reels.length) {
     feed.innerHTML = `<div class="card reels-empty">${emptyState("play",
-      me.isAdmin ? "No reels yet.<br>Tap <b>Add reel</b> and paste a video link — unlimited, zero storage."
+      me && me.isAdmin ? "No reels yet.<br>Tap <b>Add reel</b> and paste a video link — unlimited, zero storage."
                  : "No reels yet.<br>Your team admin will add videos here soon.")}
-      ${me.isAdmin ? `<button class="btn" id="add-reel-empty">${icon("plus")} Add first reel</button>` : ""}</div>`;
+      ${me && me.isAdmin ? `<button class="btn" id="add-reel-empty">${icon("plus")} Add first reel</button>` : ""}</div>`;
     const b = document.getElementById("add-reel-empty");
     if (b) b.onclick = openAddReel;
     return;
@@ -1831,12 +2089,13 @@ async function viewSinglePost(view, postId) {
   view.innerHTML = `<div class="single-post-head"><button class="btn gray" onclick="location.hash='#/'">${icon("back")} Back to feed</button></div>` + postCard(post);
 }
 async function viewFeed(view) {
-  feedCursor = null;
+  feedCursor = null; homeReels = []; homeInlineIdx = 0;
   const hr = new Date().getHours();
   const greet = hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
   view.innerHTML = `<div class="page-head feed-head"><span class="eyebrow">${esc(APP_NAME)} · Home</span>
       <h1>${greet}, ${esc(me.displayName.split(" ")[0])} 👋</h1><p>See what's new from your people</p></div>` +
     `<div class="stories" id="stories" hidden></div>` + composerHtml() +
+    `<div id="home-reels">${homeShelfSkeleton()}</div>` +
     `<div id="feedlist">${postSkeleton()}${postSkeleton()}</div>
     <div style="text-align:center"><button class="btn gray" id="loadmore" hidden>Load more posts</button></div>`;
   wireComposer((post) => {
@@ -1860,12 +2119,14 @@ async function viewFeed(view) {
         <span class="sname">${esc(u.displayName.split(" ")[0])}</span></div>`).join("");
     row.hidden = false;
   });
+  loadHomeReels();
   const load = async () => {
     const d = await api("/api/feed" + (feedCursor ? `?cursor=${encodeURIComponent(feedCursor)}` : ""));
     const list = document.getElementById("feedlist");
     if (!feedCursor) list.innerHTML = d.posts.length ? "" :
       `<div class="card">${emptyState("spark", "No posts yet.<br>Be the first to post something!")}</div>`;
     list.insertAdjacentHTML("beforeend", d.posts.map(postCard).join(""));
+    insertInlineReels();
     feedCursor = d.nextCursor;
     document.getElementById("loadmore").hidden = !feedCursor;
   };
@@ -2306,17 +2567,30 @@ async function route() {
   // Leaving Reels (or re-entering): destroy every player first so no
   // reel audio can leak into another tab/view.
   if (document.querySelector(".reel[data-reel]")) stopAllReels();
+  stopHomeReels();
+  if (homeReelObserver) { homeReelObserver.disconnect(); homeReelObserver = null; }
   if (reelsObserver) { reelsObserver.disconnect(); reelsObserver = null; }
   if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
   if (feedTimer) { clearInterval(feedTimer); feedTimer = null; }
+  const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  const page = parts[0] || "feed";
   if (!me) {
     try {
       const d = await api("/api/me");
       me = d.user; unreadN = d.unreadNotifications; unreadM = d.unreadMessages;
-    } catch { renderAuth("login"); return; }
+    } catch {
+      // Videos open for everyone; everything else needs login.
+      if (page === "reels" || page === "feed") {
+        guestShell(page);
+        const view = document.getElementById("view");
+        try { page === "reels" ? await viewReels(view) : await viewGuestHome(view); }
+        catch (e) { view.innerHTML = `<div class="card">${emptyState("play", esc(e.message))}</div>`; }
+        window.scrollTo(0, 0);
+        return;
+      }
+      renderAuth("login"); return;
+    }
   }
-  const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
-  const page = parts[0] || "feed";
   let active = { feed: "feed", reels: "reels", friends: "friends", messages: "messages", chat: "messages", notifications: "notifications" }[page] || "";
   if (page === "profile" && parts[1] && parts[1].toLowerCase() === me.username.toLowerCase()) active = "profile";
   if (page === "settings") active = "settings";

@@ -182,7 +182,7 @@ check("conversations list", r.data.conversations.some((c) => c.user.username ===
 
 // --- reels: external embeds, creator credit, zero storage, unlimited ---
 r = await call("GET", "/api/reels");
-check("reels require login", r.status === 401);
+check("reels list open for everyone (guest)", r.status === 200 && Array.isArray(r.data.reels));
 r = await call("POST", "/api/reels", { cookie: rinaCookie, body: { url: "https://youtu.be/dQw4w9WgXcQ", creatorName: "X", creatorProfileUrl: "https://example.com/x" } });
 check("non-admin cannot add reel", r.status === 403);
 r = await call("POST", "/api/reels/preview", { cookie: rinaCookie, body: { url: "https://youtu.be/dQw4w9WgXcQ" } });
@@ -368,7 +368,8 @@ check("reels full-screen stage + instant poster facade + delayed preload",
   appJsText.includes("i.ytimg.com/vi/") && appJsText.includes("reelsPreloadTimer") &&
   appJsText.includes('f.loading = autoplay ? "eager" : "lazy"'));
 check("reels UI has creator credit, no platform promotion labels",
-  appJsText.includes("Original creator") && appJsText.includes("View profile") &&
+  appJsText.includes("Original creator") && !appJsText.includes("View profile") &&
+  !appJsText.includes('href="${esc(r.creatorProfileUrl)}"') &&
   appJsText.includes("Fix old video links") && appJsText.includes("/api/reels/repair") &&
   !/watch on (youtube|facebook|instagram|tiktok|vimeo)/i.test(appJsText));
 
@@ -483,7 +484,7 @@ check("no-API embeds never preloaded, preload stays muted+paused",
 check("hidden tab / pagehide / route-away stop all reel audio",
   appJs.includes("unloadReelPlayer(active)") &&
   appJs.includes('addEventListener("pagehide", () => stopAllReels())') &&
-  appJs.includes("stopAllReels();\n  if (reelsObserver)"));
+  appJs.includes("stopAllReels();\n  stopHomeReels();"));
 
 // --- reels autoplay params (per provider) ---
 check("FB autoplay=true documented param, no undocumented mute", appJs.includes('url.searchParams.set("autoplay", "true")') && appJs.includes('url.searchParams.delete("mute")') && appJs.includes('"allowfullscreen", "true"'));
@@ -532,6 +533,58 @@ check("shuffled reels keep credit + counts", (allReelIds.firstPage || []).length
 check("client sends fresh seed each Reels open + load-more",
   appJs.includes("reelsSeed = Date.now()") &&
   appJs.includes("seed=${encodeURIComponent(reelsSeed)}"));
+
+
+// --- home videos (FB-home shelf + inline) + view counts + quality ---
+const startId = shuffleA1.ids[5];
+r = await call("GET", `/api/reels?limit=7&seed=session-alpha&start=${encodeURIComponent(startId)}`, { cookie: shuffleCookie });
+check("deep-link start reel comes first, shuffled rest after",
+  r.status === 200 && r.data.reels[0] && r.data.reels[0].id === startId &&
+  new Set(r.data.reels.map((x) => x.id)).size === r.data.reels.length);
+const beforeViews = (r.data.reels[0] || {}).viewCount;
+r = await call("POST", `/api/reels/${startId}/view`, { cookie: shuffleCookie, body: {} });
+check("reel view count increments + returned",
+  r.status === 200 && typeof beforeViews === "number" && r.data.viewCount === beforeViews + 1,
+  JSON.stringify(r.data));
+r = await call("GET", "/api/reels?limit=3&seed=home-check", { cookie: shuffleCookie });
+check("reels carry viewCount for home overlay",
+  r.status === 200 && r.data.reels.every((x) => typeof x.viewCount === "number"));
+check("home shelf: FB section, clapper, See more, shuffled limit 12",
+  appJs.includes("Reels and short videos") && appJs.includes('icon("clapper")') &&
+  appJs.includes("See more") && appJs.includes("/api/reels?limit=12&seed=") &&
+  appJs.includes("homeShelfSkeleton") && appJs.includes("openReel(b.dataset.openReel)"));
+check("home inline video post every 5 posts, muted-only, one at a time",
+  appJs.includes("insertInlineReels") && appJs.includes("(homeInlineIdx + 1) * 5") &&
+  appJs.includes('url.searchParams.set("mute", "1")') && appJs.includes("stopHomeReels(card)") &&
+  appJs.includes("intersectionRatio >= 0.6"));
+check("creator credit is plain text everywhere, never a link",
+  !appJs.includes("View profile") && !appJs.includes('href="${esc(r.creatorProfileUrl)}"') &&
+  appJs.includes('<span class="reel-creator-main">'));
+check("quality: hd1080 request + maxres poster + preconnect",
+  appJs.includes('url.searchParams.set("vq", "hd1080")') &&
+  appJs.includes("setPlaybackQuality") && appJs.includes("maxresdefault.jpg") &&
+  appJs.includes("reelsPreloadTimer = setTimeout") );
+
+
+// --- guest videos: open for everyone, actions need login ---
+r = await call("GET", "/api/reels?limit=5&seed=guest-check");
+check("guest can list reels, likedByMe false",
+  r.status === 200 && r.data.reels.length > 0 && r.data.reels.every((x) => x.likedByMe === false));
+const guestReelId = r.data.reels[0].id;
+r = await call("POST", `/api/reels/${guestReelId}/view`, { body: {} });
+check("guest view counts", r.status === 200 && typeof r.data.viewCount === "number");
+for (const [label, method, path, body] of [
+  ["like", "POST", `/api/reels/${guestReelId}/like`, {}],
+  ["comment", "POST", `/api/reels/${guestReelId}/comments`, { body: "hi" }],
+  ["add", "POST", "/api/reels", { url: "https://youtu.be/dQw4w9WgXcQ" }],
+  ["feed", "GET", "/api/feed", undefined],
+]) {
+  r = await call(method, path, body ? { body } : {});
+  check(`guest ${label} requires login (401)`, r.status === 401, `status=${r.status}`);
+}
+check("guest UI: Watch videos entry + login prompt on actions",
+  appJs.includes("Watch videos — no login needed") && appJs.includes("function guestShell") &&
+  appJs.includes("function promptLogin") && appJs.includes("viewGuestHome"));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

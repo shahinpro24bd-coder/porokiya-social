@@ -417,7 +417,7 @@ const REEL_INSERT = `INSERT INTO reels(id,embed_url,provider,creator_name,creato
   VALUES(?,?,?,?,?,?,?,?,?)`;
 const REEL_SELECT = `
   SELECT r.id, r.embed_url, r.provider, r.creator_name, r.creator_profile_url,
-    r.creator_avatar_url, r.caption, r.created_at,
+    r.creator_avatar_url, r.caption, r.created_at, COALESCE(r.views, 0) AS view_count,
     COALESCE(lc.n, 0) AS like_count,
     COALESCE(cc.n, 0) AS comment_count,
     (SELECT 1 FROM reel_likes l WHERE l.reel_id = r.id AND l.user_id = ?) AS liked
@@ -429,6 +429,7 @@ const shapeReel = (r) => ({
   creatorName: r.creator_name, creatorProfileUrl: r.creator_profile_url,
   creatorAvatarUrl: r.creator_avatar_url || null, caption: r.caption || "",
   createdAt: r.created_at, likeCount: r.like_count, commentCount: r.comment_count,
+  viewCount: r.view_count || 0,
   likedByMe: !!r.liked,
 });
 
@@ -480,7 +481,7 @@ const SCHEMA = [
  "CREATE INDEX IF NOT EXISTS idx_messages_pair ON messages(sender_id, receiver_id, created_at ASC)",
  "CREATE INDEX IF NOT EXISTS idx_messages_receiver ON messages(receiver_id, is_read, created_at DESC)",
  "CREATE TABLE IF NOT EXISTS rate_limits (\n  key TEXT PRIMARY KEY,\n  window_start INTEGER NOT NULL,\n  count INTEGER NOT NULL\n)",
- "CREATE TABLE IF NOT EXISTS reels (\n  id TEXT PRIMARY KEY,\n  embed_url TEXT NOT NULL,\n  provider TEXT NOT NULL,\n  creator_name TEXT NOT NULL,\n  creator_profile_url TEXT NOT NULL,\n  creator_avatar_url TEXT,\n  caption TEXT NOT NULL DEFAULT '',\n  created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  created_at INTEGER NOT NULL\n)",
+ "CREATE TABLE IF NOT EXISTS reels (\n  id TEXT PRIMARY KEY,\n  embed_url TEXT NOT NULL,\n  provider TEXT NOT NULL,\n  creator_name TEXT NOT NULL,\n  creator_profile_url TEXT NOT NULL,\n  creator_avatar_url TEXT,\n  caption TEXT NOT NULL DEFAULT '',\n  views INTEGER NOT NULL DEFAULT 0,\n  created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  created_at INTEGER NOT NULL\n)",
  "CREATE INDEX IF NOT EXISTS idx_reels_created ON reels(created_at DESC, id DESC)",
  "CREATE TABLE IF NOT EXISTS reel_likes (\n  reel_id TEXT NOT NULL REFERENCES reels(id) ON DELETE CASCADE,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  created_at INTEGER NOT NULL,\n  PRIMARY KEY (reel_id, user_id)\n)",
  "CREATE TABLE IF NOT EXISTS reel_comments (\n  id TEXT PRIMARY KEY,\n  reel_id TEXT NOT NULL REFERENCES reels(id) ON DELETE CASCADE,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  body TEXT NOT NULL,\n  created_at INTEGER NOT NULL\n)",
@@ -499,6 +500,7 @@ function ensureSchema(env) {
         "ALTER TABLE users ADD COLUMN pw_iterations INTEGER",
         "ALTER TABLE posts ADD COLUMN photo_width INTEGER",
         "ALTER TABLE posts ADD COLUMN photo_height INTEGER",
+        "ALTER TABLE reels ADD COLUMN views INTEGER NOT NULL DEFAULT 0",
       ].map(async (q) => { try { await env.DB.prepare(q).run(); } catch {} }));
     })()
       .catch((e) => { schemaReady = null; throw e; });
@@ -578,7 +580,11 @@ async function route(req, env, url, method, seg) {
     if (m) await db.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256Hex(decodeURIComponent(m[1]))).run();
     return json({ ok: true }, 200, { "set-cookie": "session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0" });
   }
-  if (!me) return err(401, "Please log in");
+  // Videos are open for everyone: guest may list reels + count a view.
+  // Like/comment/add/delete and everything else still require login.
+  const guestVideo = (method === "GET" && seg.join("/") === "reels") ||
+    (method === "POST" && seg[0] === "reels" && seg[1] && seg[2] === "view");
+  if (!me && !guestVideo) return err(401, "Please log in");
   if (method === "GET" && seg.join("/") === "me") {
     if (!me.last_seen_at || now() - me.last_seen_at > 60000) {
       await db.prepare("UPDATE users SET last_seen_at=? WHERE id=?").bind(now(), me.id).run();
@@ -869,6 +875,8 @@ async function route(req, env, url, method, seg) {
 
   // ---- reels (logged-in team only; admin adds/removes) ----
   if (method === "GET" && seg.join("/") === "reels") {
+    if (!me && !(await rateLimit(env, `pubreels:${clientIp(req)}`, 600, 3600)))
+      return err(429, "Too many requests, try later");
     const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get("limit") || "20", 10) || 20));
     const cursor = url.searchParams.get("cursor") || "";
     const seed = (url.searchParams.get("seed") || "").slice(0, 64);
@@ -885,12 +893,16 @@ async function route(req, env, url, method, seg) {
         .bind(...(snapshot ? [snapshot] : [])).all()).results;
       if (!snapshot) snapshot = idRows.length ? idRows[0].created_at : Date.now();
       const order = shuffledIds(idRows.map((x) => x.id), seed);
+      // Deep-link from Home shelf: tapped reel first, shuffled rest after.
+      const startId = (url.searchParams.get("start") || "").slice(0, 64);
+      const si = startId ? order.indexOf(startId) : -1;
+      if (si > 0) { order.splice(si, 1); order.unshift(startId); }
       const pageIds = order.slice(offset, offset + limit);
       let page = [];
       if (pageIds.length) {
         const rows = (await db.prepare(
           `${REEL_SELECT} WHERE r.id IN (${pageIds.map(() => "?").join(",")})`)
-          .bind(me.id, ...pageIds).all()).results;
+          .bind(me ? me.id : "", ...pageIds).all()).results;
         const byId = new Map(rows.map((x) => [x.id, x]));
         page = pageIds.map((id) => byId.get(id)).filter(Boolean);
       }
@@ -902,9 +914,9 @@ async function route(req, env, url, method, seg) {
     if (cursor.includes("_")) {
       const [ct, cid] = cursor.split(/_(.+)/);
       rows = (await db.prepare(`${REEL_SELECT} WHERE r.created_at < ? OR (r.created_at = ? AND r.id < ?)
-        ORDER BY r.created_at DESC, r.id DESC LIMIT ?`).bind(me.id, Number(ct), Number(ct), cid, limit + 1).all()).results;
+        ORDER BY r.created_at DESC, r.id DESC LIMIT ?`).bind(me ? me.id : "", Number(ct), Number(ct), cid, limit + 1).all()).results;
     } else {
-      rows = (await db.prepare(`${REEL_SELECT} ORDER BY r.created_at DESC, r.id DESC LIMIT ?`).bind(me.id, limit + 1).all()).results;
+      rows = (await db.prepare(`${REEL_SELECT} ORDER BY r.created_at DESC, r.id DESC LIMIT ?`).bind(me ? me.id : "", limit + 1).all()).results;
     }
     const page = rows.slice(0, limit);
     const last = page[page.length - 1];
@@ -1018,6 +1030,11 @@ async function route(req, env, url, method, seg) {
       if (!me.is_admin) return err(403, "Admin only");
       await db.prepare("DELETE FROM reels WHERE id=?").bind(reel.id).run();
       return json({ ok: true });
+    }
+    if (method === "POST" && seg[2] === "view") {
+      await db.prepare("UPDATE reels SET views = COALESCE(views, 0) + 1 WHERE id=?").bind(reel.id).run();
+      const n = await db.prepare("SELECT COALESCE(views, 0) AS n FROM reels WHERE id=?").bind(reel.id).first();
+      return json({ viewCount: n.n });
     }
     if (method === "POST" && seg[2] === "like") {
       const existing = await db.prepare("SELECT 1 AS x FROM reel_likes WHERE reel_id=? AND user_id=?").bind(reel.id, me.id).first();

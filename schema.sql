@@ -118,6 +118,7 @@ CREATE TABLE IF NOT EXISTS reels (
   creator_profile_url TEXT NOT NULL,
   creator_avatar_url TEXT,
   caption TEXT NOT NULL DEFAULT '',
+  views INTEGER NOT NULL DEFAULT 0,
   created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_at INTEGER NOT NULL
 );

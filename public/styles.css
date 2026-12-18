@@ -47,6 +47,7 @@ svg.ic{width:22px;height:22px;flex:none}
 .iconbtn{position:relative;width:44px;height:44px;border-radius:50%;background:var(--surface-2);
   display:flex;align-items:center;justify-content:center;color:var(--text);transition:.2s}
 .iconbtn:hover{background:var(--surface-3);transform:translateY(-1px)}
+.badge[hidden]{display:none!important}
 .badge{position:absolute;top:-3px;right:-3px;min-width:19px;height:19px;border-radius:10px;background:var(--red);
   color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px;
   border:2px solid var(--surface)}
@@ -102,7 +103,7 @@ svg.ic{width:22px;height:22px;flex:none}
   padding:13px 16px;margin-bottom:12px;outline:0;transition:.2s;min-height:48px}
 .field:focus{border-color:var(--blue);box-shadow:0 0 0 4px rgba(24,119,242,.14)}
 label.flabel{font-size:13px;font-weight:600;color:var(--muted);display:block;margin:10px 0 5px}
-.empty{text-align:center;color:var(--muted);padding:36px 16px;line-height:1.55}
+.empty{text-align:center;color:var(--text);opacity:.78;font-weight:500;padding:36px 16px;line-height:1.55}
 .empty .empty-ic{width:64px;height:64px;margin:0 auto 14px;border-radius:50%;background:var(--surface-2);
   display:flex;align-items:center;justify-content:center;color:var(--muted)}
 .empty .empty-ic svg{width:30px;height:30px}
@@ -169,7 +170,7 @@ label.flabel{font-size:13px;font-weight:600;color:var(--muted);display:block;mar
   background:linear-gradient(120deg,var(--blue),#0ea5e9 55%,var(--orange));
   background-size:cover;background-position:center;margin:-20px -20px 0}
 .profile-head{display:flex;gap:18px;align-items:flex-end;margin-top:-48px;flex-wrap:wrap;padding:0 4px}
-.profile-head .grow{flex:1;min-width:190px;padding-bottom:8px}
+.profile-head .grow{flex:1;min-width:190px;padding:58px 0 8px}
 .profile-head h1{margin:0;font-size:29px;letter-spacing:-.5px}
 .stat-row{display:flex;gap:22px;margin-top:14px;flex-wrap:wrap}
 .stat{text-align:left}

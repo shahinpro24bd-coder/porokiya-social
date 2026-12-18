@@ -286,6 +286,74 @@ check("bulk reels carry creator credit", r.data.reels.some((x) => x.creatorName 
 r = await call("GET", `/api/reels?limit=20&cursor=${encodeURIComponent(r.data.nextCursor)}`, { cookie: rinaCookie });
 check("pagination still works after bulk (page 2 = 10)", r.status === 200 && r.data.reels.length === 10,
   JSON.stringify({ n: r.data.reels?.length }));
+// --- FB share links: resolve to canonical before storing + repair old rows ---
+// Mocked redirect resolution: share/fb.watch hops land on canonical pages,
+// canonical pages serve og meta; "broken" share links never resolve.
+env.__fetch = async (url) => {
+  const s = String(url);
+  const page = (finalUrl, title) => ({ ok: true, url: finalUrl,
+    text: async () => `<meta property="og:title" content="${title}">` });
+  if (s.includes("/share/v/abc123")) return page("https://www.facebook.com/reel/1234567890123/?mibextid=x", "Share Caption");
+  if (s.includes("/share/r/bulk999")) return page("https://www.facebook.com/somepage/videos/555000111222/", "Bulk Share Caption");
+  if (s.includes("/share/v/repair1")) return page("https://www.facebook.com/reel/777000111222/", "Repaired Caption");
+  if (s.includes("fb.watch/xyz789")) return page("https://www.facebook.com/watch/?v=987654321098&ref=share", "Watch Caption");
+  if (s.includes("fb.watch/repair2")) return page("https://www.facebook.com/otherpage/videos/888000111222/", "Repaired Watch");
+  if (s.includes("/share/")) return { ok: true, url: "https://www.facebook.com/login/?next=%2Fshare%2Fv%2Fbroken",
+    text: async () => "<html>login wall</html>" };
+  if (s.includes("facebook.com/reel/1234567890123")) return page(s, "Share Caption");
+  if (s.includes("facebook.com/reel/777000111222")) return page(s, "Repaired Caption");
+  if (s.includes("facebook.com/watch")) return page(s, "Watch Caption");
+  if (s.includes("facebook.com/somepage/videos/")) return page(s, "Bulk Share Caption");
+  return { ok: false, url: s, text: async () => "" };
+};
+r = await call("POST", "/api/reels/preview", { cookie: shahinCookie, body: { url: "https://www.facebook.com/share/v/abc123/" } });
+check("share link preview resolves to canonical reel embed + auto caption", r.status === 200 &&
+  decodeURIComponent(r.data.embedUrl).includes("href=https://www.facebook.com/reel/1234567890123") &&
+  !r.data.embedUrl.includes("share") && r.data.caption === "Share Caption", JSON.stringify(r.data));
+r = await call("POST", "/api/reels", { cookie: shahinCookie, body: { url: "https://fb.watch/xyz789/" } });
+check("fb.watch add stores canonical watch embed, never the share link", r.status === 201 &&
+  decodeURIComponent(r.data.reel.embedUrl).includes("href=https://www.facebook.com/watch?v=987654321098") &&
+  !r.data.reel.embedUrl.includes("fb.watch"), JSON.stringify(r.data));
+r = await call("POST", "/api/reels/preview", { cookie: shahinCookie, body: { url: "https://www.facebook.com/share/r/broken1/" } });
+check("unresolvable share link rejected with direct-link guidance", r.status === 400 &&
+  /direct video link/i.test(r.data.error), JSON.stringify(r.data));
+r = await call("POST", "/api/reels/bulk", { cookie: shahinCookie, body: { items: [
+  { url: "https://www.facebook.com/share/r/bulk999/" },
+  { url: "https://www.facebook.com/share/v/broken2/" },
+] } });
+check("bulk share links: resolved added, unresolvable failed with reason", r.status === 201 &&
+  r.data.added === 1 && r.data.failed.length === 1 && /direct video link/i.test(r.data.failed[0].error),
+  JSON.stringify(r.data));
+// repair: seed pre-fix rows exactly as production stored them
+const fbEmbed = (href) => `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(href)}&show_text=false`;
+const seedReel = (id, embedUrl, caption = "") =>
+  DB.prepare("INSERT INTO reels(id,embed_url,provider,creator_name,creator_profile_url,creator_avatar_url,caption,created_by,created_at) VALUES(?,?,?,?,?,NULL,?,?,?)")
+    .bind(id, embedUrl, "facebook", "Creator", "https://example.com/@creator", caption, shahinId, Date.now()).run();
+await seedReel("old-share-1", fbEmbed("https://www.facebook.com/share/v/repair1/"));
+await seedReel("old-share-2", fbEmbed("https://fb.watch/repair2/"), "keep me");
+await seedReel("old-share-3", fbEmbed("https://www.facebook.com/share/v/broken3/"));
+await seedReel("old-canon-1", fbEmbed("https://www.facebook.com/reel/1234567890123"), "already fine");
+r = await call("POST", "/api/reels/repair", { cookie: rinaCookie, body: {} });
+check("non-admin cannot repair reels", r.status === 403);
+r = await call("POST", "/api/reels/repair", { cookie: shahinCookie, body: {} });
+check("repair fixes share rows, honest failed count", r.status === 200 &&
+  r.data.checked === 3 && r.data.fixed === 2 && r.data.failed === 1, JSON.stringify(r.data));
+const repaired1 = sqlite.prepare("SELECT embed_url, caption FROM reels WHERE id='old-share-1'").get();
+const repaired2 = sqlite.prepare("SELECT embed_url, caption FROM reels WHERE id='old-share-2'").get();
+const untouched = sqlite.prepare("SELECT embed_url, caption FROM reels WHERE id='old-canon-1'").get();
+check("repair rewrites embed to canonical + fills empty caption",
+  decodeURIComponent(repaired1.embed_url).includes("href=https://www.facebook.com/reel/777000111222") &&
+  repaired1.caption === "Repaired Caption", JSON.stringify(repaired1));
+check("repair keeps admin caption, canonicalizes fb.watch row",
+  decodeURIComponent(repaired2.embed_url).includes("href=https://www.facebook.com/otherpage/videos/888000111222") &&
+  repaired2.caption === "keep me", JSON.stringify(repaired2));
+check("repair never touches already-canonical rows",
+  untouched.embed_url === fbEmbed("https://www.facebook.com/reel/1234567890123") && untouched.caption === "already fine");
+r = await call("POST", "/api/reels/repair", { cookie: shahinCookie, body: {} });
+check("repair is idempotent (only unfixable row rechecked)", r.status === 200 &&
+  r.data.checked === 1 && r.data.fixed === 0 && r.data.failed === 1, JSON.stringify(r.data));
+env.__fetch = async () => { throw new Error("offline in tests"); };
+
 // portrait centering + stale preview regression guards (CSS/JS specificity)
 const cssText = readFileSync(root + "public/styles.css", "utf8");
 const appJsText = readFileSync(root + "public/app.js", "utf8");
@@ -301,6 +369,7 @@ check("reels full-screen stage + instant poster facade + delayed preload",
   appJsText.includes('f.loading = autoplay ? "eager" : "lazy"'));
 check("reels UI has creator credit, no platform promotion labels",
   appJsText.includes("Original creator") && appJsText.includes("View profile") &&
+  appJsText.includes("Fix old video links") && appJsText.includes("/api/reels/repair") &&
   !/watch on (youtube|facebook|instagram|tiktok|vimeo)/i.test(appJsText));
 
 // --- admin guard ---
@@ -402,6 +471,19 @@ check("youtube loop params", appJs.includes('"loop", "1"') && appJs.includes('"p
 check("unmute reload fallback", appJs.includes("soundConfirmed") && appJs.includes("reloadReelIframe"));
 check("visibility pause/resume", appJs.includes('addEventListener("visibilitychange"'));
 check("observer active threshold 0.6", appJs.includes("intersectionRatio >= 0.6"));
+// one video / one sound: hard-stop destruction, never pause-command trust
+check("scroll destroys previous player before starting next",
+  appJs.includes("stopAllReels(card)") &&
+  appJs.indexOf("stopAllReels(card)") < appJs.indexOf("loadReelPlayer(card, true);\n  // Preload next"));
+check("non-active iframe src removed (FB/IG/TikTok fully unloaded)",
+  appJs.includes('f.removeAttribute("src")') && appJs.includes("box.innerHTML = \"\""));
+check("no-API embeds never preloaded, preload stays muted+paused",
+  appJs.includes("reelPreloadSrc") && appJs.includes('url.searchParams.set("autoplay", "0")') &&
+  appJs.includes('!["yt", "vm"].includes(reelPlayerKind(embedUrl))) return'));
+check("hidden tab / pagehide / route-away stop all reel audio",
+  appJs.includes("unloadReelPlayer(active)") &&
+  appJs.includes('addEventListener("pagehide", () => stopAllReels())') &&
+  appJs.includes("stopAllReels();\n  if (reelsObserver)"));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

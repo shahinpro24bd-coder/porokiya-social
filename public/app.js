@@ -1214,10 +1214,23 @@ function reloadReelIframe(card) {
   card.classList.remove("ready");
   if (spinner) spinner.hidden = false;
   f.addEventListener("load", () => {
+    if (!card.classList.contains("active")) return; // scrolled away: stay silent
     card.classList.add("ready"); if (spinner) spinner.hidden = true;
     sendPlayCommands(card);
   }, { once: true });
   f.src = reelAutoplaySrc({ embedUrl: card.dataset.embed });
+}
+// Preloaded next reel: player present but guaranteed muted + paused.
+// Only API players (yt/vm) and direct files may preload; FB/IG/TikTok
+// embeds have no pause API and some self-autoplay on load, so they are
+// never preloaded — poster only until they become the active reel.
+function reelPreloadSrc(embedUrl) {
+  const url = new URL(embedUrl);
+  const kind = reelPlayerKind(embedUrl);
+  url.searchParams.set("autoplay", "0");
+  if (kind === "yt") url.searchParams.set("mute", "1");
+  if (kind === "vm") url.searchParams.set("muted", "1");
+  return url.href;
 }
 function loadReelPlayer(card, autoplay) {
   const box = card.querySelector(".reel-player");
@@ -1232,14 +1245,18 @@ function loadReelPlayer(card, autoplay) {
     }
     return;
   }
+  const embedUrl = card.dataset.embed;
+  // No-API embeds are never preloaded: they cannot be reliably paused/muted.
+  if (!autoplay && card.dataset.kind !== "video" &&
+      !["yt", "vm"].includes(reelPlayerKind(embedUrl))) return;
   const spinner = card.querySelector(".reel-spinner");
   if (spinner && autoplay) spinner.hidden = false;
   const ready = () => { card.classList.add("ready"); if (spinner) spinner.hidden = true; };
-  const embedUrl = card.dataset.embed;
   if (card.dataset.kind === "video") {
     const v = document.createElement("video");
     v.src = embedUrl; v.playsInline = true; v.loop = true;
-    v.muted = reelsEffectiveMuted(); v.volume = 1; v.preload = "auto";
+    v.muted = true; v.volume = 1; // preload always muted; activation sets real state
+    v.preload = autoplay ? "auto" : "metadata";
     v.setAttribute("aria-label", "Reel video");
     v.addEventListener("timeupdate", () => {
       const bar = card.querySelector(".reel-progress");
@@ -1251,7 +1268,7 @@ function loadReelPlayer(card, autoplay) {
     if (autoplay) playReel(card);
   } else {
     const f = document.createElement("iframe");
-    f.src = autoplay ? reelAutoplaySrc({ embedUrl }) : embedUrl;
+    f.src = autoplay ? reelAutoplaySrc({ embedUrl }) : reelPreloadSrc(embedUrl);
     f.title = "Reel video";
     f.loading = autoplay ? "eager" : "lazy";
     f.addEventListener("load", () => {
@@ -1270,11 +1287,24 @@ function loadReelPlayer(card, autoplay) {
 function unloadReelPlayer(card) {
   const box = card.querySelector(".reel-player");
   const v = box.querySelector("video");
-  if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
+  if (v) { v.pause(); v.muted = true; v.removeAttribute("src"); v.load(); }
+  const f = box.querySelector("iframe");
+  if (f) f.removeAttribute("src"); // kill playback/audio before detaching
   box.innerHTML = "";
-  card.classList.remove("loaded", "active", "ready", "blocked");
+  // "active" is managed by setActiveReel/visibility, not here, so a hidden
+  // tab can unload everything and still know which reel to resume.
+  card.classList.remove("loaded", "ready", "blocked");
   const spinner = card.querySelector(".reel-spinner");
   if (spinner) spinner.hidden = true;
+}
+// One video, one sound — guaranteed by destruction, not by pause commands
+// (which can be lost before a player is ready, and FB/IG/TikTok have none).
+// Every non-active reel's player is fully unloaded before the next starts.
+function stopAllReels(except = null) {
+  clearTimeout(reelsPreloadTimer);
+  document.querySelectorAll(".reel[data-reel]").forEach((c) => {
+    if (c !== except) { c.classList.remove("active"); unloadReelPlayer(c); }
+  });
 }
 function postToPlayer(card, msg) {
   const f = card.querySelector("iframe");
@@ -1302,6 +1332,7 @@ function sendPlayCommands(card) {
   }
 }
 function playReel(card) {
+  if (!card.classList.contains("active") || document.hidden) return;
   const v = card.querySelector("video");
   if (v) {
     v.muted = reelsEffectiveMuted(); v.volume = 1;
@@ -1320,18 +1351,11 @@ function playReel(card) {
   }, ms));
 }
 function pauseReel(card) {
-  const v = card.querySelector("video");
-  if (v) { v.pause(); return; }
-  const kind = reelPlayerKind(card.dataset.embed);
-  if (kind === "yt") postToPlayer(card, JSON.stringify({ event: "command", func: "pauseVideo", args: [] }));
-  else if (kind === "vm") postToPlayer(card, JSON.stringify({ method: "pause" }));
-  // No-API embeds keep playing in background if merely paused-by-scroll;
-  // previous/next are kept loaded, so mute them via reload only if unmuted.
-  else if (!reelsEffectiveMuted() && card.querySelector("iframe")) {
-    const f = card.querySelector("iframe");
-    f.src = card.dataset.embed; // stops playback; reloads with autoplay on return
-    card.classList.remove("ready");
-  }
+  // Hard stop: unload the player entirely. A pause postMessage can be lost
+  // (player not ready yet) and FB/IG/TikTok have no pause API at all — the
+  // only way to guarantee the previous sound is gone before the next reel
+  // starts is to destroy its iframe/video element.
+  unloadReelPlayer(card);
 }
 function syncReelSoundUI() {
   document.querySelectorAll("[data-reel-mute-ic]").forEach((el) =>
@@ -1376,13 +1400,11 @@ function setReelsMuted(muted) {
 function setActiveReel(card) {
   const cards = [...document.querySelectorAll(".reel[data-reel]")];
   const idx = cards.indexOf(card);
-  clearTimeout(reelsPreloadTimer);
-  cards.forEach((c, i) => {
-    if (c === card) { c.classList.add("active"); loadReelPlayer(c, true); }
-    else if (i === idx - 1) { c.classList.remove("active"); pauseReel(c); } // previous kept, paused
-    else if (i === idx + 1) { c.classList.remove("active"); pauseReel(c); } // next: delayed preload below
-    else unloadReelPlayer(c); // far reels: zero player, zero bandwidth
-  });
+  // FIRST destroy every other player (previous sound stops instantly),
+  // THEN start this one — never two videos/sounds at the same time.
+  stopAllReels(card);
+  card.classList.add("active");
+  loadReelPlayer(card, true);
   // Preload next reel after active settles, so scrolling feels instant
   // without competing with the active player's first load.
   const next = cards[idx + 1];
@@ -1391,13 +1413,15 @@ function setActiveReel(card) {
   }, 800);
   syncReelSoundUI();
 }
-// Pause when tab/app hidden, resume active reel on return.
+// Tab/app hidden: unload ALL players so no audio can continue in the
+// background; on return, reload only the active reel.
 document.addEventListener("visibilitychange", () => {
   const active = document.querySelector(".reel.active");
   if (!active) return;
-  if (document.hidden) pauseReel(active);
-  else if (location.hash.startsWith("#/reels")) playReel(active);
+  if (document.hidden) { stopAllReels(active); unloadReelPlayer(active); }
+  else if (location.hash.startsWith("#/reels")) loadReelPlayer(active, true);
 });
+window.addEventListener("pagehide", () => stopAllReels());
 async function loadMoreReels() {
   if (!reelsCursor || reelsLoadingMore) return;
   reelsLoadingMore = true;
@@ -1547,6 +1571,10 @@ function openAddReel() {
         <button type="button" class="active" data-reel-mode="single" role="tab" aria-selected="true">Single</button>
         <button type="button" data-reel-mode="bulk" role="tab" aria-selected="false">Bulk add</button>
       </div>
+      <div class="reel-repair">
+        <button type="button" class="btn gray" id="reel-repair-btn">${icon("check")} Fix old video links</button>
+        <div id="reel-repair-result" class="bulk-result" hidden></div>
+      </div>
       <form id="add-reel-form" novalidate>
         <label class="flabel" for="reel-url">Paste video link</label>
         <input class="field reel-link-field" id="reel-url" name="url" type="url" placeholder="https://… just the link, that's it" required autocomplete="off">
@@ -1604,6 +1632,30 @@ function openAddReel() {
       bulkForm.hidden = !bulk;
     };
   });
+  bd.querySelector("#reel-repair-btn").onclick = async (e) => {
+    const btn = e.currentTarget;
+    const done = setBusy(btn, "Fixing old links…"); if (!done) return;
+    const box = bd.querySelector("#reel-repair-result");
+    box.hidden = false;
+    box.innerHTML = `<p class="bulk-note">Checking old reels and fixing their video links…</p>`;
+    try {
+      const d = await postJson("/api/reels/repair", {});
+      box.innerHTML = `
+        <div class="bulk-summary">
+          <span class="bulk-stat"><b>${d.checked}</b> checked</span>
+          <span class="bulk-stat ok"><b>${d.fixed}</b> fixed</span>
+          <span class="bulk-stat ${d.failed ? "bad" : ""}"><b>${d.failed}</b> could not fix</span>
+        </div>
+        ${d.failed ? `<p class="bulk-note">Some links could not be opened automatically. Re-add those videos with their direct video link.</p>` : ""}`;
+      if (d.fixed) {
+        toast(`${d.fixed} reel${d.fixed === 1 ? "" : "s"} fixed ✓`);
+        if (location.hash.startsWith("#/reels")) route();
+      }
+    } catch (err) {
+      box.innerHTML = `<p class="bulk-note">${esc(err.message)}</p>`;
+    }
+    done();
+  };
   const form = singleForm;
   const errBox = bd.querySelector("#reel-form-error");
   const showErr = (m) => { errBox.textContent = m; errBox.hidden = !m; };
@@ -2216,8 +2268,9 @@ async function viewAdmin(view) {
 
 /* ---------- router ---------- */
 async function route() {
-  const activeReel = document.querySelector(".reel.active");
-  if (activeReel && !location.hash.startsWith("#/reels")) pauseReel(activeReel);
+  // Leaving Reels (or re-entering): destroy every player first so no
+  // reel audio can leak into another tab/view.
+  if (document.querySelector(".reel[data-reel]")) stopAllReels();
   if (reelsObserver) { reelsObserver.disconnect(); reelsObserver = null; }
   if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
   if (feedTimer) { clearInterval(feedTimer); feedTimer = null; }

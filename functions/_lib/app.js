@@ -169,6 +169,45 @@ function parseHttpsUrl(raw, max = 1000) {
 const isPrivateHost = (host) =>
   host === "localhost" || host.endsWith(".local") || host === "::1" ||
   /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.)/.test(host);
+const FB_HOSTS = new Set(["facebook.com", "m.facebook.com", "web.facebook.com"]);
+// Canonical video/reel URL the official embed player accepts. Share links
+// (/share/v/…, /share/r/…, fb.watch/…) are NOT canonical: embedding them in
+// plugins/video.php shows "Video unavailable", so they must be resolved to
+// one of these forms first (see resolveFacebookShare below).
+function canonicalFacebookUrl(raw, depth = 0) {
+  if (depth > 3) return null;
+  let u;
+  try { u = new URL(String(raw || ""), "https://www.facebook.com"); } catch { return null; }
+  const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  if (!FB_HOSTS.has(host)) return null;
+  // Login wall: /login/?next=<encoded canonical>
+  const next = u.searchParams.get("next");
+  if ((u.pathname.startsWith("/login") || u.pathname === "/") && next)
+    return canonicalFacebookUrl(next, depth + 1);
+  const seg = u.pathname.split("/").filter(Boolean)
+    .map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
+  if (seg[0] === "reel" && /^\d{5,}$/.test(seg[1] || ""))
+    return `https://www.facebook.com/reel/${seg[1]}`;
+  if (seg[0] === "watch" && /^\d{5,}$/.test(u.searchParams.get("v") || ""))
+    return `https://www.facebook.com/watch?v=${u.searchParams.get("v")}`;
+  const vi = seg.indexOf("videos");
+  if (vi >= 0) {
+    const id = [...seg.slice(vi + 1)].reverse().find((x) => /^\d{5,}$/.test(x));
+    if (id) {
+      const page = vi > 0 && /^[\w.\-]+$/.test(seg[0]) &&
+        !["share", "watch", "reel", "profile.php"].includes(seg[0]) ? seg[0] : "";
+      return page ? `https://www.facebook.com/${page}/videos/${id}`
+        : `https://www.facebook.com/watch?v=${id}`;
+    }
+  }
+  return null;
+}
+const isFacebookShareUrl = (u) => {
+  const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  const seg = u.pathname.split("/").filter(Boolean);
+  return host === "fb.watch" ||
+    (FB_HOSTS.has(host) && seg[0] === "share" && ["v", "r"].includes(seg[1]) && !!seg[2]);
+};
 function normalizeReelUrl(raw) {
   const u = parseHttpsUrl(raw);
   if (!u) return null;
@@ -203,14 +242,16 @@ function normalizeReelUrl(raw) {
     if (!["reel", "p", "tv"].includes(kind) || !/^[A-Za-z0-9_-]{5,30}$/.test(code)) return null;
     return { provider: "instagram", embedUrl: `https://www.instagram.com/${kind}/${code}/embed/` };
   }
-  if (host === "facebook.com" || host === "m.facebook.com" || host === "web.facebook.com" || host === "fb.watch") {
-    const ok = host === "fb.watch" ? seg.length >= 1
-      : seg[0] === "watch" ? !!u.searchParams.get("v")
-      : seg[0] === "reel" || seg.includes("videos") || (seg[0] === "share" && seg[1] === "v");
-    if (!ok) return null;
-    const href = host === "fb.watch" ? `https://fb.watch/${seg.join("/")}/`
-      : `https://www.facebook.com${u.pathname}${seg[0] === "watch" ? `?v=${encodeURIComponent(u.searchParams.get("v"))}` : ""}`;
-    return { provider: "facebook",
+  if (FB_HOSTS.has(host) || host === "fb.watch") {
+    if (isFacebookShareUrl(u)) {
+      // Accepted, but must be resolved to a canonical URL before storing —
+      // the embed player rejects share links ("Video unavailable").
+      return { provider: "facebook", needsResolve: true, sourceUrl: u.href,
+        embedUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(u.href)}&show_text=false` };
+    }
+    const href = canonicalFacebookUrl(u.href);
+    if (!href) return null;
+    return { provider: "facebook", sourceUrl: href,
       embedUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(href)}&show_text=false` };
   }
   if (host === "tiktok.com" || host === "m.tiktok.com") {
@@ -234,7 +275,8 @@ async function fetchWithTimeout(env, url, ms = 4000) {
   const timer = setTimeout(() => ctrl.abort(), ms);
   try {
     return await fn(url, { signal: ctrl.signal, redirect: "follow",
-      headers: { "user-agent": "Mozilla/5.0 (compatible; dnjbook/1.0)", accept: "application/json,text/html" } });
+      headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
+        accept: "application/json,text/html", "accept-language": "en-US,en;q=0.9" } });
   } finally { clearTimeout(timer); }
 }
 const decodeEntities = (t) => String(t || "")
@@ -247,6 +289,35 @@ function handleFromUrl(u, provider) {
   if (provider === "instagram" && seg.length >= 3 && ["reel", "reels", "p", "tv"].includes(seg[1])) return seg[0];
   if (provider === "facebook" && seg[0] && !["watch", "reel", "share", "profile.php"].includes(seg[0])) return seg[0];
   return "";
+}
+// Resolve a share link to its canonical video/reel URL by following the
+// redirect server-side. Falls back to the page's og:url / canonical meta
+// when the final URL is a login wall. Returns null when it cannot resolve
+// (FB blocks some server fetches / requires login for some links).
+async function resolveFacebookShare(env, rawUrl) {
+  const direct = canonicalFacebookUrl(rawUrl);
+  if (direct) return direct;
+  try {
+    const res = await fetchWithTimeout(env, rawUrl, 5000);
+    if (!res) return null;
+    const fromFinal = canonicalFacebookUrl(res.url || "");
+    if (fromFinal) return fromFinal;
+    if (typeof res.text === "function") {
+      const html = (await res.text()).slice(0, 300000);
+      const metaUrl = (prop) => {
+        const m = html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]+content=["']([^"']*)["']`, "i")) ||
+                  html.match(new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+(?:property|name)=["']${prop}["']`, "i"));
+        return m ? decodeEntities(m[1]) : "";
+      };
+      const canonTag = html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']*)["']/i) ||
+                       html.match(/<link[^>]+href=["']([^"']*)["'][^>]+rel=["']canonical["']/i);
+      for (const candidate of [metaUrl("og:url"), canonTag ? decodeEntities(canonTag[1]) : ""]) {
+        const found = canonicalFacebookUrl(candidate);
+        if (found) return found;
+      }
+    }
+  } catch { /* timeout / blocked / network: unresolved */ }
+  return null;
 }
 async function detectReelMeta(env, rawUrl, norm) {
   const u = parseHttpsUrl(rawUrl);
@@ -307,8 +378,16 @@ async function detectReelMeta(env, rawUrl, norm) {
 // Shared reel validation: link is enough; creator/caption are optional
 // overrides, otherwise auto-detected. Identical rules single + bulk.
 async function resolveReelItem(env, b) {
-  const norm = normalizeReelUrl(b && b.url);
+  let norm = normalizeReelUrl(b && b.url);
   if (!norm) return { error: "That video link is not supported. Paste a full video link (https)." };
+  let effectiveUrl = b.url;
+  if (norm.needsResolve) {
+    const canonical = await resolveFacebookShare(env, norm.sourceUrl);
+    if (!canonical)
+      return { error: "Could not open that share link. Paste the direct video link instead." };
+    norm = normalizeReelUrl(canonical);
+    effectiveUrl = canonical; // auto-detect reads the real page, not the share hop
+  }
   let avatarUrl = null;
   if (clean(b.creatorAvatarUrl, 1000)) {
     const av = parseHttpsUrl(b.creatorAvatarUrl);
@@ -326,7 +405,7 @@ async function resolveReelItem(env, b) {
     profileOverride = profile.href;
   }
   const needDetect = !nameOverride || !profileOverride || !captionOverride;
-  const detected = needDetect ? await detectReelMeta(env, b.url, norm)
+  const detected = needDetect ? await detectReelMeta(env, effectiveUrl, norm)
     : { creatorName: "", profileUrl: "", caption: "", thumbnailUrl: null };
   return { norm,
     creatorName: nameOverride || detected.creatorName || "Creator",
@@ -822,6 +901,42 @@ async function route(req, env, url, method, seg) {
           v.profileUrl, v.avatarUrl, v.caption, me.id, t - (i + j))));
     }
     return json({ added: fresh.length, skippedDuplicates, failed }, fresh.length ? 201 : 200);
+  }
+  if (method === "POST" && seg.join("/") === "reels/repair") {
+    if (!me.is_admin) return err(403, "Admin only");
+    if (!(await rateLimit(env, `reelrepair:${me.id}`, 100, 3600))) return err(429, "Repairing too often, try later");
+    // Only rows whose stored embed still wraps a share link are touched;
+    // already-canonical rows never match, so re-running is safe/idempotent.
+    const rows = (await db.prepare(
+      `SELECT id, embed_url, creator_name, caption FROM reels
+       WHERE provider = 'facebook' AND (
+         embed_url LIKE '%share%2Fv%' OR embed_url LIKE '%share%2Fr%' OR
+         embed_url LIKE '%share/v%' OR embed_url LIKE '%share/r%' OR
+         embed_url LIKE '%fb.watch%')`).all()).results;
+    let fixed = 0, failed = 0;
+    for (let i = 0; i < rows.length; i += 8) {
+      await Promise.all(rows.slice(i, i + 8).map(async (row) => {
+        let shareUrl = "";
+        try { shareUrl = new URL(row.embed_url).searchParams.get("href") || ""; } catch {}
+        if (!shareUrl) { failed++; return; }
+        const canonical = await resolveFacebookShare(env, shareUrl);
+        if (!canonical) { failed++; return; }
+        const norm = normalizeReelUrl(canonical);
+        if (!norm || norm.embedUrl === row.embed_url) { failed++; return; }
+        // Fill in credit/caption from the real page only where the share-link
+        // add left them empty/fallback — never overwrite admin's own text.
+        let { creator_name, caption } = row;
+        if (!caption || creator_name === "Creator") {
+          const d = await detectReelMeta(env, canonical, norm);
+          if (!caption && d.caption) caption = d.caption;
+          if (creator_name === "Creator" && d.creatorName) creator_name = d.creatorName;
+        }
+        await db.prepare("UPDATE reels SET embed_url=?, creator_name=?, caption=? WHERE id=?")
+          .bind(norm.embedUrl, creator_name, caption, row.id).run();
+        fixed++;
+      }));
+    }
+    return json({ checked: rows.length, fixed, failed });
   }
   if (method === "POST" && seg.join("/") === "reels/preview") {
     if (!me.is_admin) return err(403, "Admin only");

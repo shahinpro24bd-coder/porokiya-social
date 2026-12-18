@@ -1112,6 +1112,9 @@ body.overlay-open{overflow:hidden}
 
 /* ---- bulk reel add ---- */
 .add-reel-seg{margin:4px 0 18px}
+.reel-repair{margin:0 0 18px}
+.reel-repair .btn{width:100%;min-height:48px}
+.reel-repair .bulk-result{margin:10px 0 0}
 .bulk-links{font-size:13.5px;line-height:1.55;resize:vertical;min-height:150px;word-break:break-all}
 .bulk-note{color:var(--muted);font-size:13px;line-height:1.55;margin:2px 0 14px}
 .bulk-note code{background:var(--surface-2);border:1px solid var(--border);border-radius:8px;

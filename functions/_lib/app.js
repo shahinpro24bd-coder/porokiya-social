@@ -132,6 +132,92 @@ async function setReaction(db, postId, userId, type) {
 }
 
 
+
+// ---- reels: external official embeds only ----
+// Zero site storage: we store only this tiny normalized embed URL + creator
+// credit text. Video/thumbnails are never downloaded, cached or rehosted.
+// Provider is stored internally for playback handling and is NEVER sent to
+// the client (no platform name/logo/link anywhere in our UI).
+function parseHttpsUrl(raw, max = 1000) {
+  const text = clean(raw, max);
+  if (!text) return null;
+  let u;
+  try { u = new URL(text); } catch { return null; }
+  if (u.protocol !== "https:" || u.username || u.password) return null;
+  return u;
+}
+const isPrivateHost = (host) =>
+  host === "localhost" || host.endsWith(".local") || host === "::1" ||
+  /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.)/.test(host);
+function normalizeReelUrl(raw) {
+  const u = parseHttpsUrl(raw);
+  if (!u) return null;
+  const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  const seg = u.pathname.split("/").filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
+  // Direct video file (plays natively, still zero storage on our side)
+  if (/\.(mp4|webm)$/i.test(u.pathname) && !isPrivateHost(host)) {
+    return { provider: "file", embedUrl: u.href };
+  }
+  if (host === "youtube.com" || host === "m.youtube.com" || host === "music.youtube.com" ||
+      host === "youtube-nocookie.com" || host === "youtu.be") {
+    let id = "";
+    if (host === "youtu.be") id = seg[0] || "";
+    else if (seg[0] === "watch") id = u.searchParams.get("v") || "";
+    else if (["shorts", "live", "embed", "v"].includes(seg[0])) id = seg[1] || "";
+    if (!/^[A-Za-z0-9_-]{6,20}$/.test(id)) return null;
+    // modestbranding + rel=0 reduce in-player promotion (official params).
+    return { provider: "youtube",
+      embedUrl: `https://www.youtube-nocookie.com/embed/${id}?rel=0&modestbranding=1&playsinline=1&enablejsapi=1` };
+  }
+  if (host === "vimeo.com" || host === "player.vimeo.com") {
+    const id = host === "player.vimeo.com" ? (seg[0] === "video" ? seg[1] : "") : seg.find((x) => /^\d+$/.test(x)) || "";
+    if (!/^\d{5,15}$/.test(id || "")) return null;
+    // title/byline/portrait=0 hide creator chrome inside the official player;
+    // our own creator credit bar carries the attribution instead.
+    return { provider: "vimeo",
+      embedUrl: `https://player.vimeo.com/video/${id}?title=0&byline=0&portrait=0&dnt=1&playsinline=1` };
+  }
+  if (host === "instagram.com" || host === "m.instagram.com") {
+    const kind = seg[0] === "reels" ? "reel" : seg[0];
+    const code = seg[1] || "";
+    if (!["reel", "p", "tv"].includes(kind) || !/^[A-Za-z0-9_-]{5,30}$/.test(code)) return null;
+    return { provider: "instagram", embedUrl: `https://www.instagram.com/${kind}/${code}/embed/` };
+  }
+  if (host === "facebook.com" || host === "m.facebook.com" || host === "web.facebook.com" || host === "fb.watch") {
+    const ok = host === "fb.watch" ? seg.length >= 1
+      : seg[0] === "watch" ? !!u.searchParams.get("v")
+      : seg[0] === "reel" || seg.includes("videos") || (seg[0] === "share" && seg[1] === "v");
+    if (!ok) return null;
+    const href = host === "fb.watch" ? `https://fb.watch/${seg.join("/")}/`
+      : `https://www.facebook.com${u.pathname}${seg[0] === "watch" ? `?v=${encodeURIComponent(u.searchParams.get("v"))}` : ""}`;
+    return { provider: "facebook",
+      embedUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(href)}&show_text=false` };
+  }
+  if (host === "tiktok.com" || host === "m.tiktok.com") {
+    let id = "";
+    const vi = seg.indexOf("video");
+    if (vi >= 0) id = seg[vi + 1] || "";
+    else if (seg[0] === "embed" && seg[1] === "v2") id = seg[2] || "";
+    if (!/^\d{10,25}$/.test(id)) return null;
+    return { provider: "tiktok", embedUrl: `https://www.tiktok.com/embed/v2/${id}` };
+  }
+  return null;
+}
+const REEL_SELECT = `
+  SELECT r.id, r.embed_url, r.provider, r.creator_name, r.creator_profile_url,
+    r.creator_avatar_url, r.caption, r.created_at,
+    (SELECT COUNT(*) FROM reel_likes l WHERE l.reel_id = r.id) AS like_count,
+    (SELECT COUNT(*) FROM reel_comments c WHERE c.reel_id = r.id) AS comment_count,
+    (SELECT 1 FROM reel_likes l WHERE l.reel_id = r.id AND l.user_id = ?) AS liked
+  FROM reels r`;
+const shapeReel = (r) => ({
+  id: r.id, embedUrl: r.embed_url, kind: r.provider === "file" ? "video" : "embed",
+  creatorName: r.creator_name, creatorProfileUrl: r.creator_profile_url,
+  creatorAvatarUrl: r.creator_avatar_url || null, caption: r.caption || "",
+  createdAt: r.created_at, likeCount: r.like_count, commentCount: r.comment_count,
+  likedByMe: !!r.liked,
+});
+
 // Auto-create tables on first request (idempotent) so deploy needs no manual schema step.
 const SCHEMA = [
  "CREATE TABLE IF NOT EXISTS users (\n  id TEXT PRIMARY KEY,\n  username TEXT NOT NULL UNIQUE COLLATE NOCASE,\n  email TEXT NOT NULL UNIQUE COLLATE NOCASE,\n  display_name TEXT NOT NULL,\n  password_hash TEXT NOT NULL,\n  salt TEXT NOT NULL,\n  bio TEXT NOT NULL DEFAULT '',\n  avatar_photo_id TEXT,\n  cover_photo_id TEXT,\n  is_admin INTEGER NOT NULL DEFAULT 0,\n  created_at INTEGER NOT NULL\n)",
@@ -154,7 +240,12 @@ const SCHEMA = [
  "CREATE TABLE IF NOT EXISTS messages (\n  id TEXT PRIMARY KEY,\n  sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  receiver_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  body TEXT NOT NULL,\n  is_read INTEGER NOT NULL DEFAULT 0,\n  created_at INTEGER NOT NULL\n)",
  "CREATE INDEX IF NOT EXISTS idx_messages_pair ON messages(sender_id, receiver_id, created_at ASC)",
  "CREATE INDEX IF NOT EXISTS idx_messages_receiver ON messages(receiver_id, is_read, created_at DESC)",
- "CREATE TABLE IF NOT EXISTS rate_limits (\n  key TEXT PRIMARY KEY,\n  window_start INTEGER NOT NULL,\n  count INTEGER NOT NULL\n)"
+ "CREATE TABLE IF NOT EXISTS rate_limits (\n  key TEXT PRIMARY KEY,\n  window_start INTEGER NOT NULL,\n  count INTEGER NOT NULL\n)",
+ "CREATE TABLE IF NOT EXISTS reels (\n  id TEXT PRIMARY KEY,\n  embed_url TEXT NOT NULL,\n  provider TEXT NOT NULL,\n  creator_name TEXT NOT NULL,\n  creator_profile_url TEXT NOT NULL,\n  creator_avatar_url TEXT,\n  caption TEXT NOT NULL DEFAULT '',\n  created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  created_at INTEGER NOT NULL\n)",
+ "CREATE INDEX IF NOT EXISTS idx_reels_created ON reels(created_at DESC, id DESC)",
+ "CREATE TABLE IF NOT EXISTS reel_likes (\n  reel_id TEXT NOT NULL REFERENCES reels(id) ON DELETE CASCADE,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  created_at INTEGER NOT NULL,\n  PRIMARY KEY (reel_id, user_id)\n)",
+ "CREATE TABLE IF NOT EXISTS reel_comments (\n  id TEXT PRIMARY KEY,\n  reel_id TEXT NOT NULL REFERENCES reels(id) ON DELETE CASCADE,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  body TEXT NOT NULL,\n  created_at INTEGER NOT NULL\n)",
+ "CREATE INDEX IF NOT EXISTS idx_reel_comments_reel ON reel_comments(reel_id, created_at ASC)"
 ];
 let schemaReady = null;
 function ensureSchema(env) {
@@ -531,6 +622,87 @@ async function route(req, env, url, method, seg) {
       const id = uid(), t = now();
       await db.prepare("INSERT INTO messages(id,sender_id,receiver_id,body,is_read,created_at) VALUES(?,?,?,?,0,?)").bind(id, me.id, other.id, body, t).run();
       return json({ message: { id, fromMe: true, body, createdAt: t } }, 201);
+    }
+  }
+
+  // ---- reels (logged-in team only; admin adds/removes) ----
+  if (method === "GET" && seg.join("/") === "reels") {
+    const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get("limit") || "20", 10) || 20));
+    const cursor = url.searchParams.get("cursor") || "";
+    let rows;
+    if (cursor.includes("_")) {
+      const [ct, cid] = cursor.split(/_(.+)/);
+      rows = (await db.prepare(`${REEL_SELECT} WHERE r.created_at < ? OR (r.created_at = ? AND r.id < ?)
+        ORDER BY r.created_at DESC, r.id DESC LIMIT ?`).bind(me.id, Number(ct), Number(ct), cid, limit + 1).all()).results;
+    } else {
+      rows = (await db.prepare(`${REEL_SELECT} ORDER BY r.created_at DESC, r.id DESC LIMIT ?`).bind(me.id, limit + 1).all()).results;
+    }
+    const page = rows.slice(0, limit);
+    const last = page[page.length - 1];
+    return json({ reels: page.map(shapeReel),
+      nextCursor: rows.length > limit && last ? `${last.created_at}_${last.id}` : null });
+  }
+  if (method === "POST" && seg.join("/") === "reels/preview") {
+    if (!me.is_admin) return err(403, "Admin only");
+    const b = await bodyJson(req);
+    const norm = normalizeReelUrl(b.url);
+    if (!norm) return err(400, "That video link is not supported. Paste a full video link (https).");
+    return json({ embedUrl: norm.embedUrl, kind: norm.provider === "file" ? "video" : "embed" });
+  }
+  if (method === "POST" && seg.join("/") === "reels") {
+    if (!me.is_admin) return err(403, "Admin only");
+    if (!(await rateLimit(env, `reel:${me.id}`, 100000, 3600))) return err(429, "Adding too fast, try later");
+    const b = await bodyJson(req);
+    const norm = normalizeReelUrl(b.url);
+    if (!norm) return err(400, "That video link is not supported. Paste a full video link (https).");
+    const creatorName = clean(b.creatorName, 80);
+    if (!creatorName) return err(400, "Creator name is required for credit");
+    const profile = parseHttpsUrl(b.creatorProfileUrl);
+    if (!profile || isPrivateHost(profile.hostname.toLowerCase())) return err(400, "Creator profile link must be a valid https link");
+    let avatarUrl = null;
+    if (clean(b.creatorAvatarUrl, 1000)) {
+      const av = parseHttpsUrl(b.creatorAvatarUrl);
+      if (!av || isPrivateHost(av.hostname.toLowerCase())) return err(400, "Creator photo link must be a valid https link");
+      avatarUrl = av.href;
+    }
+    const caption = clean(b.caption, 500);
+    const id = uid(), t = now();
+    await db.prepare(`INSERT INTO reels(id,embed_url,provider,creator_name,creator_profile_url,creator_avatar_url,caption,created_by,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?)`)
+      .bind(id, norm.embedUrl, norm.provider, creatorName, profile.href, avatarUrl, caption, me.id, t).run();
+    const row = await db.prepare(`${REEL_SELECT} WHERE r.id = ?`).bind(me.id, id).first();
+    return json({ reel: shapeReel(row) }, 201);
+  }
+  if (seg[0] === "reels" && seg[1]) {
+    const reel = await db.prepare("SELECT * FROM reels WHERE id=?").bind(seg[1]).first();
+    if (!reel) return err(404, "Reel not found");
+    if (method === "DELETE" && seg.length === 2) {
+      if (!me.is_admin) return err(403, "Admin only");
+      await db.prepare("DELETE FROM reels WHERE id=?").bind(reel.id).run();
+      return json({ ok: true });
+    }
+    if (method === "POST" && seg[2] === "like") {
+      const existing = await db.prepare("SELECT 1 AS x FROM reel_likes WHERE reel_id=? AND user_id=?").bind(reel.id, me.id).first();
+      if (existing) await db.prepare("DELETE FROM reel_likes WHERE reel_id=? AND user_id=?").bind(reel.id, me.id).run();
+      else await db.prepare("INSERT INTO reel_likes(reel_id,user_id,created_at) VALUES(?,?,?)").bind(reel.id, me.id, now()).run();
+      const n = await db.prepare("SELECT COUNT(*) AS n FROM reel_likes WHERE reel_id=?").bind(reel.id).first();
+      return json({ liked: !existing, likeCount: n.n });
+    }
+    if (method === "GET" && seg[2] === "comments") {
+      const rows = (await db.prepare(
+        `SELECT c.id, c.body, c.created_at, u.id AS uid, u.username, u.display_name, u.avatar_photo_id
+         FROM reel_comments c JOIN users u ON u.id=c.user_id WHERE c.reel_id=? ORDER BY c.created_at ASC LIMIT 200`)
+        .bind(reel.id).all()).results;
+      return json({ comments: rows.map((c) => ({ id: c.id, body: c.body, createdAt: c.created_at,
+        author: { id: c.uid, username: c.username, displayName: c.display_name, avatarPhotoId: c.avatar_photo_id || null } })) });
+    }
+    if (method === "POST" && seg[2] === "comments") {
+      if (!(await rateLimit(env, `reelcomment:${me.id}`, 60, 3600))) return err(429, "Commenting too fast, try later");
+      const b = await bodyJson(req), body = clean(b.body, 2000);
+      if (!body) return err(400, "Write a comment first");
+      const id = uid(), t = now();
+      await db.prepare("INSERT INTO reel_comments(id,reel_id,user_id,body,created_at) VALUES(?,?,?,?,?)").bind(id, reel.id, me.id, body, t).run();
+      return json({ comment: { id, body, createdAt: t, author: { id: me.id, username: me.username, displayName: me.display_name, avatarPhotoId: me.avatar_photo_id || null } } }, 201);
     }
   }
   // ---- admin ----

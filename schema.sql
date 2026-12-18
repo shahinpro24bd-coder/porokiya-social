@@ -107,3 +107,33 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   window_start INTEGER NOT NULL,
   count INTEGER NOT NULL
 );
+
+-- Reels: external embeds only. Tiny text rows; NO video/thumbnail storage.
+CREATE TABLE IF NOT EXISTS reels (
+  id TEXT PRIMARY KEY,
+  embed_url TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  creator_name TEXT NOT NULL,
+  creator_profile_url TEXT NOT NULL,
+  creator_avatar_url TEXT,
+  caption TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reels_created ON reels(created_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS reel_likes (
+  reel_id TEXT NOT NULL REFERENCES reels(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (reel_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS reel_comments (
+  id TEXT PRIMARY KEY,
+  reel_id TEXT NOT NULL REFERENCES reels(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reel_comments_reel ON reel_comments(reel_id, created_at ASC);

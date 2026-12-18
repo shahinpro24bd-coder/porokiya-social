@@ -179,6 +179,82 @@ check("chat message received by other account", r.data.messages.some((m) => m.bo
 r = await call("GET", "/api/messages/conversations", { cookie: rinaCookie });
 check("conversations list", r.data.conversations.some((c) => c.user.username === "shahin"));
 
+
+// --- reels: external embeds, creator credit, zero storage, unlimited ---
+r = await call("GET", "/api/reels");
+check("reels require login", r.status === 401);
+r = await call("POST", "/api/reels", { cookie: rinaCookie, body: { url: "https://youtu.be/dQw4w9WgXcQ", creatorName: "X", creatorProfileUrl: "https://example.com/x" } });
+check("non-admin cannot add reel", r.status === 403);
+r = await call("POST", "/api/reels/preview", { cookie: rinaCookie, body: { url: "https://youtu.be/dQw4w9WgXcQ" } });
+check("non-admin cannot preview reel", r.status === 403);
+const reelBody = (url) => ({ url, creatorName: "Creator One", creatorProfileUrl: "https://example.com/@creatorone", caption: "nice" });
+r = await call("POST", "/api/reels", { cookie: shahinCookie, body: reelBody("https://www.youtube.com/shorts/dQw4w9WgXcQ") });
+check("youtube shorts normalized to nocookie embed + branding params", r.status === 201 &&
+  r.data.reel.embedUrl.startsWith("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ") &&
+  r.data.reel.embedUrl.includes("modestbranding=1") && r.data.reel.embedUrl.includes("rel=0"), JSON.stringify(r.data));
+check("provider never sent to client", !("provider" in r.data.reel) && r.data.reel.kind === "embed");
+check("creator credit stored", r.data.reel.creatorName === "Creator One" && r.data.reel.creatorProfileUrl === "https://example.com/@creatorone");
+const reel1 = r.data.reel.id;
+r = await call("POST", "/api/reels/preview", { cookie: shahinCookie, body: { url: "https://vimeo.com/123456789" } });
+check("vimeo preview embed hides title/byline/portrait", r.status === 200 &&
+  r.data.embedUrl.startsWith("https://player.vimeo.com/video/123456789") &&
+  r.data.embedUrl.includes("title=0") && r.data.embedUrl.includes("byline=0") && r.data.embedUrl.includes("portrait=0"), JSON.stringify(r.data));
+for (const [name, url, expect] of [
+  ["instagram reel", "https://www.instagram.com/reel/ABC123xyz_/", "https://www.instagram.com/reel/ABC123xyz_/embed/"],
+  ["facebook reel", "https://www.facebook.com/reel/1234567890", "https://www.facebook.com/plugins/video.php?href="],
+  ["tiktok video", "https://www.tiktok.com/@creator/video/7234567890123456789", "https://www.tiktok.com/embed/v2/7234567890123456789"],
+  ["direct mp4", "https://cdn.example.com/clip.mp4", "https://cdn.example.com/clip.mp4"],
+]) {
+  r = await call("POST", "/api/reels/preview", { cookie: shahinCookie, body: { url } });
+  check(`normalize ${name}`, r.status === 200 && r.data.embedUrl.startsWith(expect), JSON.stringify(r.data));
+}
+for (const [name, url] of [
+  ["unknown host", "https://evil.example.com/watch?v=dQw4w9WgXcQ"],
+  ["http not https", "http://youtu.be/dQw4w9WgXcQ"],
+  ["short link without id", "https://vm.tiktok.com/ABC123/"],
+  ["localhost file", "https://localhost/clip.mp4"],
+  ["not a video page", "https://www.youtube.com/@somechannel"],
+]) {
+  r = await call("POST", "/api/reels", { cookie: shahinCookie, body: reelBody(url) });
+  check(`reject ${name}`, r.status === 400, JSON.stringify(r.data));
+}
+r = await call("POST", "/api/reels", { cookie: shahinCookie, body: { url: "https://youtu.be/dQw4w9WgXcQ", creatorProfileUrl: "https://example.com/x" } });
+check("creator name required for credit", r.status === 400);
+r = await call("GET", "/api/reels", { cookie: rinaCookie });
+check("team member can watch reels list", r.status === 200 && r.data.reels.some((x) => x.id === reel1));
+r = await call("POST", `/api/reels/${reel1}/like`, { cookie: rinaCookie });
+check("reel like toggles on", r.status === 200 && r.data.liked === true && r.data.likeCount === 1);
+r = await call("POST", `/api/reels/${reel1}/comments`, { cookie: rinaCookie, body: { body: "Great reel" } });
+check("reel comment", r.status === 201 && r.data.comment.author.username === "rina");
+r = await call("DELETE", `/api/reels/${reel1}`, { cookie: rinaCookie });
+check("non-admin cannot delete reel", r.status === 403);
+// unlimited: add 25 more, paginate 20 + rest, no count cap
+let added = 0;
+for (let i = 0; i < 25; i++) {
+  r = await call("POST", "/api/reels", { cookie: shahinCookie, body: reelBody(`https://cdn.example.com/clip${i}.mp4`) });
+  if (r.status === 201) added++;
+}
+check("unlimited reels can be added (25 more)", added === 25, `added=${added}`);
+r = await call("GET", "/api/reels?limit=20", { cookie: rinaCookie });
+check("reels page 1 = 20 with cursor", r.status === 200 && r.data.reels.length === 20 && !!r.data.nextCursor, JSON.stringify({ n: r.data.reels?.length, c: !!r.data.nextCursor }));
+const page1Ids = new Set(r.data.reels.map((x) => x.id));
+r = await call("GET", `/api/reels?limit=20&cursor=${encodeURIComponent(r.data.nextCursor)}`, { cookie: rinaCookie });
+check("reels page 2 = rest, no overlap", r.status === 200 && r.data.reels.length === 6 &&
+  r.data.reels.every((x) => !page1Ids.has(x.id)), JSON.stringify({ n: r.data.reels?.length }));
+r = await call("DELETE", `/api/reels/${reel1}`, { cookie: shahinCookie });
+check("admin can delete reel", r.status === 200);
+// portrait centering + stale preview regression guards (CSS/JS specificity)
+const cssText = readFileSync(root + "public/styles.css", "utf8");
+const appJsText = readFileSync(root + "public/app.js", "utf8");
+check("portrait photo centered, caps removed, hidden preview really hidden",
+  cssText.includes("object-position:center center") && cssText.includes("max-height:none") &&
+  cssText.includes(".post-photo-wrap[hidden]{display:none"));
+check("composer clears stale preview state", appJsText.includes("clearPhoto(); // never restore a stale preview") &&
+  appJsText.includes('preview.removeAttribute("src")'));
+check("reels UI has creator credit, no platform promotion labels",
+  appJsText.includes("Original creator") && appJsText.includes("View profile") &&
+  !/watch on (youtube|facebook|instagram|tiktok|vimeo)/i.test(appJsText));
+
 // --- admin guard ---
 r = await call("GET", "/api/admin/users", { cookie: rinaCookie });
 check("admin guard: non-admin blocked", r.status === 403);

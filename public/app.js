@@ -54,6 +54,10 @@ const ICONS = {
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
   rotate: '<path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4"/>',
   upload: '<path d="M12 16V4m0 0 4.5 4.5M12 4 7.5 8.5"/><path d="M4 16v3.5A1.5 1.5 0 0 0 5.5 21h13A1.5 1.5 0 0 0 20 19.5V16"/>',
+  play: '<rect x="3" y="4.5" width="18" height="15" rx="4.5"/><path d="m10.2 9.2 5 2.8-5 2.8Z" fill="currentColor" stroke="none"/>',
+  heart: '<path d="M12 20.5S4 15.5 4 9.8A4.6 4.6 0 0 1 12 6a4.6 4.6 0 0 1 8 3.8c0 5.7-8 10.7-8 10.7Z"/>',
+  sound: '<path d="M4 10v4h3.5L12 18V6l-4.5 4Z"/><path d="M15.5 9.5a4 4 0 0 1 0 5M18 7a7.5 7.5 0 0 1 0 10"/>',
+  mute: '<path d="M4 10v4h3.5L12 18V6l-4.5 4Z"/><path d="m16 10 5 5M21 10l-5 5"/>',
   spark: '<path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4Z"/><path d="M19 16.5l.8 2.2L22 19.5l-2.2.8L19 22.5l-.8-2.2L16 19.5l2.2-.8Z"/>',
 };
 const icon = (name) =>
@@ -592,9 +596,10 @@ function stopTimers() {
   if (feedTimer) { clearInterval(feedTimer); feedTimer = null; }
 }
 
-/* ---------- shell: 5 tabs ---------- */
+/* ---------- shell: 6 tabs ---------- */
 const TABS = [
   { key: "feed", label: "Home", ic: "home", go: "#/" },
+  { key: "reels", label: "Reels", ic: "play", go: "#/reels" },
   { key: "friends", label: "Friends", ic: "users", go: "#/friends" },
   { key: "messages", label: "Messages", ic: "chat", go: "#/messages", badge: "messages" },
   { key: "notifications", label: "Alerts", ic: "bell", go: "#/notifications", badge: "notifications" },
@@ -921,9 +926,15 @@ function wireComposer(onPosted) {
   const clearPhoto = () => {
     photoId = null; photoDims = null; fileInput.value = "";
     previewWrap.hidden = true;
+    previewWrap.className = "composer-preview-wrap post-photo-wrap";
+    previewWrap.style.removeProperty("--ar");
+    previewWrap.style.removeProperty("--photo");
+    preview.onload = null;
+    preview.removeAttribute("src");
     if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
     sync();
   };
+  clearPhoto(); // never restore a stale preview after reload / bfcache
   document.getElementById("composer-preview-remove").onclick = clearPhoto;
   document.getElementById("composer-preview-change").onclick = () => fileInput.click();
   fileInput.onchange = async () => {
@@ -1082,6 +1093,370 @@ const commentHtml = (c, sending = false) => `<div class="comment${sending ? " se
   <div class="bubble"><div class="comment-top"><span class="cname" onclick="location.hash='${profileLink(c.author)}'">${esc(c.author.displayName)}</span>
   <span class="ctime">${sending ? "Sending…" : timeAgo(c.createdAt)}</span></div>
   <div class="ctext">${linkify(c.body)}</div></div></div>`;
+
+
+/* ============================================================
+   Reels — external official embeds, creator credit, zero storage.
+   Our UI never names/links/promotes the source platform; the official
+   player is shown intact (no overlay/crop over its own branding).
+   Only the active/nearby reel loads its player; others unload.
+   ============================================================ */
+let reelsObserver = null, reelsMuted = true, reelsCursor = null, reelsLoadingMore = false;
+const reelUrl = () => location.origin + location.pathname + "#/reels";
+function creatorHandle(profileUrl) {
+  try {
+    const seg = new URL(profileUrl).pathname.split("/").filter(Boolean);
+    const at = seg.find((x) => x.startsWith("@"));
+    if (at) return at;
+    const last = seg[seg.length - 1] || "";
+    if (last && !/\.(php|html?)$/i.test(last) && !["profile", "channel", "user", "people", "pages"].includes(last.toLowerCase()))
+      return "@" + decodeURIComponent(last);
+  } catch {}
+  return "";
+}
+function creatorAvatarHtml(r) {
+  if (r.creatorAvatarUrl)
+    return `<span class="avatar reel-creator-ava"><img src="${esc(r.creatorAvatarUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></span>`;
+  let h = 0; for (const c of r.creatorName) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return `<span class="avatar reel-creator-ava" style="background:hsl(${h},55%,45%)">${esc(r.creatorName.trim()[0] || "?").toUpperCase()}</span>`;
+}
+function reelCard(r) {
+  const handle = creatorHandle(r.creatorProfileUrl);
+  return `<article class="reel" data-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}">
+    <div class="reel-stage">
+      <div class="reel-placeholder" aria-hidden="true"><span class="reel-play-ic">${icon("play")}</span></div>
+      <div class="reel-player"></div>
+      <div class="reel-progress" hidden><span></span></div>
+      <div class="reel-credit">
+        <div class="reel-creator">
+          <a class="reel-creator-main" href="${esc(r.creatorProfileUrl)}" target="_blank" rel="noopener noreferrer" title="View original creator profile">
+            ${creatorAvatarHtml(r)}
+            <span class="reel-creator-text">
+              <span class="reel-creator-name">${esc(r.creatorName)}</span>
+              <span class="reel-creator-sub">Original creator${handle ? ` · ${esc(handle)}` : ""}</span>
+            </span>
+          </a>
+          <a class="reel-view-profile" href="${esc(r.creatorProfileUrl)}" target="_blank" rel="noopener noreferrer">View profile</a>
+        </div>
+        ${r.caption ? `<p class="reel-caption">${linkify(r.caption)}</p>` : ""}
+      </div>
+      <div class="reel-rail">
+        <button type="button" class="reel-act ${r.likedByMe ? "liked" : ""}" data-reel-like aria-label="Like reel">
+          <span class="reel-act-ic">${icon("heart")}</span><span data-reel-likecount>${r.likeCount || ""}</span></button>
+        <button type="button" class="reel-act" data-reel-comments aria-label="Comments">
+          <span class="reel-act-ic">${icon("comment")}</span><span data-reel-commentcount>${r.commentCount || ""}</span></button>
+        <button type="button" class="reel-act" data-reel-share aria-label="Share reel">
+          <span class="reel-act-ic">${icon("share")}</span><span>Share</span></button>
+        <button type="button" class="reel-act" data-reel-mute aria-label="Toggle sound">
+          <span class="reel-act-ic" data-reel-mute-ic>${icon(reelsMuted ? "mute" : "sound")}</span><span>Sound</span></button>
+        ${me.isAdmin ? `<button type="button" class="reel-act danger" data-reel-delete aria-label="Remove reel">
+          <span class="reel-act-ic">${icon("trash")}</span><span>Remove</span></button>` : ""}
+      </div>
+    </div>
+  </article>`;
+}
+function reelSkeleton() {
+  return `<article class="reel" aria-hidden="true"><div class="reel-stage skel-reel">
+    <span class="reel-play-ic">${icon("play")}</span></div></article>`;
+}
+// Player control without naming any platform in the UI.
+function reelPlayerKind(embedUrl) {
+  try {
+    const h = new URL(embedUrl).hostname;
+    if (h.includes("youtube")) return "yt";
+    if (h.includes("vimeo")) return "vm";
+    if (h.includes("facebook")) return "fb";
+  } catch {}
+  return "embed";
+}
+function reelAutoplaySrc(r) {
+  const url = new URL(r.embedUrl);
+  const kind = reelPlayerKind(r.embedUrl);
+  if (kind === "yt") { url.searchParams.set("autoplay", "1"); url.searchParams.set("mute", reelsMuted ? "1" : "0"); }
+  else if (kind === "vm") { url.searchParams.set("autoplay", "1"); url.searchParams.set("muted", reelsMuted ? "1" : "0"); }
+  else if (kind === "fb") { url.searchParams.set("autoplay", "1"); url.searchParams.set("mute", reelsMuted ? "1" : "0"); }
+  return url.href;
+}
+function loadReelPlayer(card, autoplay) {
+  const box = card.querySelector(".reel-player");
+  if (box.firstElementChild) {
+    if (autoplay) playReel(card);
+    return;
+  }
+  const embedUrl = card.dataset.embed;
+  if (card.dataset.kind === "video") {
+    const v = document.createElement("video");
+    v.src = embedUrl; v.playsInline = true; v.loop = true;
+    v.muted = reelsMuted; v.preload = "metadata";
+    v.setAttribute("aria-label", "Reel video");
+    v.addEventListener("timeupdate", () => {
+      const bar = card.querySelector(".reel-progress");
+      if (v.duration) { bar.hidden = false; bar.firstElementChild.style.width = (v.currentTime / v.duration * 100) + "%"; }
+    });
+    v.addEventListener("click", () => { v.paused ? v.play().catch(() => {}) : v.pause(); });
+    box.appendChild(v);
+    if (autoplay) v.play().catch(() => {});
+  } else {
+    const f = document.createElement("iframe");
+    f.src = autoplay ? reelAutoplaySrc({ embedUrl }) : embedUrl;
+    f.title = "Reel video";
+    f.loading = "lazy";
+    f.allow = "accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen";
+    f.allowFullscreen = true;
+    f.referrerPolicy = "strict-origin-when-cross-origin";
+    box.appendChild(f);
+  }
+  card.classList.add("loaded");
+}
+function unloadReelPlayer(card) {
+  const box = card.querySelector(".reel-player");
+  const v = box.querySelector("video");
+  if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
+  box.innerHTML = "";
+  card.classList.remove("loaded", "active");
+}
+function postToPlayer(card, msg) {
+  const f = card.querySelector("iframe");
+  if (f && f.contentWindow) f.contentWindow.postMessage(msg, "*");
+}
+function playReel(card) {
+  const v = card.querySelector("video");
+  if (v) { v.muted = reelsMuted; v.play().catch(() => {}); return; }
+  const kind = reelPlayerKind(card.dataset.embed);
+  if (kind === "yt") postToPlayer(card, JSON.stringify({ event: "command", func: reelsMuted ? "mute" : "unMute", args: [] })),
+    postToPlayer(card, JSON.stringify({ event: "command", func: "playVideo", args: [] }));
+  else if (kind === "vm") postToPlayer(card, JSON.stringify({ method: "setVolume", value: reelsMuted ? 0 : 1 })),
+    postToPlayer(card, JSON.stringify({ method: "play" }));
+}
+function pauseReel(card) {
+  const v = card.querySelector("video");
+  if (v) { v.pause(); return; }
+  const kind = reelPlayerKind(card.dataset.embed);
+  if (kind === "yt") postToPlayer(card, JSON.stringify({ event: "command", func: "pauseVideo", args: [] }));
+  else if (kind === "vm") postToPlayer(card, JSON.stringify({ method: "pause" }));
+}
+function setActiveReel(card) {
+  const cards = [...document.querySelectorAll(".reel[data-reel]")];
+  const idx = cards.indexOf(card);
+  cards.forEach((c, i) => {
+    if (c === card) { c.classList.add("active"); loadReelPlayer(c, true); }
+    else if (Math.abs(i - idx) === 1) { c.classList.remove("active"); pauseReel(c); loadReelPlayer(c, false); }
+    else unloadReelPlayer(c); // far reels: zero player, zero bandwidth
+  });
+}
+async function loadMoreReels() {
+  if (!reelsCursor || reelsLoadingMore) return;
+  reelsLoadingMore = true;
+  try {
+    const d = await api(`/api/reels?limit=20&cursor=${encodeURIComponent(reelsCursor)}`);
+    reelsCursor = d.nextCursor;
+    const feed = document.getElementById("reels-feed");
+    if (feed && d.reels.length) {
+      const sentinel = document.getElementById("reels-sentinel");
+      const html = d.reels.map(reelCard).join("");
+      if (sentinel) sentinel.insertAdjacentHTML("beforebegin", html);
+      else feed.insertAdjacentHTML("beforeend", html);
+      wireReelCards(feed);
+      observeReels(feed);
+    }
+  } catch (e) { toast(e.message); }
+  reelsLoadingMore = false;
+}
+function observeReels(feed) {
+  if (!reelsObserver) {
+    reelsObserver = new IntersectionObserver((entries) => {
+      for (const en of entries) {
+        if (en.target.id === "reels-sentinel" && en.isIntersecting) loadMoreReels();
+        else if (en.isIntersecting && en.intersectionRatio >= 0.55) setActiveReel(en.target);
+      }
+    }, { root: feed, threshold: [0.55] });
+  }
+  feed.querySelectorAll(".reel[data-reel]:not([data-observed])").forEach((c) => {
+    c.dataset.observed = "1"; reelsObserver.observe(c);
+  });
+  const sentinel = document.getElementById("reels-sentinel");
+  if (sentinel && !sentinel.dataset.observed) { sentinel.dataset.observed = "1"; reelsObserver.observe(sentinel); }
+}
+function wireReelCards(scope) {
+  scope.querySelectorAll(".reel[data-reel]:not([data-wired])").forEach((card) => {
+    card.dataset.wired = "1";
+    const id = card.dataset.reel;
+    card.querySelector("[data-reel-like]").onclick = async (e) => {
+      const btn = e.currentTarget;
+      const was = btn.classList.contains("liked");
+      btn.classList.toggle("liked", !was);
+      const countEl = card.querySelector("[data-reel-likecount]");
+      countEl.textContent = Math.max(0, (parseInt(countEl.textContent) || 0) + (was ? -1 : 1)) || "";
+      try {
+        const d = await postJson(`/api/reels/${id}/like`);
+        btn.classList.toggle("liked", d.liked);
+        countEl.textContent = d.likeCount || "";
+      } catch (err) { btn.classList.toggle("liked", was); toast(err.message); }
+    };
+    card.querySelector("[data-reel-share]").onclick = async () => {
+      if (navigator.share) { try { await navigator.share({ title: APP_NAME + " Reels", url: reelUrl() }); } catch {} }
+      else { try { await navigator.clipboard.writeText(reelUrl()); toast("Reels link copied"); } catch { toast(reelUrl()); } }
+    };
+    card.querySelector("[data-reel-mute]").onclick = () => {
+      reelsMuted = !reelsMuted;
+      document.querySelectorAll("[data-reel-mute-ic]").forEach((el) => el.innerHTML = icon(reelsMuted ? "mute" : "sound"));
+      const active = document.querySelector(".reel.active");
+      if (active) playReel(active);
+      toast(reelsMuted ? "Sound off" : "Sound on");
+    };
+    card.querySelector("[data-reel-comments]").onclick = () => openReelComments(card, id);
+    const del = card.querySelector("[data-reel-delete]");
+    if (del) del.onclick = () => confirmSheet("Remove this reel?",
+      "It will disappear for the whole team. The original video stays with its creator.",
+      "Remove", async () => {
+        await api(`/api/reels/${id}`, { method: "DELETE" });
+        unloadReelPlayer(card); card.remove();
+        toast("Reel removed");
+        if (!document.querySelector(".reel[data-reel]")) route();
+      });
+  });
+}
+async function openReelComments(card, reelId) {
+  const bd = openOverlay(`
+    <div class="fb-sheet reel-comments-sheet">
+      <div class="sheet-grab" aria-hidden="true"></div>
+      <div class="sheet-head"><div><h3>Comments</h3><p>Team comments on this reel</p></div>
+        <button type="button" class="iconbtn sheet-close" aria-label="Close">${icon("x")}</button></div>
+      <div class="reel-comment-list"><div class="comment-empty">Loading…</div></div>
+      <form class="comment-form reel-comment-form">${avatarHtml(me, "sm")}
+        <span class="comment-input-wrap">
+          <input placeholder="Write a comment…" maxlength="2000" autocomplete="off" aria-label="Write a comment">
+          <button class="comment-send" type="submit" aria-label="Send comment" hidden>${icon("send")}</button>
+        </span>
+      </form>
+    </div>`);
+  bd.querySelector(".sheet-close").onclick = closeOverlay;
+  const list = bd.querySelector(".reel-comment-list");
+  const render = (comments) => {
+    list.innerHTML = comments.length ? comments.map((c) => commentHtml(c)).join("")
+      : `<div class="comment-empty">No comments yet. Start the conversation 💬</div>`;
+    list.scrollTop = list.scrollHeight;
+  };
+  try { render((await api(`/api/reels/${reelId}/comments`)).comments); }
+  catch (e) { list.innerHTML = `<div class="comment-empty">${esc(e.message)}</div>`; }
+  const form = bd.querySelector(".reel-comment-form");
+  const input = form.querySelector("input");
+  input.addEventListener("input", () => form.querySelector(".comment-send").hidden = !input.value.trim());
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const body = input.value.trim(); if (!body) return;
+    const send = form.querySelector(".comment-send");
+    if (send.disabled) return;
+    send.disabled = true;
+    list.querySelector(".comment-empty")?.remove();
+    const temp = document.createElement("div");
+    temp.innerHTML = commentHtml({ id: "tmp", body, createdAt: Date.now(),
+      author: { id: me.id, username: me.username, displayName: me.displayName, avatarPhotoId: me.avatarPhotoId } }, true);
+    list.appendChild(temp.firstElementChild);
+    list.scrollTop = list.scrollHeight;
+    input.value = ""; send.hidden = true;
+    try {
+      const { comment } = await postJson(`/api/reels/${reelId}/comments`, { body });
+      const real = document.createElement("div");
+      real.innerHTML = commentHtml(comment);
+      list.lastElementChild.replaceWith(real.firstElementChild);
+      const cc = card.querySelector("[data-reel-commentcount]");
+      cc.textContent = (parseInt(cc.textContent) || 0) + 1;
+    } catch (err) { list.lastElementChild?.remove(); input.value = body; send.hidden = false; toast(err.message); }
+    finally { send.disabled = false; }
+  };
+  setTimeout(() => input.focus({ preventScroll: true }), 60);
+}
+function openAddReel() {
+  const bd = openOverlay(`
+    <div class="fb-sheet add-reel-sheet">
+      <div class="sheet-grab" aria-hidden="true"></div>
+      <div class="sheet-head"><span class="sheet-ic grad">${icon("play")}</span>
+        <div><h3>Add a reel</h3><p>Paste a video link — it plays here, nothing is uploaded or stored.</p></div>
+        <button type="button" class="iconbtn sheet-close" aria-label="Close">${icon("x")}</button></div>
+      <form id="add-reel-form" novalidate>
+        <label class="flabel" for="reel-url">Video link</label>
+        <input class="field" id="reel-url" name="url" type="url" placeholder="Paste the full video link (https://…)" required autocomplete="off">
+        <label class="flabel" for="reel-creator">Original creator name</label>
+        <input class="field" id="reel-creator" name="creatorName" maxlength="80" placeholder="Who made this video?" required autocomplete="off">
+        <label class="flabel" for="reel-profile">Creator profile link</label>
+        <input class="field" id="reel-profile" name="creatorProfileUrl" type="url" placeholder="Link to the creator's profile (https://…)" required autocomplete="off">
+        <label class="flabel" for="reel-caption">Caption <span class="field-count">optional</span></label>
+        <textarea class="field" id="reel-caption" name="caption" maxlength="500" rows="2" placeholder="Write a caption…"></textarea>
+        <div id="reel-preview" class="reel-preview" hidden></div>
+        <div id="reel-form-error" class="autherror" hidden></div>
+        <div class="confirm-actions">
+          <button type="button" class="btn gray" id="reel-preview-btn">Preview</button>
+          <button type="submit" class="btn" id="reel-save-btn">${icon("check")} Add reel</button>
+        </div>
+      </form>
+    </div>`);
+  bd.querySelector(".sheet-close").onclick = closeOverlay;
+  const form = bd.querySelector("#add-reel-form");
+  const errBox = bd.querySelector("#reel-form-error");
+  const showErr = (m) => { errBox.textContent = m; errBox.hidden = !m; };
+  bd.querySelector("#reel-preview-btn").onclick = async (e) => {
+    const btn = e.currentTarget;
+    const url = form.url.value.trim();
+    if (!url) return showErr("Paste a video link first");
+    const done = setBusy(btn, "Loading"); if (!done) return;
+    showErr("");
+    try {
+      const d = await postJson("/api/reels/preview", { url });
+      const box = bd.querySelector("#reel-preview");
+      box.hidden = false;
+      box.innerHTML = d.kind === "video"
+        ? `<video src="${esc(d.embedUrl)}" controls playsinline muted preload="metadata"></video>`
+        : `<iframe src="${esc(d.embedUrl)}" title="Reel preview" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+    } catch (err) { showErr(err.message); }
+    done();
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = bd.querySelector("#reel-save-btn");
+    const done = setBusy(btn, "Adding"); if (!done) return;
+    showErr("");
+    const fd = Object.fromEntries(new FormData(form).entries());
+    try {
+      await postJson("/api/reels", fd);
+      closeOverlay();
+      toast("Reel added ✓");
+      if (location.hash.startsWith("#/reels")) route();
+      else location.hash = "#/reels";
+    } catch (err) { showErr(err.message); done(); }
+  };
+}
+async function viewReels(view) {
+  reelsCursor = null; reelsLoadingMore = false;
+  if (reelsObserver) { reelsObserver.disconnect(); reelsObserver = null; }
+  view.innerHTML = `
+    <div class="reels-head">
+      <div><span class="eyebrow">${esc(APP_NAME)} · Team</span><h1>Reels</h1></div>
+      ${me.isAdmin ? `<button class="btn" id="add-reel-btn">${icon("plus")} Add reel</button>` : ""}
+    </div>
+    <div class="reels-feed" id="reels-feed">${reelSkeleton()}</div>`;
+  const addBtn = document.getElementById("add-reel-btn");
+  if (addBtn) addBtn.onclick = openAddReel;
+  const d = await api("/api/reels?limit=20");
+  reelsCursor = d.nextCursor;
+  const feed = document.getElementById("reels-feed");
+  if (!feed) return;
+  if (!d.reels.length) {
+    feed.innerHTML = `<div class="card reels-empty">${emptyState("play",
+      me.isAdmin ? "No reels yet.<br>Tap <b>Add reel</b> and paste a video link — unlimited, zero storage."
+                 : "No reels yet.<br>Your team admin will add videos here soon.")}
+      ${me.isAdmin ? `<button class="btn" id="add-reel-empty">${icon("plus")} Add first reel</button>` : ""}</div>`;
+    const b = document.getElementById("add-reel-empty");
+    if (b) b.onclick = openAddReel;
+    return;
+  }
+  feed.innerHTML = d.reels.map(reelCard).join("") +
+    (reelsCursor ? `<div id="reels-sentinel" class="reels-sentinel" aria-hidden="true"></div>` : "");
+  wireReelCards(feed);
+  observeReels(feed);
+  const first = feed.querySelector(".reel[data-reel]");
+  if (first) setActiveReel(first);
+}
 
 /* ---------- views ---------- */
 async function viewSinglePost(view, postId) {
@@ -1562,6 +1937,7 @@ async function viewAdmin(view) {
 
 /* ---------- router ---------- */
 async function route() {
+  if (reelsObserver) { reelsObserver.disconnect(); reelsObserver = null; }
   if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
   if (feedTimer) { clearInterval(feedTimer); feedTimer = null; }
   if (!me) {
@@ -1572,7 +1948,7 @@ async function route() {
   }
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
   const page = parts[0] || "feed";
-  let active = { feed: "feed", friends: "friends", messages: "messages", chat: "messages", notifications: "notifications" }[page] || "";
+  let active = { feed: "feed", reels: "reels", friends: "friends", messages: "messages", chat: "messages", notifications: "notifications" }[page] || "";
   if (page === "profile" && parts[1] && parts[1].toLowerCase() === me.username.toLowerCase()) active = "profile";
   if (page === "settings") active = "settings";
   if (page === "admin") active = "admin";
@@ -1582,6 +1958,7 @@ async function route() {
   try {
     if (page === "post" && parts[1]) await viewSinglePost(view, parts[1]);
     else if (page === "feed") await viewFeed(view);
+    else if (page === "reels") await viewReels(view);
     else if (page === "profile" && parts[1]) await viewProfile(view, parts[1]);
     else if (page === "friends") await viewFriends(view);
     else if (page === "messages") await viewMessages(view);

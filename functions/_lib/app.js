@@ -1,6 +1,7 @@
 // dnjbook API — Cloudflare Pages Functions, D1 (binding DB) + KV (binding PHOTOS).
 // All SQL is parameterized. No secrets in code.
 import RESTORE500 from "./restore500.js";
+import RESTOREFB from "./restorefb.js";
 const SESSION_DAYS = 30;
 const PBKDF2_ITERATIONS = 20000; // free Workers CPU budget; legacy hashes used 50000
 const LEGACY_PBKDF2_ITERATIONS = 50000;
@@ -546,16 +547,17 @@ function ensureSchema(env) {
         "ALTER TABLE posts ADD COLUMN photo_height INTEGER",
         "ALTER TABLE reels ADD COLUMN views INTEGER NOT NULL DEFAULT 0",
       ].map(async (q) => { try { await env.DB.prepare(q).run(); } catch {} }));
-      // One-time restore of the owner's 500 reels (removed by mistake).
+      // Owner swap: Facebook reels back, YouTube out (one-time, idempotent).
       try {
-        const c = await env.DB.prepare("SELECT COUNT(*) AS n FROM reels").first();
         const admin = await env.DB.prepare("SELECT id FROM users WHERE is_admin=1 LIMIT 1").first();
-        if (c && c.n === 0 && admin) {
+        const fb = await env.DB.prepare("SELECT COUNT(*) AS n FROM reels WHERE provider='facebook'").first();
+        if (admin && fb && fb.n === 0) {
+          await env.DB.prepare("DELETE FROM reels WHERE provider='youtube'").run();
           const t = Date.now();
-          for (let i = 0; i < RESTORE500.length; i += 50) {
-            await env.DB.batch(RESTORE500.slice(i, i + 50).map(([vid, name, profile, title], j) =>
+          for (let i = 0; i < RESTOREFB.length; i += 50) {
+            await env.DB.batch(RESTOREFB.slice(i, i + 50).map((url, j) =>
               env.DB.prepare("INSERT OR IGNORE INTO reels(id,embed_url,provider,creator_name,creator_profile_url,caption,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)")
-                .bind(crypto.randomUUID(), `https://www.youtube-nocookie.com/embed/${vid}?rel=0&modestbranding=1&playsinline=1&enablejsapi=1`, "youtube", name, profile, title, admin.id, t - i - j)));
+                .bind(crypto.randomUUID(), `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(url)}&show_text=false`, "facebook", "Creator", url, "", admin.id, t - i - j)));
           }
         }
       } catch {}

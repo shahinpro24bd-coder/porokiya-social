@@ -371,7 +371,7 @@ async function applyReaction(card, next) {
   }
 }
 /* Reaction picker: hover (desktop) / long-press (mobile), clamped on screen */
-let pickerTimer = null, suppressReactClick = false;
+let pickerTimer = null, pickerCloseTimer = null, suppressReactClick = false;
 function openPicker(wrap) {
   closePickers(wrap);
   const picker = wrap.querySelector(".react-picker");
@@ -393,13 +393,16 @@ function closePickers(except) {
 document.addEventListener("pointerover", (e) => {
   const wrap = e.target.closest(".react-wrap");
   if (wrap && matchMedia("(hover:hover)").matches) {
-    clearTimeout(pickerTimer);
+    clearTimeout(pickerTimer); clearTimeout(pickerCloseTimer);
     pickerTimer = setTimeout(() => openPicker(wrap), 350);
   }
 });
 document.addEventListener("pointerout", (e) => {
   const wrap = e.target.closest(".react-wrap");
-  if (wrap && !wrap.contains(e.relatedTarget)) { clearTimeout(pickerTimer); closePickers(); }
+  if (wrap && !wrap.contains(e.relatedTarget)) {
+    clearTimeout(pickerTimer); clearTimeout(pickerCloseTimer);
+    pickerCloseTimer = setTimeout(() => closePickers(), 450);
+  }
 });
 let pressTimer = null;
 document.addEventListener("pointerdown", (e) => {

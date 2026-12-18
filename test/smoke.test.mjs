@@ -683,5 +683,90 @@ check("shelf card play badge + poster fallback initial",
   appJs.includes("home-reel-play") && appJs.includes("home-reel-initial") &&
   cssText.includes(".home-reel-play{position:absolute"));
 
+// --- Messenger inbox: seen/typing/reactions/reply/unsend/photo/prefs ---
+r = await call("POST", "/api/auth/signup", { body: { displayName: "Charlie", username: "charlie", email: "charlie@test.com", password: "charlie-pass" } });
+const charlieCookie = r.cookie;
+// Rina changed password earlier (sessions cleared): fresh logins.
+r = await call("POST", "/api/auth/login", { body: { identifier: "rina", password: "new-pass-99" } });
+const rinaC = r.cookie;
+r = await call("POST", "/api/auth/login", { body: { identifier: "shahin", password: "secret123" } });
+const shahinC = r.cookie;
+check("inbox test fresh logins", !!rinaC && !!shahinC);
+
+r = await call("POST", `/api/messages/${shahinId}`, { cookie: rinaC, body: { body: "photo for you", photoId } });
+check("chat photo message sent", r.status === 201 && r.data.message.photoId === photoId, JSON.stringify(r.data));
+const photoMsgId = r.data.message.id;
+r = await call("POST", `/api/messages/${shahinId}`, { cookie: rinaC, body: { body: "replying", replyToId: photoMsgId } });
+check("reply-to quote stored", r.status === 201 && r.data.message.replyTo && r.data.message.replyTo.id === photoMsgId &&
+  r.data.message.replyTo.body === "photo for you" && r.data.message.replyTo.fromMe === true, JSON.stringify(r.data));
+const replyMsgId = r.data.message.id;
+r = await call("POST", `/api/messages/${shahinId}`, { cookie: rinaC, body: { photoId: "no-such-photo" } });
+check("chat photo must exist in KV", r.status === 400);
+r = await call("POST", `/api/messages/${shahinId}/typing`, { cookie: rinaC, body: {} });
+check("typing ping accepted", r.status === 200);
+r = await call("GET", `/api/messages/${rinaId}?sync=1`, { cookie: shahinC });
+check("sync returns typing + photo + reply quote", r.data.typing === true &&
+  r.data.messages.some((m) => m.id === photoMsgId && m.photoId === photoId) &&
+  r.data.messages.some((m) => m.id === replyMsgId && m.replyTo && m.replyTo.body === "photo for you"), JSON.stringify(r.data).slice(0, 300));
+check("chat prefs + online in sync payload", r.data.prefs && r.data.prefs.muted === false && typeof r.data.user.online === "boolean");
+r = await call("GET", `/api/messages/${shahinId}?sync=1`, { cookie: rinaC });
+check("seen tick: readAt set after other opens chat",
+  r.data.messages.some((m) => m.id === replyMsgId && m.isRead === true && m.readAt > 0), JSON.stringify(r.data.messages.slice(-2)));
+r = await call("POST", `/api/messages/react/${replyMsgId}`, { cookie: shahinC, body: { type: "love" } });
+check("message reaction love", r.status === 200 && r.data.reactions.some((x) => x.type === "love" && x.fromMe === true));
+r = await call("POST", `/api/messages/react/${replyMsgId}`, { cookie: shahinC, body: { type: "haha" } });
+check("message reaction changes, no double", r.data.reactions.length === 1 && r.data.reactions[0].type === "haha");
+r = await call("POST", `/api/messages/react/${replyMsgId}`, { cookie: shahinC, body: { type: "haha" } });
+check("message reaction same toggles off", r.data.reactions.length === 0);
+r = await call("POST", `/api/messages/react/${replyMsgId}`, { cookie: shahinC, body: { type: "fire" } });
+check("message invalid reaction rejected", r.status === 400);
+r = await call("POST", `/api/messages/react/${replyMsgId}`, { cookie: charlieCookie, body: { type: "like" } });
+check("non-participant cannot react", r.status === 404);
+r = await call("POST", `/api/messages/unsend/${replyMsgId}`, { cookie: shahinC, body: {} });
+check("cannot unsend other's message", r.status === 403);
+r = await call("POST", `/api/messages/unsend/${replyMsgId}`, { cookie: rinaC, body: {} });
+check("unsend own message", r.status === 200 && r.data.unsent === true);
+r = await call("GET", `/api/messages/${rinaId}?sync=1`, { cookie: shahinC });
+check("unsent body/photo cleared for other side",
+  r.data.messages.some((m) => m.id === replyMsgId && m.unsent === true && m.body === "" && m.photoId === null));
+r = await call("POST", `/api/messages/${rinaId}/prefs`, { cookie: shahinC, body: { muted: true } });
+check("mute conversation", r.status === 200 && r.data.prefs.muted === true);
+r = await call("GET", "/api/me", { cookie: shahinC });
+const unreadBefore = r.data.unreadMessages;
+await call("POST", `/api/messages/${shahinId}`, { cookie: rinaC, body: { body: "muted ping" } });
+r = await call("GET", "/api/me", { cookie: shahinC });
+check("muted chat does not raise unread badge", r.data.unreadMessages === unreadBefore,
+  `${unreadBefore} -> ${r.data.unreadMessages}`);
+r = await call("GET", "/api/messages/conversations", { cookie: shahinC });
+check("conversations carry muted/preview/fromMe flags", r.data.conversations.some((c) =>
+  c.user.username === "rina" && c.muted === true && c.lastBody === "muted ping" && c.lastFromMe === false && c.unread >= 1));
+await call("POST", `/api/messages/${rinaId}/prefs`, { cookie: shahinC, body: { muted: false, archived: true } });
+r = await call("GET", "/api/messages/conversations", { cookie: shahinC });
+check("archive conversation flag", r.data.conversations.some((c) => c.user.username === "rina" && c.archived === true));
+await call("POST", `/api/messages/${shahinId}`, { cookie: rinaC, body: { body: "back again" } });
+r = await call("GET", "/api/messages/conversations", { cookie: shahinC });
+check("new message un-archives chat", r.data.conversations.some((c) => c.user.username === "rina" && c.archived === false));
+await call("POST", `/api/messages/${rinaId}/prefs`, { cookie: shahinC, body: { blocked: true } });
+r = await call("POST", `/api/messages/${shahinId}`, { cookie: rinaC, body: { body: "hello?" } });
+check("blocked person cannot message", r.status === 403, JSON.stringify(r.data));
+r = await call("POST", `/api/messages/${rinaId}`, { cookie: shahinC, body: { body: "hi" } });
+check("blocker cannot message until unblock", r.status === 403);
+r = await call("GET", `/api/messages/${shahinId}?sync=1`, { cookie: rinaC });
+check("blockedByThem surfaced to other side", r.data.blockedByThem === true);
+await call("POST", `/api/messages/${rinaId}/prefs`, { cookie: shahinC, body: { blocked: false } });
+r = await call("POST", `/api/messages/${rinaId}`, { cookie: shahinC, body: { body: "unblocked hi" } });
+check("unblock restores messaging", r.status === 201);
+check("inbox client: search + All/Unread/Archived chips",
+  appJs.includes('id="inbox-q"') && appJs.includes('["unread","Unread"]') && appJs.includes('["archived","Archived"]'));
+check("chat client: seen/typing/reply/unsend/emoji/thumb/photo",
+  appJs.includes("Seen ") && appJs.includes("typing-bubble") && appJs.includes("reply-bar") &&
+  appJs.includes("/api/messages/unsend/") && appJs.includes("emoji-picker") &&
+  appJs.includes("Send like") && appJs.includes('id="chat-photo"') && appJs.includes("scroll-bottom"));
+check("messenger CSS: blue own, gray other, big avatars, pill composer",
+  cssText.includes(".chatbox.messenger .msg.mine{background:#0084ff") &&
+  cssText.includes("background:#e4e6eb") && cssText.includes(".convo-ava .avatar{width:56px") &&
+  cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
+
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

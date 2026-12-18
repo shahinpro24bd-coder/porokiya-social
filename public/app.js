@@ -2498,64 +2498,306 @@ async function viewNotifications(view) {
   if (d.unread) { try { await postJson("/api/notifications/read"); unreadN = 0; updateBadges(); } catch {} }
 }
 
+/* ---------- Messenger-style inbox ---------- */
+const MSG_EMOJIS = ["😀","😂","🥰","😍","😘","😎","🤔","😴","😭","😡","👍","👎","❤️","🔥","🎉","👏","🙏","💯","😅","🤣","😊","😉","😜","🥺","😱","🤩","😇","🙂","🫡","💪","🌹","☕"];
+async function setChatPref(userId, patch, okMsg) {
+  try { const d = await postJson(`/api/messages/${userId}/prefs`, patch); if (okMsg) toast(okMsg); return d.prefs; }
+  catch (e) { toast(e.message); return null; }
+}
+function convoPreview(c) {
+  if (c.typing) return "typing…";
+  if (c.lastUnsent) return (c.lastFromMe ? "You: " : "") + "Message unsent";
+  const text = c.lastPhoto && !c.lastBody ? "📷 Photo" : (c.lastBody || "");
+  return (c.lastFromMe ? "You: " : "") + text;
+}
+
 async function viewMessages(view) {
   const d = await api("/api/messages/conversations");
-  view.innerHTML = pageHead("Messages", "Your conversations") + `<div class="card list-card">
-    ${d.conversations.length ? d.conversations.map((c) => `
-      <div class="person convo ${c.unread ? "unread" : ""}" onclick="location.hash='#/chat/${c.user.id}'">
-        <span class="ava-wrap">${avatarHtml(c.user)}${c.user.online ? '<span class="online-dot" aria-label="Online"></span>' : ""}</span>
-        <div class="who"><div class="name">${esc(c.user.displayName)}</div>
-        <div class="meta convo-preview">${esc((c.lastBody || "").slice(0, 60))}</div></div>
-        <div class="convo-side"><span class="meta">${timeAgo(c.lastAt)}</span>
-        ${c.unread ? `<span class="badge" style="position:static;border:0">${c.unread}</span>` : ""}</div></div>`).join("")
-      : emptyState("chat", "No chats yet.<br>Open someone's profile and tap Message.")}</div>`;
+  let filter = "all", query = "";
+  view.innerHTML = `<div class="inbox">
+    <div class="inbox-head"><h1>Chats</h1></div>
+    <div class="inbox-search">${icon("search")}<input id="inbox-q" placeholder="Search Messenger" autocomplete="off" aria-label="Search chats"></div>
+    <div class="inbox-chips" role="tablist">
+      ${[["all","All"],["unread","Unread"],["archived","Archived"]].map(([k,l]) =>
+        `<button type="button" class="inbox-chip ${k==="all"?"active":""}" data-filter="${k}">${l}</button>`).join("")}
+    </div>
+    <div class="inbox-list" id="inbox-list"></div></div>`;
+  const list = document.getElementById("inbox-list");
+  const renderList = () => {
+    const rows = d.conversations.filter((c) =>
+      (filter === "archived" ? c.archived : !c.archived) &&
+      (filter !== "unread" || c.unread > 0) &&
+      (!query || (c.user.displayName + " @" + c.user.username).toLowerCase().includes(query)));
+    list.innerHTML = rows.length ? rows.map((c) => `
+      <div class="convo-row ${c.unread ? "unread" : ""}" data-chat="${c.user.id}" role="button" tabindex="0">
+        <span class="ava-wrap convo-ava">${avatarHtml(c.user)}${c.user.online ? '<span class="online-dot" aria-label="Active now"></span>' : ""}</span>
+        <div class="who"><div class="name">${esc(c.user.displayName)}${c.muted ? ' <span class="convo-muted" title="Muted">🔕</span>' : ""}</div>
+        <div class="convo-preview ${c.typing ? "typing-text" : ""}">${esc(convoPreview(c).slice(0, 70))} · ${timeAgo(c.lastAt)}</div></div>
+        ${c.unread ? `<span class="convo-unread-dot" aria-label="${c.unread} unread"></span>` : ""}
+        <button type="button" class="iconbtn convo-menu-btn" data-menu="${c.user.id}" aria-label="Chat options">${icon("dots")}</button>
+      </div>`).join("")
+      : emptyState("chat", filter === "archived" ? "No archived chats."
+        : filter === "unread" ? "No unread chats. 🎉"
+        : query ? "No chats match your search."
+        : "No chats yet.<br>Open someone's profile and tap Message.");
+    list.querySelectorAll("[data-chat]").forEach((el) => {
+      el.onclick = (e) => { if (!e.target.closest("[data-menu]")) location.hash = "#/chat/" + el.dataset.chat; };
+      el.onkeydown = (e) => { if (e.key === "Enter") location.hash = "#/chat/" + el.dataset.chat; };
+    });
+    list.querySelectorAll("[data-menu]").forEach((btn) => btn.onclick = async (e) => {
+      e.stopPropagation();
+      const c = d.conversations.find((x) => x.user.id === btn.dataset.menu);
+      const action = await chatOptionsSheet(c.user, c);
+      if (!action) return;
+      const patch = action === "mute" ? { muted: !c.muted }
+        : action === "archive" ? { archived: !c.archived }
+        : { blocked: !c.blocked };
+      const prefs = await setChatPref(c.user.id, patch,
+        action === "mute" ? (patch.muted ? "Notifications muted 🔕" : "Notifications on 🔔")
+        : action === "archive" ? (patch.archived ? "Chat archived" : "Chat unarchived")
+        : (patch.blocked ? "Blocked" : "Unblocked"));
+      if (prefs) { Object.assign(c, prefs); renderList(); }
+    });
+  };
+  renderList();
+  document.getElementById("inbox-q").oninput = (e) => { query = e.target.value.trim().toLowerCase(); renderList(); };
+  view.querySelectorAll("[data-filter]").forEach((b) => b.onclick = () => {
+    filter = b.dataset.filter;
+    view.querySelectorAll("[data-filter]").forEach((x) => x.classList.toggle("active", x === b));
+    renderList();
+  });
+}
+
+// Bottom sheet: mute / archive / block for one conversation.
+function chatOptionsSheet(user, prefs) {
+  return new Promise((resolve) => {
+    const root = overlayRoot();
+    root.innerHTML = `<div class="fb-backdrop"><div class="fb-sheet chat-sheet" role="dialog" aria-label="Chat options">
+      <div class="sheet-head">${avatarHtml(user)}<div><b>${esc(user.displayName)}</b><div class="meta">@${esc(user.username)}</div></div></div>
+      <button type="button" class="sheet-item" data-act="mute">${prefs.muted ? "🔔 Unmute notifications" : "🔕 Mute notifications"}</button>
+      <button type="button" class="sheet-item" data-act="archive">${prefs.archived ? "📥 Unarchive chat" : "🗄️ Archive chat"}</button>
+      <button type="button" class="sheet-item danger" data-act="block">${prefs.blocked ? "✅ Unblock" : "🚫 Block"}</button>
+      <button type="button" class="sheet-item" data-act="cancel">Cancel</button>
+    </div></div>`;
+    document.body.classList.add("overlay-open");
+    const done = (v) => { closeOverlay(); resolve(v); };
+    root.querySelector(".fb-backdrop").onclick = (e) => { if (e.target === e.currentTarget) done(null); };
+    root.querySelectorAll("[data-act]").forEach((b) => b.onclick = () =>
+      done(b.dataset.act === "cancel" ? null : b.dataset.act));
+  });
 }
 
 async function viewChat(view, userId) {
-  view.innerHTML = `<div class="card chatbox">
-    <div class="post-head chat-head" id="chat-head"><div class="meta">Loading chat…</div></div>
-    <div class="chatmsgs" id="chat-msgs"></div>
-    <form class="chat-form" id="chat-form"><input placeholder="Message…" maxlength="4000" required autocomplete="off" aria-label="Message">
-      <button class="sendbtn" type="submit" aria-label="Send">${icon("send")}</button></form></div>`;
+  view.innerHTML = `<div class="chatbox messenger">
+    <div class="chat-head" id="chat-head"><div class="meta">Loading chat…</div></div>
+    <div class="chat-wrap">
+      <div class="chatmsgs" id="chat-msgs"></div>
+      <button type="button" class="scroll-bottom-btn" id="scroll-bottom" hidden aria-label="Scroll to bottom">↓</button>
+    </div>
+    <div class="reply-bar" id="reply-bar" hidden></div>
+    <div class="emoji-picker" id="emoji-picker" hidden>${MSG_EMOJIS.map((e) =>
+      `<button type="button" data-emoji="${e}" aria-label="Insert ${e}">${e}</button>`).join("")}</div>
+    <form class="chat-form" id="chat-form">
+      <label class="chat-tool" aria-label="Send photo" title="Send photo">${icon("image")}
+        <input type="file" id="chat-photo" accept="image/*" hidden></label>
+      <div class="chat-pill">
+        <input id="chat-input" placeholder="Aa" maxlength="4000" autocomplete="off" aria-label="Message">
+        <button type="button" class="chat-emoji-btn" id="emoji-btn" aria-label="Emoji">😊</button>
+      </div>
+      <button class="chat-send" id="chat-send" type="submit" aria-label="Send like">👍</button>
+    </form></div>`;
   const box = document.getElementById("chat-msgs");
-  const seen = new Set(); let lastAt = 0, first = true;
-  const render = (msgs) => {
-    for (const m of msgs) {
-      if (seen.has(m.id)) continue;
-      seen.add(m.id); lastAt = Math.max(lastAt, m.createdAt);
-      const empty = box.querySelector(".empty"); if (empty) empty.remove();
-      box.insertAdjacentHTML("beforeend", `<div class="msg ${m.fromMe ? "mine" : ""}">${esc(m.body)}</div>`);
-    }
-    box.scrollTop = box.scrollHeight;
+  const input = document.getElementById("chat-input");
+  const sendBtn = document.getElementById("chat-send");
+  const scrollBtn = document.getElementById("scroll-bottom");
+  let other = null, prefs = { muted: false, archived: false, blocked: false }, blockedByThem = false;
+  let messages = [], replyTo = null, first = true, typingShown = false, lastTypingSent = 0;
+  const nearBottom = () => box.scrollHeight - box.scrollTop - box.clientHeight < 140;
+  const toBottom = (smooth) => box.scrollTo({ top: box.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+  box.onscroll = () => { scrollBtn.hidden = nearBottom(); };
+  scrollBtn.onclick = () => toBottom(true);
+
+  const dayLabel = (ts) => {
+    const d = new Date(ts), today = new Date(), yday = new Date(Date.now() - 864e5);
+    const same = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+    const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    if (same(d, today)) return "Today " + time;
+    if (same(d, yday)) return "Yesterday " + time;
+    return d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" }) + " " + time;
+  };
+  const msgHtml = (m, prev, next) => {
+    const groupedPrev = prev && prev.fromMe === m.fromMe && m.createdAt - prev.createdAt < 5 * 60000 &&
+      new Date(prev.createdAt).toDateString() === new Date(m.createdAt).toDateString();
+    const groupedNext = next && next.fromMe === m.fromMe && next.createdAt - m.createdAt < 5 * 60000;
+    const reacts = m.reactions && m.reactions.length
+      ? `<span class="msg-reacts">${[...new Set(m.reactions.map((r) => (reactionOf(r.type) || {}).emoji || ""))].join("")}${m.reactions.length > 1 ? `<small>${m.reactions.length}</small>` : ""}</span>` : "";
+    const quote = m.replyTo ? `<div class="msg-quote">${m.replyTo.unsent ? "Message unsent"
+      : m.replyTo.photoId && !m.replyTo.body ? "📷 Photo" : esc(m.replyTo.body.slice(0, 90))}</div>` : "";
+    const inner = m.unsent ? `<span class="msg-unsent">${m.fromMe ? "You unsent a message" : "Message unsent"}</span>`
+      : `${quote}${m.photoId ? `<img class="msg-photo" src="${photoUrl(m.photoId)}" alt="Photo" data-msg-photo="${m.photoId}">` : ""}${m.body ? `<span class="msg-text">${esc(m.body)}</span>` : ""}`;
+    return `<div class="msg-row ${m.fromMe ? "mine" : ""} ${groupedPrev ? "grouped" : ""}" data-msg="${m.id}">
+      ${!m.fromMe ? `<span class="msg-ava">${groupedNext ? "" : avatarHtml(other)}</span>` : ""}
+      <div class="msg ${m.fromMe ? "mine" : ""} ${m.unsent ? "unsent" : ""} ${m.photoId && !m.body && !m.unsent ? "photo-only" : ""}"
+        title="${new Date(m.createdAt).toLocaleString()}">${inner}${reacts}</div>
+      ${m.unsent ? "" : `<button type="button" class="msg-act-btn" data-act-for="${m.id}" aria-label="Message options">⋯</button>`}
+    </div>`;
+  };
+  const renderAll = (forceBottom) => {
+    const wasNear = nearBottom();
+    let html = "", lastDay = "";
+    messages.forEach((m, i) => {
+      const day = new Date(m.createdAt).toDateString();
+      if (day !== lastDay) { html += `<div class="chat-date">${dayLabel(m.createdAt)}</div>`; lastDay = day; }
+      html += msgHtml(m, messages[i - 1], messages[i + 1]);
+    });
+    const lastMine = [...messages].reverse().find((m) => m.fromMe && !m.unsent);
+    if (lastMine) html += `<div class="seen-line">${lastMine.readAt
+      ? "✓✓ Seen " + new Date(lastMine.readAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+      : "✓ Sent"}</div>`;
+    if (typingShown) html += `<div class="msg-row"><span class="msg-ava">${avatarHtml(other)}</span>
+      <div class="msg typing-bubble"><span></span><span></span><span></span></div></div>`;
+    box.innerHTML = html || emptyState("chat", `Say hello to ${esc(other ? other.displayName : "")} 👋`);
+    box.querySelectorAll("[data-msg-photo]").forEach((img) => img.onclick = () => openPhotoViewer(img.dataset.msgPhoto, "Chat photo"));
+    box.querySelectorAll("[data-act-for]").forEach((b) => b.onclick = () => openMsgActions(b.dataset.actFor));
+    box.querySelectorAll(".msg-row").forEach((row) => {
+      let timer = null;
+      row.addEventListener("touchstart", () => { timer = setTimeout(() => openMsgActions(row.dataset.msg), 480); }, { passive: true });
+      row.addEventListener("touchend", () => clearTimeout(timer));
+      row.addEventListener("touchmove", () => clearTimeout(timer), { passive: true });
+      row.addEventListener("contextmenu", (e) => { e.preventDefault(); openMsgActions(row.dataset.msg); });
+    });
+    if (forceBottom || wasNear) toBottom(false); else scrollBtn.hidden = false;
+  };
+  const openMsgActions = (msgId) => {
+    const m = messages.find((x) => x.id === msgId);
+    if (!m || m.unsent) return;
+    const root = overlayRoot();
+    root.innerHTML = `<div class="fb-backdrop"><div class="fb-sheet chat-sheet" role="dialog" aria-label="Message options">
+      <div class="msg-react-bar">${REACTIONS.map((r) =>
+        `<button type="button" data-react="${r.type}" aria-label="${r.label}">${r.emoji}</button>`).join("")}</div>
+      <button type="button" class="sheet-item" data-act="reply">↩️ Reply</button>
+      ${m.fromMe ? `<button type="button" class="sheet-item danger" data-act="unsend">🗑️ Unsend</button>` : ""}
+      <button type="button" class="sheet-item" data-act="cancel">Cancel</button>
+    </div></div>`;
+    document.body.classList.add("overlay-open");
+    root.querySelector(".fb-backdrop").onclick = (e) => { if (e.target === e.currentTarget) closeOverlay(); };
+    root.querySelectorAll("[data-react]").forEach((b) => b.onclick = async () => {
+      closeOverlay();
+      try {
+        const d = await postJson(`/api/messages/react/${msgId}`, { type: b.dataset.react });
+        m.reactions = d.reactions; renderAll(false);
+      } catch (e) { toast(e.message); }
+    });
+    root.querySelectorAll("[data-act]").forEach((b) => b.onclick = async () => {
+      closeOverlay();
+      if (b.dataset.act === "reply") setReply(m);
+      if (b.dataset.act === "unsend") {
+        try { await postJson(`/api/messages/unsend/${msgId}`, {});
+          m.unsent = true; m.body = ""; m.photoId = null; m.reactions = []; renderAll(false); toast("Message unsent"); }
+        catch (e) { toast(e.message); }
+      }
+    });
+  };
+  const setReply = (m) => {
+    replyTo = m;
+    const bar = document.getElementById("reply-bar");
+    bar.hidden = false;
+    bar.innerHTML = `<div class="reply-bar-text">Replying to ${m.fromMe ? "yourself" : esc(other.displayName)}:
+      <b>${m.photoId && !m.body ? "📷 Photo" : esc((m.body || "").slice(0, 60))}</b></div>
+      <button type="button" class="iconbtn" id="reply-cancel" aria-label="Cancel reply">${icon("x")}</button>`;
+    document.getElementById("reply-cancel").onclick = () => { replyTo = null; bar.hidden = true; };
+    input.focus();
+  };
+  const paintHead = () => {
+    document.getElementById("chat-head").innerHTML =
+      `<button class="iconbtn" onclick="location.hash='#/messages'" aria-label="Back to chats">${icon("back")}</button>
+       <span class="ava-wrap">${avatarHtml(other)}${other.online ? '<span class="online-dot"></span>' : ""}</span>
+       <div class="who"><div class="name" onclick="location.hash='${profileLink(other)}'">${esc(other.displayName)}</div>
+       <div class="meta">${other.online ? "Active now" : "@" + esc(other.username)}${prefs.muted ? " · 🔕 Muted" : ""}</div></div>
+       <button type="button" class="iconbtn" id="chat-options" aria-label="Chat options">${icon("dots")}</button>`;
+    document.getElementById("chat-options").onclick = async () => {
+      const action = await chatOptionsSheet(other, prefs);
+      if (!action) return;
+      const patch = action === "mute" ? { muted: !prefs.muted }
+        : action === "archive" ? { archived: !prefs.archived } : { blocked: !prefs.blocked };
+      const next = await setChatPref(userId, patch,
+        action === "mute" ? (patch.muted ? "Notifications muted 🔕" : "Notifications on 🔔")
+        : action === "archive" ? (patch.archived ? "Chat archived" : "Chat unarchived")
+        : (patch.blocked ? "Blocked" : "Unblocked"));
+      if (next) { prefs = next; paintHead(); paintComposerState(); }
+    };
+  };
+  const paintComposerState = () => {
+    const blocked = prefs.blocked || blockedByThem;
+    input.disabled = blocked;
+    input.placeholder = prefs.blocked ? "You blocked this person" : blockedByThem ? "You can't message this person" : "Aa";
+    sendBtn.disabled = blocked;
   };
   const poll = async () => {
     if (document.hidden && !first) return;
-    const d = await api(`/api/messages/${userId}?after=${first ? 0 : Math.max(0, lastAt - 1)}`);
-    if (first) {
-      document.getElementById("chat-head").innerHTML =
-        `<button class="iconbtn" onclick="location.hash='#/messages'" aria-label="Back to messages">${icon("back")}</button>${avatarHtml(d.user)}
-         <div class="who"><div class="name" onclick="location.hash='${profileLink(d.user)}'">${esc(d.user.displayName)}</div>
-         <div class="meta">@${esc(d.user.username)}</div></div>`;
-      if (!d.messages.length) box.innerHTML = emptyState("chat", `Say hello to ${esc(d.user.displayName)} 👋`);
-      first = false; unreadM = Math.max(0, unreadM - 1); updateBadges();
-    }
-    render(d.messages);
+    const d = await api(`/api/messages/${userId}?sync=1`);
+    other = d.user; prefs = d.prefs; blockedByThem = d.blockedByThem;
+    const changed = JSON.stringify(d.messages) !== JSON.stringify(messages) || d.typing !== typingShown;
+    messages = d.messages; typingShown = d.typing;
+    if (first) { paintHead(); paintComposerState(); first = false; updateBadges(); renderAll(true); return; }
+    paintHead();
+    if (changed) renderAll(false);
   };
   await poll();
-  // Poll only while this chat is open and the tab is visible (free-tier friendly).
   chatTimer = setInterval(() => poll().catch(() => {}), 2500);
+  const paintSend = () => {
+    const has = input.value.trim().length > 0;
+    sendBtn.innerHTML = has ? icon("send") : "👍";
+    sendBtn.setAttribute("aria-label", has ? "Send" : "Send like");
+    sendBtn.classList.toggle("thumb", !has);
+  };
+  paintSend();
+  input.oninput = () => {
+    paintSend();
+    if (input.value.trim() && Date.now() - lastTypingSent > 3000) {
+      lastTypingSent = Date.now();
+      postJson(`/api/messages/${userId}/typing`, {}).catch(() => {});
+    }
+  };
+  const picker = document.getElementById("emoji-picker");
+  document.getElementById("emoji-btn").onclick = () => { picker.hidden = !picker.hidden; };
+  picker.querySelectorAll("[data-emoji]").forEach((b) => b.onclick = () => {
+    input.value += b.dataset.emoji; paintSend(); input.focus();
+  });
+  const sendMessage = async (payload, optimistic) => {
+    const temp = { id: "tmp-" + Date.now(), fromMe: true, body: optimistic.body || "",
+      photoId: optimistic.photoId || null, replyTo: replyTo ? { id: replyTo.id, body: replyTo.body, photoId: replyTo.photoId, fromMe: replyTo.fromMe } : null,
+      reactions: [], readAt: null, unsent: false, createdAt: Date.now() };
+    messages.push(temp); renderAll(true);
+    try {
+      const { message } = await postJson(`/api/messages/${userId}`, payload);
+      messages = messages.map((m) => m.id === temp.id ? message : m);
+      renderAll(true);
+    } catch (err) {
+      messages = messages.filter((m) => m.id !== temp.id); renderAll(false);
+      toast(err.message); throw err;
+    }
+  };
+  document.getElementById("chat-photo").onchange = async (e) => {
+    const file = e.target.files[0]; e.target.value = "";
+    if (!file) return;
+    toast("Sending photo…");
+    try {
+      const up = await uploadPhoto(file);
+      const caption = input.value.trim(); input.value = ""; paintSend();
+      const replyId = replyTo ? replyTo.id : undefined;
+      replyTo = null; document.getElementById("reply-bar").hidden = true;
+      await sendMessage({ body: caption, photoId: up.id, replyToId: replyId }, { body: caption, photoId: up.id });
+    } catch (err) { if (!/blocked|message this/i.test(err.message)) toast(err.message); }
+  };
   document.getElementById("chat-form").onsubmit = async (e) => {
     e.preventDefault();
-    const input = e.target.querySelector("input");
-    const body = input.value.trim(); if (!body) return;
-    input.value = "";
-    const tempId = "tmp-" + Date.now();
-    render([{ id: tempId, fromMe: true, body, createdAt: Date.now() }]); // optimistic
-    const tempEl = box.lastElementChild; tempEl.classList.add("sending");
-    try {
-      const { message } = await postJson(`/api/messages/${userId}`, { body });
-      seen.add(message.id); tempEl.classList.remove("sending");
-    } catch (err) { toast(err.message); tempEl.remove(); seen.delete(tempId); input.value = body; }
+    const body = input.value.trim() || "👍"; // empty = quick like thumb
+    input.value = ""; paintSend(); picker.hidden = true;
+    const replyId = replyTo ? replyTo.id : undefined;
+    replyTo = null; document.getElementById("reply-bar").hidden = true;
+    try { await sendMessage({ body, replyToId: replyId }, { body }); }
+    catch { input.value = body === "👍" ? "" : body; paintSend(); }
   };
 }
 

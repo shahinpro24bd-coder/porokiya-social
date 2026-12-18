@@ -522,9 +522,12 @@ const SCHEMA = [
  "CREATE TABLE IF NOT EXISTS follows (\n  follower_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  followee_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  created_at INTEGER NOT NULL,\n  PRIMARY KEY (follower_id, followee_id)\n)",
  "CREATE TABLE IF NOT EXISTS notifications (\n  id TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  type TEXT NOT NULL,\n  entity_id TEXT,\n  is_read INTEGER NOT NULL DEFAULT 0,\n  created_at INTEGER NOT NULL\n)",
  "CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at DESC)",
- "CREATE TABLE IF NOT EXISTS messages (\n  id TEXT PRIMARY KEY,\n  sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  receiver_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  body TEXT NOT NULL,\n  is_read INTEGER NOT NULL DEFAULT 0,\n  created_at INTEGER NOT NULL\n)",
+ "CREATE TABLE IF NOT EXISTS messages (\n  id TEXT PRIMARY KEY,\n  sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  receiver_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  body TEXT NOT NULL,\n  is_read INTEGER NOT NULL DEFAULT 0,\n  created_at INTEGER NOT NULL,\n  photo_id TEXT,\n  reply_to_id TEXT,\n  read_at INTEGER,\n  unsent_at INTEGER\n)",
  "CREATE INDEX IF NOT EXISTS idx_messages_pair ON messages(sender_id, receiver_id, created_at ASC)",
  "CREATE INDEX IF NOT EXISTS idx_messages_receiver ON messages(receiver_id, is_read, created_at DESC)",
+ "CREATE TABLE IF NOT EXISTS message_reactions (\n  message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  type TEXT NOT NULL CHECK (type IN ('like','love','haha','wow','sad','angry')),\n  created_at INTEGER NOT NULL,\n  PRIMARY KEY (message_id, user_id)\n)",
+ "CREATE TABLE IF NOT EXISTS conversation_prefs (\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  other_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  muted INTEGER NOT NULL DEFAULT 0,\n  archived INTEGER NOT NULL DEFAULT 0,\n  blocked INTEGER NOT NULL DEFAULT 0,\n  updated_at INTEGER NOT NULL,\n  PRIMARY KEY (user_id, other_id)\n)",
+ "CREATE TABLE IF NOT EXISTS chat_typing (\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  other_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  expires_at INTEGER NOT NULL,\n  PRIMARY KEY (user_id, other_id)\n)",
  "CREATE TABLE IF NOT EXISTS rate_limits (\n  key TEXT PRIMARY KEY,\n  window_start INTEGER NOT NULL,\n  count INTEGER NOT NULL\n)",
  "CREATE TABLE IF NOT EXISTS reels (\n  id TEXT PRIMARY KEY,\n  embed_url TEXT NOT NULL,\n  provider TEXT NOT NULL,\n  creator_name TEXT NOT NULL,\n  creator_profile_url TEXT NOT NULL,\n  creator_avatar_url TEXT,\n  caption TEXT NOT NULL DEFAULT '',\n  views INTEGER NOT NULL DEFAULT 0,\n  created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  created_at INTEGER NOT NULL\n)",
  "CREATE INDEX IF NOT EXISTS idx_reels_created ON reels(created_at DESC, id DESC)",
@@ -546,6 +549,10 @@ function ensureSchema(env) {
         "ALTER TABLE posts ADD COLUMN photo_width INTEGER",
         "ALTER TABLE posts ADD COLUMN photo_height INTEGER",
         "ALTER TABLE reels ADD COLUMN views INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE messages ADD COLUMN photo_id TEXT",
+        "ALTER TABLE messages ADD COLUMN reply_to_id TEXT",
+        "ALTER TABLE messages ADD COLUMN read_at INTEGER",
+        "ALTER TABLE messages ADD COLUMN unsent_at INTEGER",
       ].map(async (q) => { try { await env.DB.prepare(q).run(); } catch {} }));
       // Owner swap back: YouTube reels in, Facebook out (one-time, idempotent).
       try {
@@ -649,7 +656,8 @@ async function route(req, env, url, method, seg) {
       await db.prepare("UPDATE users SET last_seen_at=? WHERE id=?").bind(now(), me.id).run();
     }
     const unread = await db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND is_read=0").bind(me.id).first();
-    const unreadMsg = await db.prepare("SELECT COUNT(*) AS n FROM messages WHERE receiver_id=? AND is_read=0").bind(me.id).first();
+    const unreadMsg = await db.prepare(`SELECT COUNT(*) AS n FROM messages m WHERE m.receiver_id=? AND m.is_read=0
+      AND NOT EXISTS(SELECT 1 FROM conversation_prefs cp WHERE cp.user_id=? AND cp.other_id=m.sender_id AND cp.muted=1)`).bind(me.id, me.id).first();
     return json({ user: { ...publicUser(me), email: me.email }, unreadNotifications: unread.n, unreadMessages: unreadMsg.n });
   }
   if (method === "PATCH" && seg.join("/") === "me") {
@@ -896,39 +904,154 @@ async function route(req, env, url, method, seg) {
     await db.prepare("UPDATE notifications SET is_read=1 WHERE user_id=? AND is_read=0").bind(me.id).run();
     return json({ ok: true, unread: 0 });
   }
-  // ---- messenger ----
+  // ---- messenger (Messenger-style: seen, typing, reactions, reply,
+  // unsend, photos, mute/archive/block) ----
+  const prefsOf = async (otherId) => {
+    const r = await db.prepare("SELECT muted, archived, blocked FROM conversation_prefs WHERE user_id=? AND other_id=?").bind(me.id, otherId).first();
+    return { muted: !!(r && r.muted), archived: !!(r && r.archived), blocked: !!(r && r.blocked) };
+  };
+  const shapeMsg = (m, reactions) => ({
+    id: m.id, fromMe: m.sender_id === me.id,
+    body: m.unsent_at ? "" : m.body,
+    photoId: m.unsent_at ? null : (m.photo_id || null),
+    replyTo: m.reply_to_id ? { id: m.reply_to_id, body: m.reply_unsent ? "" : (m.reply_body || ""),
+      photoId: m.reply_unsent ? null : (m.reply_photo || null),
+      fromMe: m.reply_sender === me.id, unsent: !!m.reply_unsent } : null,
+    reactions: (reactions || []).filter((x) => x.message_id === m.id)
+      .map((x) => ({ type: x.type, fromMe: x.user_id === me.id })),
+    isRead: !!m.is_read, readAt: m.read_at || null,
+    unsent: !!m.unsent_at, createdAt: m.created_at,
+  });
+  const MSG_SELECT = `SELECT m.*, r.body AS reply_body, r.photo_id AS reply_photo,
+      r.sender_id AS reply_sender, r.unsent_at AS reply_unsent
+    FROM messages m LEFT JOIN messages r ON r.id = m.reply_to_id`;
   if (method === "GET" && seg.join("/") === "messages/conversations") {
     const rows = (await db.prepare(
       `SELECT u.id, u.username, u.display_name, u.avatar_photo_id, u.last_seen_at,
          (SELECT body FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)
           ORDER BY m.created_at DESC LIMIT 1) AS last_body,
+         (SELECT photo_id FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)
+          ORDER BY m.created_at DESC LIMIT 1) AS last_photo,
+         (SELECT unsent_at FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)
+          ORDER BY m.created_at DESC LIMIT 1) AS last_unsent,
+         (SELECT sender_id FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)
+          ORDER BY m.created_at DESC LIMIT 1) AS last_sender,
          (SELECT MAX(created_at) FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)) AS last_at,
-         (SELECT COUNT(*) FROM messages m WHERE m.sender_id=u.id AND m.receiver_id=? AND m.is_read=0) AS unread
+         (SELECT COUNT(*) FROM messages m WHERE m.sender_id=u.id AND m.receiver_id=? AND m.is_read=0) AS unread,
+         (SELECT muted FROM conversation_prefs cp WHERE cp.user_id=? AND cp.other_id=u.id) AS muted,
+         (SELECT archived FROM conversation_prefs cp WHERE cp.user_id=? AND cp.other_id=u.id) AS archived,
+         (SELECT blocked FROM conversation_prefs cp WHERE cp.user_id=? AND cp.other_id=u.id) AS blocked,
+         (SELECT expires_at FROM chat_typing t WHERE t.user_id=u.id AND t.other_id=?) AS typing_until
        FROM users u WHERE u.id != ? AND EXISTS(
          SELECT 1 FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id))
        ORDER BY last_at DESC LIMIT 50`)
-      .bind(me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id).all()).results;
+      .bind(me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id).all()).results;
     return json({ conversations: rows.map((r) => ({ user: { id: r.id, username: r.username, displayName: r.display_name, avatarPhotoId: r.avatar_photo_id || null, online: !!(r.last_seen_at && now() - r.last_seen_at < 120000) },
-      lastBody: r.last_body, lastAt: r.last_at, unread: r.unread })) });
+      lastBody: r.last_unsent ? "" : r.last_body, lastPhoto: !!r.last_photo && !r.last_unsent,
+      lastUnsent: !!r.last_unsent, lastFromMe: r.last_sender === me.id,
+      lastAt: r.last_at, unread: r.unread, muted: !!r.muted, archived: !!r.archived,
+      blocked: !!r.blocked, typing: !!(r.typing_until && r.typing_until > now()) })) });
+  }
+  // Message-level actions: /api/messages/react/:msgId, /api/messages/unsend/:msgId
+  if (method === "POST" && seg[0] === "messages" && (seg[1] === "react" || seg[1] === "unsend") && seg[2]) {
+    const msg = await db.prepare("SELECT * FROM messages WHERE id=?").bind(seg[2]).first();
+    if (!msg || (msg.sender_id !== me.id && msg.receiver_id !== me.id)) return err(404, "Message not found");
+    if (seg[1] === "unsend") {
+      if (msg.sender_id !== me.id) return err(403, "You can only unsend your own message");
+      if (!msg.unsent_at)
+        await db.prepare("UPDATE messages SET unsent_at=?, body='', photo_id=NULL WHERE id=?").bind(now(), msg.id).run();
+      await db.prepare("DELETE FROM message_reactions WHERE message_id=?").bind(msg.id).run();
+      return json({ ok: true, id: msg.id, unsent: true });
+    }
+    if (msg.unsent_at) return err(400, "Message was unsent");
+    const b = await bodyJson(req), type = clean(b.type, 10);
+    if (!REACTION_TYPES.includes(type)) return err(400, "Invalid reaction");
+    const existing = await db.prepare("SELECT type FROM message_reactions WHERE message_id=? AND user_id=?").bind(msg.id, me.id).first();
+    if (existing && existing.type === type)
+      await db.prepare("DELETE FROM message_reactions WHERE message_id=? AND user_id=?").bind(msg.id, me.id).run();
+    else
+      await db.prepare(`INSERT INTO message_reactions(message_id,user_id,type,created_at) VALUES(?,?,?,?)
+        ON CONFLICT(message_id,user_id) DO UPDATE SET type=excluded.type, created_at=excluded.created_at`)
+        .bind(msg.id, me.id, type, now()).run();
+    const rows = (await db.prepare("SELECT type, user_id FROM message_reactions WHERE message_id=?").bind(msg.id).all()).results;
+    return json({ id: msg.id, reactions: rows.map((x) => ({ type: x.type, fromMe: x.user_id === me.id })) });
   }
   if (seg[0] === "messages" && seg[1]) {
     const other = await db.prepare("SELECT * FROM users WHERE id=?").bind(seg[1]).first();
     if (!other || other.id === me.id) return err(404, "User not found");
-    if (method === "GET") {
-      const after = Number(url.searchParams.get("after") || 0);
-      const rows = (await db.prepare(
-        `SELECT * FROM messages WHERE ((sender_id=? AND receiver_id=?) OR (sender_id=? AND receiver_id=?)) AND created_at > ?
-         ORDER BY created_at ASC LIMIT 200`).bind(me.id, other.id, other.id, me.id, after).all()).results;
-      await db.prepare("UPDATE messages SET is_read=1 WHERE sender_id=? AND receiver_id=? AND is_read=0").bind(other.id, me.id).run();
-      return json({ user: publicUser(other), messages: rows.map((m) => ({ id: m.id, fromMe: m.sender_id === me.id, body: m.body, createdAt: m.created_at })) });
+    if (method === "POST" && seg[2] === "typing") {
+      await db.prepare(`INSERT INTO chat_typing(user_id,other_id,expires_at) VALUES(?,?,?)
+        ON CONFLICT(user_id,other_id) DO UPDATE SET expires_at=excluded.expires_at`)
+        .bind(me.id, other.id, now() + 6000).run();
+      return json({ ok: true });
     }
-    if (method === "POST") {
+    if (method === "POST" && seg[2] === "prefs") {
+      const b = await bodyJson(req), cur = await prefsOf(other.id);
+      const next = {
+        muted: b.muted === undefined ? cur.muted : !!b.muted,
+        archived: b.archived === undefined ? cur.archived : !!b.archived,
+        blocked: b.blocked === undefined ? cur.blocked : !!b.blocked,
+      };
+      await db.prepare(`INSERT INTO conversation_prefs(user_id,other_id,muted,archived,blocked,updated_at) VALUES(?,?,?,?,?,?)
+        ON CONFLICT(user_id,other_id) DO UPDATE SET muted=excluded.muted, archived=excluded.archived,
+          blocked=excluded.blocked, updated_at=excluded.updated_at`)
+        .bind(me.id, other.id, next.muted ? 1 : 0, next.archived ? 1 : 0, next.blocked ? 1 : 0, now()).run();
+      return json({ ok: true, prefs: next });
+    }
+    if (method === "GET" && !seg[2]) {
+      const after = Number(url.searchParams.get("after") || 0);
+      const sync = url.searchParams.get("sync") === "1";
+      let rows;
+      if (sync) { // full latest-200 window so reactions/unsend/seen stay live
+        rows = (await db.prepare(
+          `SELECT * FROM (${MSG_SELECT} WHERE (m.sender_id=? AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=?)
+           ORDER BY m.created_at DESC, m.id DESC LIMIT 200) ORDER BY created_at ASC, id ASC`)
+          .bind(me.id, other.id, other.id, me.id).all()).results;
+      } else {
+        rows = (await db.prepare(
+          `${MSG_SELECT} WHERE ((m.sender_id=? AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=?)) AND m.created_at > ?
+           ORDER BY m.created_at ASC LIMIT 200`).bind(me.id, other.id, other.id, me.id, after).all()).results;
+      }
+      await db.prepare("UPDATE messages SET is_read=1, read_at=COALESCE(read_at,?) WHERE sender_id=? AND receiver_id=? AND is_read=0")
+        .bind(now(), other.id, me.id).run();
+      let reactions = [];
+      if (rows.length) {
+        reactions = (await db.prepare(
+          `SELECT message_id, type, user_id FROM message_reactions WHERE message_id IN (${rows.map(() => "?").join(",")})`)
+          .bind(...rows.map((m) => m.id)).all()).results;
+      }
+      const typing = await db.prepare("SELECT expires_at FROM chat_typing WHERE user_id=? AND other_id=?").bind(other.id, me.id).first();
+      const blockedMe = await db.prepare("SELECT blocked FROM conversation_prefs WHERE user_id=? AND other_id=?").bind(other.id, me.id).first();
+      return json({ user: publicUser(other), prefs: await prefsOf(other.id),
+        blockedByThem: !!(blockedMe && blockedMe.blocked),
+        typing: !!(typing && typing.expires_at > now()),
+        messages: rows.map((m) => shapeMsg(m, reactions)) });
+    }
+    if (method === "POST" && !seg[2]) {
       if (!(await rateLimit(env, `msg:${me.id}`, 300, 3600))) return err(429, "Messaging too fast, try later");
+      const mine = await prefsOf(other.id);
+      const theirs = await db.prepare("SELECT blocked FROM conversation_prefs WHERE user_id=? AND other_id=?").bind(other.id, me.id).first();
+      if (mine.blocked) return err(403, "You blocked this person. Unblock to message.");
+      if (theirs && theirs.blocked) return err(403, "You can't message this person.");
       const b = await bodyJson(req), body = clean(b.body, 4000);
-      if (!body) return err(400, "Write a message first");
+      const photoId = clean(b.photoId, 64) || null;
+      if (!body && !photoId) return err(400, "Write a message first");
+      if (photoId && !(await env.PHOTOS.get(`photo:${photoId}`))) return err(400, "Photo not found");
+      let replyToId = clean(b.replyToId, 64) || null;
+      if (replyToId) {
+        const target = await db.prepare("SELECT id FROM messages WHERE id=? AND ((sender_id=? AND receiver_id=?) OR (sender_id=? AND receiver_id=?))")
+          .bind(replyToId, me.id, other.id, other.id, me.id).first();
+        if (!target) replyToId = null;
+      }
       const id = uid(), t = now();
-      await db.prepare("INSERT INTO messages(id,sender_id,receiver_id,body,is_read,created_at) VALUES(?,?,?,?,0,?)").bind(id, me.id, other.id, body, t).run();
-      return json({ message: { id, fromMe: true, body, createdAt: t } }, 201);
+      await db.prepare("INSERT INTO messages(id,sender_id,receiver_id,body,is_read,created_at,photo_id,reply_to_id) VALUES(?,?,?,?,0,?,?,?)")
+        .bind(id, me.id, other.id, body, t, photoId, replyToId).run();
+      // New message un-archives for both sides; typing clears.
+      await db.prepare("UPDATE conversation_prefs SET archived=0 WHERE (user_id=? AND other_id=?) OR (user_id=? AND other_id=?)")
+        .bind(me.id, other.id, other.id, me.id).run();
+      await db.prepare("DELETE FROM chat_typing WHERE user_id=? AND other_id=?").bind(me.id, other.id).run();
+      const row = await db.prepare(`${MSG_SELECT} WHERE m.id=?`).bind(id).first();
+      return json({ message: shapeMsg(row, []) }, 201);
     }
   }
 

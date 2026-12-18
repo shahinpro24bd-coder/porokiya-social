@@ -1219,8 +1219,6 @@ function reelCard(r) {
           <span class="reel-act-ic">${icon("comment")}</span><span data-reel-commentcount>${r.commentCount || ""}</span></button>
         <button type="button" class="reel-act" data-reel-mute aria-label="Toggle sound">
           <span class="reel-act-ic" data-reel-mute-ic>${icon(reelsMuted ? "mute" : "sound")}</span><span>Sound</span></button>
-        ${me && me.isAdmin ? `<button type="button" class="reel-act danger" data-reel-delete aria-label="Remove reel">
-          <span class="reel-act-ic">${icon("trash")}</span><span>Remove</span></button>` : ""}
       </div>
     </div>
   </article>`;
@@ -1563,15 +1561,6 @@ function wireReelCards(scope) {
     card.querySelector("[data-reel-sound-pill]").onclick = soundOn;
     card.querySelector("[data-reel-tap]").onclick = soundOn;
     card.querySelector("[data-reel-comments]").onclick = () => me ? openReelComments(card, id) : promptLogin();
-    const del = card.querySelector("[data-reel-delete]");
-    if (del) del.onclick = () => confirmSheet("Remove this reel?",
-      "It will disappear for the whole team. The original video stays with its creator.",
-      "Remove", async () => {
-        await api(`/api/reels/${id}`, { method: "DELETE" });
-        unloadReelPlayer(card); card.remove();
-        toast("Reel removed");
-        if (!document.querySelector(".reel[data-reel]")) route();
-      });
   });
 }
 async function openReelComments(card, reelId) {

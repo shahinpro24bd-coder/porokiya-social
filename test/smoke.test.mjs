@@ -657,6 +657,14 @@ check("feed no greeting headline", !appJs.includes("See what's new from your peo
 check("composer pill no label", !appJs.includes("composer-label") && appJs.includes("What's on your mind"));
 check("stories create always", appJs.includes("Create story") && !appJs.includes("if (!row || !users.length) return;"));
 check("feed actions like/comment no share", appJs.includes('data-act="react"') && !appJs.includes("data-post-share"));
+// Desktop layout guards: guest single centered column must beat .layout
+check("guest layout centered single column", cssText.includes(".layout.guest-layout{grid-template-columns:minmax(0,1fr)}") &&
+  cssText.indexOf(".layout.guest-layout") > cssText.indexOf("Newsfeed v3"));
+check("member 3-col only when 590 feed fits", cssText.includes("@media(min-width:1320px)") &&
+  cssText.includes("grid-template-columns:300px minmax(0,1fr) 320px") && cssText.includes(".feedcol{max-width:590px}"));
+check("shelf half-card peek desktop", cssText.includes("width:calc((100% - 24px)/3.5)"));
+check("member create-story immediate, row never hidden", !appJs.includes('id="stories" hidden') &&
+  appJs.includes('insertAdjacentHTML("beforeend"') && cssText.includes(".stories[hidden]{display:none}"));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

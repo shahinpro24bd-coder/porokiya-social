@@ -2123,7 +2123,13 @@ async function viewSinglePost(view, postId) {
 }
 async function viewFeed(view) {
   feedCursor = null; homeReels = []; homeInlineIdx = 0;
-  view.innerHTML =     `<div class="stories" id="stories" hidden></div>` + composerHtml() +
+  // Create-story card renders immediately; suggestion stories append
+  // when they arrive (row must never stay hidden/empty for members).
+  view.innerHTML =     `<div class="stories" id="stories">
+      <div class="story create" onclick="location.hash='${profileLink(me)}'" title="Your profile">
+        <span class="story-media">${avatarHtml(me, "story-ava")}</span>
+        <span class="story-plus">${icon("plus")}</span>
+        <span class="sname">Create story</span></div></div>` + composerHtml() +
     `<div id="home-reels">${homeShelfSkeleton()}</div>` +
     `<div id="feedlist">${postSkeleton()}${postSkeleton()}</div>
     <div style="text-align:center"><button class="btn gray" id="loadmore" hidden>Load more posts</button></div>`;
@@ -2136,18 +2142,14 @@ async function viewFeed(view) {
   fetchSuggestions().then((users) => {
     const row = document.getElementById("stories");
     if (!row) return;
-    row.innerHTML = `<div class="story create" onclick="location.hash='${profileLink(me)}'" title="Your profile">
-        <span class="story-media">${avatarHtml(me, "story-ava")}</span>
-        <span class="story-plus">${icon("plus")}</span>
-        <span class="sname">Create story</span></div>` +
+    row.insertAdjacentHTML("beforeend",
       users.slice(0, 12).map((u) => `
       <div class="story" onclick="location.hash='${profileLink(u)}'" title="${esc(u.displayName)}"
         style="--sh:${hueOf(u)}">
         <span class="story-media">${u.avatarPhotoId ? `<img src="${photoUrl(u.avatarPhotoId)}" alt="">` : `<span class="story-initial">${esc(u.displayName.trim()[0] || "?").toUpperCase()}</span>`}</span>
         <span class="ring">${avatarHtml(u, "sm")}</span>
-        <span class="sname">${esc(u.displayName.split(" ")[0])}</span></div>`).join("");
-    row.hidden = false;
-  });
+        <span class="sname">${esc(u.displayName.split(" ")[0])}</span></div>`).join(""));
+  }).catch(() => {});
   loadHomeReels();
   const load = async () => {
     const d = await api("/api/feed" + (feedCursor ? `?cursor=${encodeURIComponent(feedCursor)}` : ""));

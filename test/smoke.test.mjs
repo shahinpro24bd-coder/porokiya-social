@@ -768,11 +768,11 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: _headers no-cache shell/code + SW v39/assets v39",
+check("cache: _headers no-cache shell/code + SW v40/assets v40",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v39") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=39"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v40") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=40"));
 check("sw update: check on load/visible + guarded controllerchange reload",
   appJs.includes("hadController") && appJs.includes("dnjbook-sw-reload") &&
   appJs.includes("visibilitychange") && appJs.includes("reg.update()"));
@@ -785,5 +785,8 @@ check("inbox/chat CSS: loading spinner, empty contrast, header/send no clip",
   cssText.includes(".chatbox.messenger .chat-head .iconbtn{width:38px") &&
   cssText.includes(".chat-send{padding:0;line-height:1;overflow:visible}"));
 
+check("no cross-request promise cache: boolean schemaDone, friendly errors",
+  !appJsText2.includes("schemaReady") && appJsText2.includes("let schemaDone = false") &&
+  !appJs.includes("data.detail"));
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

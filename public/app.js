@@ -105,7 +105,7 @@ async function api(path, opts = {}) {
   const res = await fetch(path, { credentials: "same-origin", ...opts,
     headers: { ...(opts.body && typeof opts.body === "string" ? { "content-type": "application/json" } : {}), ...(opts.headers || {}) } });
   let data = {}; try { data = await res.json(); } catch {}
-  if (!res.ok) throw new Error((data.error || "Something went wrong") + (data.detail ? " (" + data.detail + ")" : ""));
+  if (!res.ok) throw new Error(data.error || "Something went wrong");
   return data;
 }
 const postJson = async (path, body, method = "POST") => {
@@ -590,7 +590,7 @@ function renderAuth(mode = "login") {
       me = data.user; unreadN = 0; unreadM = 0; suggPromise = null;
       location.hash = "#/"; await route();
       toast(signup ? `Welcome to ${APP_NAME}, ${me.displayName}!` : `Welcome back, ${me.displayName}!`);
-    } catch (err) { errBox.textContent = err.message; errBox.hidden = false; toast(err.message); btn.disabled = false; btn.textContent = btnText; }
+    } catch (err) { errBox.textContent = err.message; errBox.hidden = false; btn.disabled = false; btn.textContent = btnText; }
   };
 }
 function stopTimers() {

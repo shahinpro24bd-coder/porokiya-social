@@ -535,14 +535,14 @@ const SCHEMA = [
  "CREATE TABLE IF NOT EXISTS reel_comments (\n  id TEXT PRIMARY KEY,\n  reel_id TEXT NOT NULL REFERENCES reels(id) ON DELETE CASCADE,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  body TEXT NOT NULL,\n  created_at INTEGER NOT NULL\n)",
  "CREATE INDEX IF NOT EXISTS idx_reel_comments_reel ON reel_comments(reel_id, created_at ASC)"
 ];
-let schemaReady = null;
-function ensureSchema(env) {
-  if (!schemaReady) {
-    schemaReady = (async () => {
+let schemaDone = false;
+async function ensureSchema(env) {
+  if (!schemaDone) {
       await env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)));
       // Idempotent column migrations for pre-existing production tables,
       // run in parallel (one round-trip window on cold isolate, then the
-      // module-scope schemaReady cache skips all of this per isolate).
+      // boolean flag only — never cache a promise across Workers requests
+      // (cross-request promise resolution throws in production).
       await Promise.all([
         "ALTER TABLE users ADD COLUMN last_seen_at INTEGER",
         "ALTER TABLE users ADD COLUMN pw_iterations INTEGER",
@@ -568,10 +568,8 @@ function ensureSchema(env) {
           }
         }
       } catch {}
-    })()
-      .catch((e) => { schemaReady = null; throw e; });
+    schemaDone = true;
   }
-  return schemaReady;
 }
 
 export async function handleRequest(req, env) {

@@ -147,6 +147,11 @@ r = await call("POST", `/api/follow/${shahinId}`, { cookie: rinaCookie });
 check("follow user", r.data.following === true);
 r = await call("GET", "/api/users/shahin", { cookie: rinaCookie });
 check("profile counts + relationship dynamic", r.data.counts.followers === 1 && r.data.relationship.following === true && r.data.relationship.friendStatus === "friends");
+check("profile friends preview + online flag", Array.isArray(r.data.friendsPreview) && r.data.friendsPreview.some((u) => u.username === "rina") && typeof r.data.user.online === "boolean");
+r = await call("GET", `/api/posts/${postId}`, { cookie: rinaCookie });
+check("single post fetch for share link", r.status === 200 && r.data.post.id === postId && !!r.data.post.reactions);
+r = await call("GET", "/api/posts/no-such-post", { cookie: rinaCookie });
+check("single post 404 for unknown id", r.status === 404);
 
 r = await call("GET", "/api/users/search?q=shah", { cookie: rinaCookie });
 check("user search finds account", r.data.users.some((u) => u.username === "shahin"));

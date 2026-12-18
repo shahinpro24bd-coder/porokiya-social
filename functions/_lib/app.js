@@ -40,6 +40,7 @@ const publicUser = (u) => u && ({
   id: u.id, username: u.username, displayName: u.display_name, bio: u.bio || "",
   avatarPhotoId: u.avatar_photo_id || null, coverPhotoId: u.cover_photo_id || null,
   isAdmin: !!u.is_admin, createdAt: u.created_at,
+  online: !!(u.last_seen_at && now() - u.last_seen_at < 120000),
 });
 const clean = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
@@ -325,6 +326,10 @@ async function route(req, env, url, method, seg) {
   if (seg[0] === "posts" && seg[1]) {
     const post = await db.prepare("SELECT * FROM posts WHERE id=?").bind(seg[1]).first();
     if (!post) return err(404, "Post not found");
+    if (method === "GET" && seg.length === 2) {
+      const row = await db.prepare(`${POST_SELECT} WHERE p.id = ?`).bind(me.id, post.id).first();
+      return json({ post: shapePost(row) });
+    }
     if (method === "DELETE" && seg.length === 2) {
       if (post.user_id !== me.id && !me.is_admin) return err(403, "Not your post");
       await db.prepare("DELETE FROM posts WHERE id=?").bind(post.id).run();
@@ -395,8 +400,15 @@ async function route(req, env, url, method, seg) {
     const counts = await db.prepare(
       `SELECT (SELECT COUNT(*) FROM friendships WHERE status='accepted' AND (requester_id=? OR addressee_id=?)) AS friends,
               (SELECT COUNT(*) FROM follows WHERE followee_id=?) AS followers,
-              (SELECT COUNT(*) FROM follows WHERE follower_id=?) AS following`).bind(u.id, u.id, u.id, u.id).first();
+              (SELECT COUNT(*) FROM follows WHERE follower_id=?) AS following,
+              (SELECT COUNT(*) FROM posts WHERE user_id=?) AS posts`).bind(u.id, u.id, u.id, u.id, u.id).first();
+    const friendRows = (await db.prepare(
+      `SELECT u.* FROM friendships f JOIN users u
+         ON u.id = CASE WHEN f.requester_id=? THEN f.addressee_id ELSE f.requester_id END
+       WHERE f.status='accepted' AND (f.requester_id=? OR f.addressee_id=?)
+       ORDER BY u.display_name ASC LIMIT 8`).bind(u.id, u.id, u.id).all()).results;
     return json({ user: publicUser(u), posts: posts.map(shapePost), counts,
+      friendsPreview: friendRows.map(publicUser),
       relationship: { isMe: u.id === me.id, following: !!following,
         friendStatus: !friendRow ? "none" : friendRow.status === "accepted" ? "friends"
           : friendRow.requester_id === me.id ? "outgoing" : "incoming" } });

@@ -47,6 +47,8 @@ const ICONS = {
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
   calendar: '<rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
   mail: '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="m4 7 8 6 8-6"/>',
+  dots: '<circle cx="5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.7" fill="currentColor" stroke="none"/>',
+  link: '<path d="M10.5 13.5a5 5 0 0 0 7.1 0l2.4-2.4a5 5 0 0 0-7.1-7.1l-1.4 1.4"/><path d="M13.5 10.5a5 5 0 0 0-7.1 0L4 12.9a5 5 0 0 0 7.1 7.1l1.4-1.4"/>',
   spark: '<path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4Z"/><path d="M19 16.5l.8 2.2L22 19.5l-2.2.8L19 22.5l-.8-2.2L16 19.5l2.2-.8Z"/>',
 };
 const icon = (name) =>
@@ -133,6 +135,41 @@ function paintSeg(scope) {
   seg.style.setProperty("--seg-i", i);
 }
 const hueOf = (u) => { let h = 0; for (const c of (u.username || u.displayName || "?")) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+
+/* ---------- post presentation helpers ---------- */
+const GRAD_POSTS = ["grad-blue", "grad-purple", "grad-orange", "grad-teal", "grad-pink"];
+function gradVariant(id) {
+  let h = 0; for (const c of String(id || "")) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return GRAD_POSTS[h % GRAD_POSTS.length];
+}
+function linkify(text) {
+  return esc(text).replace(/https?:\/\/[^\s<]+/g, (m) => {
+    const trail = m.match(/[).,!?;:]+$/)?.[0] || "";
+    const url = trail ? m.slice(0, -trail.length) : m;
+    return `<a class="post-link" href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>${trail}`;
+  });
+}
+const postUrl = (id) => location.origin + location.pathname + "#/post/" + encodeURIComponent(id);
+function postSkeleton() {
+  return `<article class="card post post-skel" aria-hidden="true">
+    <div class="post-head"><span class="skel skel-ava"></span>
+      <div class="who"><div class="skel" style="height:15px;width:42%"></div>
+      <div class="skel" style="height:12px;width:26%;margin-top:8px"></div></div></div>
+    <div class="skel" style="height:15px;width:92%;margin-top:18px"></div>
+    <div class="skel" style="height:15px;width:68%;margin-top:9px"></div>
+    <div class="skel skel-photo"></div>
+    <div class="skel" style="height:42px;margin-top:16px;border-radius:14px"></div></article>`;
+}
+function profileSkeleton() {
+  return `<div class="profile-hero" aria-hidden="true"><div class="cover skel-cover"></div>
+    <div class="profile-card"><div class="profile-head"><span class="skel skel-profile-ava"></span>
+      <div class="grow"><div class="skel" style="height:26px;width:52%"></div>
+      <div class="skel" style="height:14px;width:34%;margin-top:10px"></div>
+      <div class="skel" style="height:14px;width:72%;margin-top:12px"></div></div></div>
+      <div class="skel" style="height:48px;margin-top:20px;border-radius:16px"></div></div></div>
+    ${postSkeleton()}`;
+}
+
 
 // Client-side photo compression: resize + JPEG until ~300KB, then upload raw bytes.
 async function uploadPhoto(file, maxDim = 1600) {
@@ -324,17 +361,32 @@ function postCard(p) {
   const counts = p.reactions || { like: p.likeCount || 0, love: 0, haha: 0, wow: 0, sad: 0, angry: 0 };
   const total = p.reactionCount ?? p.likeCount ?? 0;
   const my = p.myReaction || (p.likedByMe ? "like" : null);
+  const body = (p.body || "").trim();
+  const gradPost = body && !p.photoId && body.length <= 120;
+  const gradSize = body.length <= 42 ? "grad-xl" : body.length <= 80 ? "grad-lg" : "grad-md";
+  const menuItems = (mine || me.isAdmin)
+    ? `<button type="button" role="menuitem" data-act="copy-link">${icon("link")}<span>Copy link</span></button>
+       <button type="button" role="menuitem" data-act="share">${icon("share")}<span>Share post</span></button>
+       <button type="button" role="menuitem" class="danger-item" data-act="delete-post">${icon("trash")}<span>Delete post</span></button>`
+    : `<button type="button" role="menuitem" data-act="copy-link">${icon("link")}<span>Copy link</span></button>
+       <button type="button" role="menuitem" data-act="share">${icon("share")}<span>Share post</span></button>`;
   return `<article class="card post" data-post="${p.id}" data-my-reaction="${my || ""}" data-reactions='${JSON.stringify(counts)}'>
-    <div class="post-head">${avatarHtml(p.author)}
+    <div class="post-head">
+      <span class="post-ava" onclick="location.hash='${profileLink(p.author)}'">${avatarHtml(p.author)}</span>
       <div class="who"><div class="name" onclick="location.hash='${profileLink(p.author)}'">${esc(p.author.displayName)}</div>
-      <div class="meta">${timeAgo(p.createdAt)} · ${icon("globe")} Public</div></div>
-      ${mine || me.isAdmin ? `<button class="iconbtn subtle" data-act="delete-post" title="Delete post" aria-label="Delete post">${icon("trash")}</button>` : ""}
+      <div class="meta"><span>${timeAgo(p.createdAt)}</span><span aria-hidden="true">·</span>${icon("globe")}<span>Public</span></div></div>
+      <div class="post-menu-wrap">
+        <button type="button" class="iconbtn subtle post-menu-btn" data-act="post-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Post options">${icon("dots")}</button>
+        <div class="post-menu" role="menu" aria-label="Post options" hidden>${menuItems}</div>
+      </div>
     </div>
-    ${p.body ? `<div class="post-body">${esc(p.body)}</div>` : ""}
-    ${p.photoId ? `<img class="post-photo" src="${photoUrl(p.photoId)}" alt="Post photo" loading="lazy">` : ""}
+    ${body ? (gradPost
+      ? `<div class="post-grad ${gradVariant(p.id)} ${gradSize}"><p>${linkify(body)}</p></div>`
+      : `<div class="post-body">${linkify(body)}</div>`) : ""}
+    ${p.photoId ? `<div class="post-photo-wrap"><img class="post-photo" src="${photoUrl(p.photoId)}" alt="Post photo" loading="lazy" onload="this.classList.add('loaded')"></div>` : ""}
     <div class="post-stats">
       <span class="stats-left" data-reactstats>${reactionStatsHtml(counts, total)}</span>
-      <button class="stats-comments" data-act="comments" data-commentcount>${p.commentCount ? `${p.commentCount} comment${p.commentCount > 1 ? "s" : ""}` : ""}</button>
+      <button type="button" class="stats-comments" data-act="comments" data-commentcount>${p.commentCount ? `${p.commentCount} comment${p.commentCount > 1 ? "s" : ""}` : ""}</button>
     </div>
     <div class="post-actions">
       <div class="react-wrap">
@@ -346,8 +398,25 @@ function postCard(p) {
       <button type="button" data-act="comments" aria-label="Comment">${icon("comment")}<span>Comment</span></button>
       <button type="button" data-act="share" aria-label="Share">${icon("share")}<span>Share</span></button>
     </div>
-    <div class="comments" hidden></div>
+    <section class="post-comments" aria-label="Comments">
+      <div class="comment-list" hidden></div>
+      <form class="comment-form">${avatarHtml(me, "sm")}
+        <span class="comment-input-wrap">
+          <input placeholder="Write a comment…" maxlength="2000" autocomplete="off" aria-label="Write a comment">
+          <button class="comment-send" type="submit" aria-label="Send comment" hidden>${icon("send")}</button>
+        </span>
+      </form>
+    </section>
   </article>`;
+}
+function closePostMenus(except) {
+  document.querySelectorAll(".post-menu-wrap").forEach((w) => {
+    if (w === except) return;
+    const menu = w.querySelector(".post-menu");
+    const btn = w.querySelector(".post-menu-btn");
+    if (menu) { menu.classList.remove("open"); menu.hidden = true; }
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  });
 }
 function paintReaction(card, my, counts) {
   const total = REACTIONS.reduce((n, r) => n + (counts[r.type] || 0), 0);
@@ -432,108 +501,190 @@ document.addEventListener("pointerdown", (e) => {
 });
 ["pointerup", "pointercancel", "pointermove"].forEach((ev) =>
   document.addEventListener(ev, () => clearTimeout(pressTimer), { passive: true }));
-document.addEventListener("scroll", () => closePickers(), { passive: true, capture: true });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePickers(); });
+document.addEventListener("scroll", () => { closePickers(); closePostMenus(); }, { passive: true, capture: true });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closePickers(); closePostMenus(); } });
 
 function composerHtml() {
   return `<div class="card composer">
-    <div class="composer-top">${avatarHtml(me)}
-      <textarea id="composer-text" placeholder="What's on your mind, ${esc(me.displayName.split(" ")[0])}?" maxlength="5000" aria-label="Write a post"></textarea></div>
-    <img class="preview" id="composer-preview" hidden alt="">
+    <div class="composer-label">${icon("edit")}<span>Create post</span></div>
+    <div class="composer-top"><span class="post-ava">${avatarHtml(me)}</span>
+      <textarea id="composer-text" placeholder="What's on your mind, ${esc(me.displayName.split(" ")[0])}?" maxlength="5000" rows="1" aria-label="Write a post"></textarea></div>
+    <div class="composer-preview-wrap" id="composer-preview-wrap" hidden>
+      <img class="preview" id="composer-preview" alt="Selected photo preview">
+      <button type="button" class="preview-remove" id="composer-preview-remove" aria-label="Remove photo">✕</button>
+    </div>
     <div class="composer-actions">
-      <button class="btn ghost" id="composer-photo-btn">${icon("image")}Photo</button>
+      <button type="button" class="btn ghost composer-photo-btn" id="composer-photo-btn">${icon("image")}<span>Photo</span></button>
       <input type="file" id="composer-photo" accept="image/*" hidden>
-      <button class="btn" id="composer-post" style="flex:1">Post</button>
+      <span class="composer-count" id="composer-count" aria-hidden="true"></span>
+      <button type="button" class="btn composer-post-btn" id="composer-post" disabled>Post</button>
     </div></div>`;
 }
 function wireComposer(onPosted) {
   let photoId = null;
+  const text = document.getElementById("composer-text");
+  const postBtn = document.getElementById("composer-post");
+  const count = document.getElementById("composer-count");
   const fileInput = document.getElementById("composer-photo");
+  const previewWrap = document.getElementById("composer-preview-wrap");
+  const preview = document.getElementById("composer-preview");
+  const sync = () => {
+    text.style.height = "auto";
+    text.style.height = Math.min(220, Math.max(52, text.scrollHeight)) + "px";
+    text.classList.toggle("has-text", !!text.value.trim());
+    postBtn.disabled = !text.value.trim() && !photoId;
+    const n = text.value.length;
+    count.textContent = n > 400 ? `${n} / 5000` : "";
+  };
+  text.addEventListener("input", sync); sync();
   document.getElementById("composer-photo-btn").onclick = () => fileInput.click();
+  document.getElementById("composer-preview-remove").onclick = () => {
+    photoId = null; fileInput.value = ""; previewWrap.hidden = true; sync();
+  };
   fileInput.onchange = async () => {
     const file = fileInput.files[0]; if (!file) return;
-    const preview = document.getElementById("composer-preview");
-    preview.src = URL.createObjectURL(file); preview.hidden = false;
+    preview.src = URL.createObjectURL(file); previewWrap.hidden = false;
     const done = setBusy(document.getElementById("composer-photo-btn"), "Uploading");
     try { photoId = await uploadPhoto(file); toast("Photo ready"); }
-    catch (e) { toast(e.message); preview.hidden = true; }
-    finally { done && done(); }
+    catch (e) { toast(e.message); previewWrap.hidden = true; }
+    finally { done && done(); sync(); }
   };
-  document.getElementById("composer-post").onclick = async (e) => {
-    const body = document.getElementById("composer-text").value.trim();
+  postBtn.onclick = async () => {
+    const body = text.value.trim();
     if (!body && !photoId) return toast("Write something or add a photo");
-    const done = setBusy(e.target, "Posting");
+    const done = setBusy(postBtn, "Posting");
     if (!done) return;
     try {
       const { post } = await postJson("/api/posts", { body, photoId });
-      document.getElementById("composer-text").value = "";
-      document.getElementById("composer-preview").hidden = true; photoId = null;
+      text.value = ""; previewWrap.hidden = true; photoId = null; fileInput.value = "";
       onPosted(post);
     } catch (err) { toast(err.message); }
-    done();
+    done(); sync();
   };
+}
+
+/* ---------- post actions + comments (delegated, works for every card) ---------- */
+function bumpCommentCount(card, delta) {
+  const cc = card.querySelector("[data-commentcount]");
+  const n = Math.max(0, (parseInt(cc.textContent) || 0) + delta);
+  cc.textContent = n ? `${n} comment${n > 1 ? "s" : ""}` : "";
+  return n;
+}
+async function openComments(card, postId, focus = true) {
+  const list = card.querySelector(".comment-list");
+  list.hidden = false;
+  list.classList.add("open");
+  if (!list.dataset.loaded) { list.dataset.loaded = "1"; await loadComments(card, postId); }
+  if (focus) card.querySelector(".comment-form input")?.focus({ preventScroll: true });
 }
 document.addEventListener("click", async (e) => {
   const btn = e.target.closest("[data-act],[data-react]");
-  if (!btn) { closePickers(); return; }
+  if (!btn) { closePickers(); closePostMenus(); return; }
   if (!me) return;
   const card = btn.closest("[data-post]"); if (!card) return;
   const postId = card.dataset.post;
+  const act = btn.dataset.act;
+  if (act !== "post-menu") closePostMenus();
   try {
     if (btn.dataset.react) {
       await applyReaction(card, btn.dataset.react);
-    } else if (btn.dataset.act === "react") {
+    } else if (act === "post-menu") {
+      const wrap = btn.closest(".post-menu-wrap");
+      const menu = wrap.querySelector(".post-menu");
+      const willOpen = menu.hidden;
+      closePostMenus();
+      if (willOpen) {
+        menu.hidden = false;
+        requestAnimationFrame(() => menu.classList.add("open"));
+        btn.setAttribute("aria-expanded", "true");
+      }
+    } else if (act === "react") {
       if (suppressReactClick) { suppressReactClick = false; return; }
       await applyReaction(card, "like");
-    } else if (btn.dataset.act === "delete-post") {
+    } else if (act === "delete-post") {
       if (!confirm("Delete this post?")) return;
       btn.disabled = true;
       await api(`/api/posts/${postId}`, { method: "DELETE" });
-      card.remove(); toast("Post deleted");
-    } else if (btn.dataset.act === "share") {
-      const url = location.origin + location.pathname + "#/";
+      card.classList.add("post-removing");
+      setTimeout(() => card.remove(), 260);
+      toast("Post deleted");
+    } else if (act === "copy-link") {
+      try { await navigator.clipboard.writeText(postUrl(postId)); toast("Post link copied"); }
+      catch { toast(postUrl(postId)); }
+    } else if (act === "share") {
+      const url = postUrl(postId);
       if (navigator.share) { try { await navigator.share({ title: APP_NAME, url }); } catch {} }
-      else { await navigator.clipboard.writeText(url); toast("Link copied"); }
-    } else if (btn.dataset.act === "comments") {
-      const box = card.querySelector(".comments");
-      box.hidden = !box.hidden;
-      box.classList.toggle("open", !box.hidden);
-      if (!box.hidden && !box.dataset.loaded) { box.dataset.loaded = "1"; await loadComments(card, postId); }
-      if (!box.hidden) box.querySelector("input")?.focus({ preventScroll: true });
+      else { await navigator.clipboard.writeText(url); toast("Post link copied"); }
+    } else if (act === "comments") {
+      const list = card.querySelector(".comment-list");
+      if (list.hidden) await openComments(card, postId);
+      else card.querySelector(".comment-form input")?.focus({ preventScroll: true });
     }
   } catch (err) { toast(err.message); }
 });
+document.addEventListener("input", (e) => {
+  if (!e.target.matches(".comment-form input")) return;
+  const send = e.target.closest(".comment-form").querySelector(".comment-send");
+  send.hidden = !e.target.value.trim();
+});
+document.addEventListener("submit", async (e) => {
+  const form = e.target.closest(".comment-form");
+  if (!form) return;
+  e.preventDefault();
+  const card = form.closest("[data-post]"); if (!card || !me) return;
+  const postId = card.dataset.post;
+  const input = form.querySelector("input");
+  const body = input.value.trim(); if (!body) return;
+  const send = form.querySelector(".comment-send");
+  if (send.disabled) return;
+  send.disabled = true;
+  const list = card.querySelector(".comment-list");
+  list.hidden = false; list.classList.add("open");
+  if (!list.dataset.loaded) await loadComments(card, postId);
+  list.querySelector(".comment-empty")?.remove();
+  const temp = document.createElement("div");
+  temp.innerHTML = commentHtml({ id: "tmp", body, createdAt: Date.now(),
+    author: { id: me.id, username: me.username, displayName: me.displayName, avatarPhotoId: me.avatarPhotoId } }, true);
+  const tempEl = temp.firstElementChild;
+  list.appendChild(tempEl);
+  bumpCommentCount(card, 1);
+  input.value = ""; send.hidden = true;
+  try {
+    const { comment } = await postJson(`/api/posts/${postId}/comments`, { body });
+    const real = document.createElement("div");
+    real.innerHTML = commentHtml(comment);
+    tempEl.replaceWith(real.firstElementChild);
+  } catch (err) {
+    tempEl.remove(); bumpCommentCount(card, -1);
+    input.value = body; send.hidden = false;
+    toast(err.message);
+  } finally { send.disabled = false; }
+});
 async function loadComments(card, postId) {
-  const box = card.querySelector(".comments");
-  box.innerHTML = emptyState("comment", "Loading comments…");
+  const list = card.querySelector(".comment-list");
+  list.innerHTML = `<div class="comment comment-skel" aria-hidden="true"><span class="skel skel-ava sm"></span>
+    <div class="skel" style="height:44px;flex:1;border-radius:18px"></div></div>`;
   try {
     const { comments } = await api(`/api/posts/${postId}/comments`);
-    box.innerHTML = comments.map(commentHtml).join("") + `
-      <form class="comment-form">${avatarHtml(me, "sm")}
-        <input placeholder="Write a comment…" maxlength="2000" required aria-label="Write a comment">
-        <button class="btn small" type="submit">Send</button></form>`;
-    box.querySelector("form").onsubmit = async (e) => {
-      e.preventDefault();
-      const input = e.target.querySelector("input");
-      const done = setBusy(e.target.querySelector("button"), "");
-      if (!done) return;
-      try {
-        const { comment } = await postJson(`/api/posts/${postId}/comments`, { body: input.value.trim() });
-        e.target.insertAdjacentHTML("beforebegin", commentHtml(comment));
-        input.value = "";
-        const cc = card.querySelector("[data-commentcount]");
-        const n = (parseInt(cc.textContent) || 0) + 1;
-        cc.textContent = `${n} comment${n > 1 ? "s" : ""}`;
-      } catch (err) { toast(err.message); }
-      done();
-    };
-  } catch (err) { box.innerHTML = emptyState("comment", esc(err.message)); }
+    list.innerHTML = comments.length ? comments.map((c) => commentHtml(c)).join("")
+      : `<div class="comment-empty">No comments yet. Start the conversation 💬</div>`;
+  } catch (err) {
+    list.innerHTML = `<div class="comment-empty">${esc(err.message)}</div>`;
+    delete list.dataset.loaded;
+  }
 }
-const commentHtml = (c) => `<div class="comment">${avatarHtml(c.author, "sm")}
-  <div class="bubble"><div class="cname">${esc(c.author.displayName)}</div>
-  <div class="ctext">${esc(c.body)}</div><div class="meta">${timeAgo(c.createdAt)}</div></div></div>`;
+const commentHtml = (c, sending = false) => `<div class="comment${sending ? " sending" : ""}">
+  <span class="post-ava sm" onclick="location.hash='${profileLink(c.author)}'">${avatarHtml(c.author, "sm")}</span>
+  <div class="bubble"><div class="comment-top"><span class="cname" onclick="location.hash='${profileLink(c.author)}'">${esc(c.author.displayName)}</span>
+  <span class="ctime">${sending ? "Sending…" : timeAgo(c.createdAt)}</span></div>
+  <div class="ctext">${linkify(c.body)}</div></div></div>`;
 
 /* ---------- views ---------- */
+async function viewSinglePost(view, postId) {
+  view.innerHTML = postSkeleton();
+  const { post } = await api(`/api/posts/${encodeURIComponent(postId)}`);
+  view.innerHTML = `<div class="single-post-head"><button class="btn gray" onclick="location.hash='#/'">${icon("back")} Back to feed</button></div>` + postCard(post);
+}
 async function viewFeed(view) {
   feedCursor = null;
   const hr = new Date().getHours();
@@ -541,7 +692,7 @@ async function viewFeed(view) {
   view.innerHTML = `<div class="page-head feed-head"><span class="eyebrow">${esc(APP_NAME)} · Home</span>
       <h1>${greet}, ${esc(me.displayName.split(" ")[0])} 👋</h1><p>See what's new from your people</p></div>` +
     `<div class="stories" id="stories" hidden></div>` + composerHtml() +
-    `<div id="feedlist"><div class="card"><div class="skel" style="height:20px;width:40%;margin-bottom:12px"></div><div class="skel" style="height:110px"></div></div></div>
+    `<div id="feedlist">${postSkeleton()}${postSkeleton()}</div>
     <div style="text-align:center"><button class="btn gray" id="loadmore" hidden>Load more posts</button></div>`;
   wireComposer((post) => {
     const list = document.getElementById("feedlist");
@@ -596,37 +747,69 @@ async function viewFeed(view) {
 }
 
 function settingsHtml() {
+  const joined = new Date(me.createdAt).toLocaleDateString(undefined, { month: "long", year: "numeric" });
   return `
-  <div class="card"><h3 style="margin-top:0">Profile</h3>
-    <div class="meta" style="margin-bottom:12px">Username @${esc(me.username)}${me.email ? ` · ${esc(me.email)}` : ""} · Member since ${new Date(me.createdAt).toLocaleDateString()}${me.isAdmin ? " · Admin" : ""}</div>
-    <form id="profile-form">
-      <label class="flabel">Display name</label>
-      <input class="field" name="displayName" maxlength="60" value="${esc(me.displayName)}" required>
-      <label class="flabel">Bio</label>
-      <textarea class="field" name="bio" maxlength="300" rows="3" placeholder="Tell people about yourself">${esc(me.bio || "")}</textarea>
-      <label class="flabel">Profile photo</label>
-      <input class="field" type="file" id="avatar-file" accept="image/*">
-      <label class="flabel">Cover photo</label>
-      <input class="field" type="file" id="cover-file" accept="image/*">
-      <button class="btn" type="submit">Save profile</button>
-    </form></div>
-  <div class="card"><h3 style="margin-top:0">Appearance</h3>
-    <div class="theme-row"><div class="grow"><b>Dark mode</b><div class="meta">Easy on the eyes at night</div></div>
-      <button class="switch" data-theme-switch role="switch" aria-label="Dark mode"></button></div></div>
-  <div class="card"><h3 style="margin-top:0">Change password</h3>
-    <form id="password-form">
-      <input class="field" type="password" name="currentPassword" placeholder="Current password" required autocomplete="current-password">
-      <input class="field" type="password" name="newPassword" placeholder="New password (min 8 characters)" minlength="8" required autocomplete="new-password">
-      <button class="btn" type="submit">Change password</button>
-      <div class="meta" style="margin-top:10px">Changing your password signs you out on other devices.</div>
-    </form></div>
-  ${me.isAdmin ? `<div class="card"><button class="btn gray" style="width:100%" onclick="location.hash='#/admin'">Admin panel</button></div>` : ""}
-  <div class="card"><button class="btn gray" id="settings-logout" style="width:100%">Log out</button></div>`;
+  <section class="card settings-card">
+    <div class="settings-head"><span class="settings-ic">${icon("user")}</span>
+      <div><h3>Profile</h3><p>@${esc(me.username)}${me.email ? ` · ${esc(me.email)}` : ""} · Joined ${joined}${me.isAdmin ? " · Admin" : ""}</p></div></div>
+    <form id="profile-form" class="settings-form">
+      <div class="upload-row">
+        <label class="upload-tile" for="avatar-file">
+          <span class="upload-preview" id="avatar-preview">${avatarHtml(me, "lg")}</span>
+          <span class="upload-label">${icon("image")} Profile photo</span>
+          <span class="upload-hint">Tap to change</span>
+        </label>
+        <label class="upload-tile wide" for="cover-file">
+          <span class="upload-preview cover-preview" id="cover-preview" ${me.coverPhotoId ? `style="background-image:url(${photoUrl(me.coverPhotoId)})"` : ""}></span>
+          <span class="upload-label">${icon("image")} Cover photo</span>
+          <span class="upload-hint">Tap to change</span>
+        </label>
+        <input type="file" id="avatar-file" accept="image/*" hidden>
+        <input type="file" id="cover-file" accept="image/*" hidden>
+      </div>
+      <label class="flabel" for="set-name">Display name</label>
+      <input class="field" id="set-name" name="displayName" maxlength="60" value="${esc(me.displayName)}" required autocomplete="name">
+      <label class="flabel" for="set-bio">Bio <span class="field-count" id="bio-count"></span></label>
+      <textarea class="field" id="set-bio" name="bio" maxlength="300" rows="3" placeholder="Tell people about yourself">${esc(me.bio || "")}</textarea>
+      <button class="btn settings-save" type="submit">${icon("check")} Save profile</button>
+    </form>
+  </section>
+  <section class="card settings-card">
+    <div class="settings-head"><span class="settings-ic">${icon("moon")}</span>
+      <div><h3>Appearance</h3><p>Dark mode, easy on the eyes at night</p></div>
+      <button class="switch" data-theme-switch role="switch" aria-label="Dark mode"></button></div>
+  </section>
+  <section class="card settings-card">
+    <div class="settings-head"><span class="settings-ic">${icon("shield")}</span>
+      <div><h3>Password &amp; security</h3><p>Changing your password signs you out on other devices</p></div></div>
+    <form id="password-form" class="settings-form">
+      <label class="flabel" for="pw-current">Current password</label>
+      <input class="field" id="pw-current" type="password" name="currentPassword" placeholder="Current password" required autocomplete="current-password">
+      <label class="flabel" for="pw-new">New password</label>
+      <input class="field" id="pw-new" type="password" name="newPassword" placeholder="New password (min 8 characters)" minlength="8" required autocomplete="new-password">
+      <button class="btn settings-save" type="submit">Change password</button>
+    </form>
+  </section>
+  ${me.isAdmin ? `<section class="card settings-card"><button class="btn gray settings-wide" onclick="location.hash='#/admin'">${icon("shield")} Admin panel</button></section>` : ""}
+  <section class="card settings-card"><button class="btn gray settings-wide danger-outline" id="settings-logout">${icon("logout")} Log out</button></section>`;
 }
 function wireSettings() {
   applyTheme(currentTheme());
   document.querySelector("[data-theme-switch]").onclick = toggleTheme;
   document.getElementById("settings-logout").onclick = logout;
+  const bio = document.getElementById("set-bio"), bioCount = document.getElementById("bio-count");
+  const syncBio = () => { bioCount.textContent = `${bio.value.length} / 300`; };
+  bio.addEventListener("input", syncBio); syncBio();
+  const previewFile = (inputId, fn) => {
+    const input = document.getElementById(inputId);
+    input.onchange = () => { if (input.files[0]) fn(URL.createObjectURL(input.files[0])); };
+  };
+  previewFile("avatar-file", (url) => {
+    document.getElementById("avatar-preview").innerHTML = `<span class="avatar lg"><img src="${url}" alt=""></span>`;
+  });
+  previewFile("cover-file", (url) => {
+    document.getElementById("cover-preview").style.backgroundImage = `url(${url})`;
+  });
   document.getElementById("profile-form").onsubmit = async (e) => {
     e.preventDefault();
     const btn = e.target.querySelector("button[type=submit]");
@@ -639,8 +822,10 @@ function wireSettings() {
       if (coverFile) fd.coverPhotoId = await uploadPhoto(coverFile, 1600);
       const d = await api("/api/me", { method: "PATCH", body: JSON.stringify(fd), headers: { "content-type": "application/json" } });
       me = { ...me, ...d.user };
-      toast("Profile saved");
-      location.hash = profileLink(me);
+      suggPromise = null;
+      toast("Profile saved ✓");
+      if (location.hash === profileLink(me)) route();
+      else location.hash = profileLink(me);
     } catch (err) { toast(err.message); done(); }
   };
   document.getElementById("password-form").onsubmit = async (e) => {
@@ -649,73 +834,119 @@ function wireSettings() {
     const done = setBusy(btn, "Changing"); if (!done) return;
     try {
       await postJson("/api/me/password", Object.fromEntries(new FormData(e.target).entries()));
-      e.target.reset(); toast("Password changed");
+      e.target.reset(); toast("Password changed ✓");
     } catch (err) { toast(err.message); }
     done();
   };
 }
 
 async function viewProfile(view, username) {
+  view.innerHTML = profileSkeleton();
   const d = await api(`/api/users/${encodeURIComponent(username)}`);
   const u = d.user, rel = d.relationship;
   const coverStyle = u.coverPhotoId ? ` style="background-image:url(${photoUrl(u.coverPhotoId)})"` : "";
+  const joined = u.createdAt ? new Date(u.createdAt).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : "";
   let actions = "";
-  if (rel.isMe) actions = `<button class="btn" id="p-edit">${icon("edit")} Edit profile</button>`;
+  if (rel.isMe) actions = `<button class="btn profile-main-btn" id="p-edit">${icon("edit")} Edit profile</button>
+    <button class="btn gray" onclick="location.hash='#/'">${icon("home")} Feed</button>`;
   else {
-    if (rel.friendStatus === "none") actions += `<button class="btn" id="p-friend">Add friend</button>`;
-    if (rel.friendStatus === "outgoing") actions += `<button class="btn gray" id="p-unfriend">Request sent · Cancel</button>`;
-    if (rel.friendStatus === "incoming") actions += `<button class="btn" id="p-accept">Confirm request</button>`;
-    if (rel.friendStatus === "friends") actions += `<button class="btn gray" id="p-unfriend">Friends · Remove</button>`;
-    actions += `<button class="btn ${rel.following ? "gray" : ""}" id="p-follow">${rel.following ? "Following" : "Follow"}</button>
-      <button class="btn gray" onclick="location.hash='#/chat/${u.id}'">Message</button>`;
+    if (rel.friendStatus === "none") actions += `<button class="btn profile-main-btn" id="p-friend">${icon("users")} Add friend</button>`;
+    if (rel.friendStatus === "outgoing") actions += `<button class="btn gray profile-main-btn" id="p-unfriend">${icon("check")} Request sent · Cancel</button>`;
+    if (rel.friendStatus === "incoming") actions += `<button class="btn profile-main-btn" id="p-accept">${icon("check")} Confirm request</button>`;
+    if (rel.friendStatus === "friends") actions += `<button class="btn gray profile-main-btn" id="p-unfriend">${icon("check")} Friends</button>`;
+    actions += `<button class="btn gray" onclick="location.hash='#/chat/${u.id}'">${icon("chat")} Message</button>
+      <button class="btn ${rel.following ? "gray" : "follow-btn"}" id="p-follow">${rel.following ? "Following" : "Follow"}</button>`;
   }
+  const friends = d.friendsPreview || [];
+  const friendsStrip = friends.length ? `
+    <div class="friends-strip">
+      <span class="avatar-stack">${friends.slice(0, 6).map((f) =>
+        `<span class="stack-ava" title="${esc(f.displayName)}" onclick="location.hash='${profileLink(f)}'">${avatarHtml(f, "sm")}</span>`).join("")}</span>
+      <span class="friends-strip-text"><b>${d.counts.friends}</b> friend${d.counts.friends === 1 ? "" : "s"}${friends[0] ? ` · ${esc(friends[0].displayName.split(" ")[0])}${d.counts.friends > 1 ? ` &amp; ${d.counts.friends - 1} more` : ""}` : ""}</span>
+    </div>` : "";
   const subTabs = rel.isMe ? ["posts", "about", "settings"] : ["posts", "about"];
   const subLabel = { posts: "Posts", about: "About", settings: "Settings" };
   view.innerHTML = `<div class="profile-hero">
-      <div class="cover"${coverStyle}></div>
+      <div class="cover${u.coverPhotoId ? " has-photo" : ""}"${coverStyle}><span class="cover-shade"></span></div>
       <div class="profile-card">
-        <div class="profile-head">${avatarHtml(u, "lg")}
-          <div class="grow"><h1>${esc(u.displayName)}</h1>
-            <div class="meta">@${esc(u.username)}${u.bio ? ` · ${esc(u.bio.slice(0, 60))}` : ""}</div>
-            <div class="stat-row">
-              <div class="stat"><b>${d.counts.friends}</b><span>Friends</span></div>
-              <div class="stat"><b>${d.counts.followers}</b><span>Followers</span></div>
-              <div class="stat"><b>${d.counts.following}</b><span>Following</span></div>
-            </div></div>
+        <div class="profile-head">
+          <span class="profile-ava-wrap">${avatarHtml(u, "lg")}${u.online ? `<span class="online-dot profile-online" aria-label="Online now"></span>` : ""}</span>
+          <div class="grow">
+            <h1>${esc(u.displayName)}</h1>
+            <div class="profile-handle">@${esc(u.username)}${u.online ? ` <span class="online-pill"><span class="online-pulse"></span>Online</span>` : ""}</div>
+            ${u.bio ? `<p class="profile-bio">${linkify(u.bio)}</p>` : ""}
+            <div class="meta-chips">
+              ${joined ? `<span class="meta-chip">${icon("calendar")} Joined ${joined}</span>` : ""}
+              <span class="meta-chip">${icon("globe")} Public profile</span>
+              ${u.isAdmin ? `<span class="meta-chip admin-chip">${icon("shield")} Admin</span>` : ""}
+            </div>
+          </div>
         </div>
+        <div class="stat-row" role="list" aria-label="Profile stats">
+          <button type="button" class="stat" data-stat="friends"><b>${d.counts.friends}</b><span>Friends</span></button>
+          <button type="button" class="stat" data-stat="followers"><b>${d.counts.followers}</b><span>Followers</span></button>
+          <button type="button" class="stat" data-stat="following"><b>${d.counts.following}</b><span>Following</span></button>
+          <button type="button" class="stat" data-stat="posts"><b>${d.counts.posts ?? d.posts.length}</b><span>Posts</span></button>
+        </div>
+        ${friendsStrip}
         <div class="row profile-actions">${actions}</div>
       </div>
     </div>
-    <div class="seg" role="tablist" aria-label="Profile sections">
-      ${subTabs.map((t, i) => `<button role="tab" data-sub="${t}" class="${i === 0 ? "active" : ""}">${subLabel[t]}</button>`).join("")}
+    <div class="seg profile-seg" role="tablist" aria-label="Profile sections">
+      ${subTabs.map((t, i) => `<button role="tab" data-sub="${t}" class="${i === 0 ? "active" : ""}" aria-selected="${i === 0}">${subLabel[t]}</button>`).join("")}
     </div>
     <div id="profile-sub"></div>`;
   const sub = document.getElementById("profile-sub");
+  const photoPosts = d.posts.filter((p) => p.photoId);
   const showSub = (t) => {
-    view.querySelectorAll("[data-sub]").forEach((b) => b.classList.toggle("active", b.dataset.sub === t));
+    view.querySelectorAll("[data-sub]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.sub === t);
+      b.setAttribute("aria-selected", String(b.dataset.sub === t));
+    });
     paintSeg(view);
+    sub.classList.remove("sub-enter"); void sub.offsetWidth; sub.classList.add("sub-enter");
     if (t === "posts") {
       sub.innerHTML = (rel.isMe ? composerHtml() : "") +
+        (photoPosts.length ? `<section class="card photo-grid-card">
+            <div class="photo-grid-head"><h3>Photos</h3><span class="meta">${photoPosts.length} photo${photoPosts.length === 1 ? "" : "s"}</span></div>
+            <div class="photo-grid">${photoPosts.slice(0, 9).map((p) =>
+              `<button type="button" class="photo-cell" data-photo-post="${p.id}" aria-label="Open photo post">
+                 <img src="${photoUrl(p.photoId)}" alt="Profile photo post" loading="lazy"></button>`).join("")}</div>
+          </section>` : "") +
         `<div id="profileposts">${d.posts.length ? d.posts.map(postCard).join("") :
-          `<div class="card">${emptyState("image", "No posts yet.")}</div>`}</div>`;
+          `<div class="card">${emptyState("image", rel.isMe ? "No posts yet.<br>Share your first moment above ✨" : "No posts yet.")}</div>`}</div>`;
+      sub.querySelectorAll("[data-photo-post]").forEach((b) => b.onclick = () => {
+        location.hash = "#/post/" + encodeURIComponent(b.dataset.photoPost);
+      });
       if (rel.isMe) wireComposer((post) => {
+        d.posts.unshift(post);
         const list = document.getElementById("profileposts");
         if (list.querySelector(".empty")) list.innerHTML = "";
         list.insertAdjacentHTML("afterbegin", postCard(post));
       });
     } else if (t === "about") {
-      sub.innerHTML = `<div class="card"><h3 style="margin-top:0">About</h3>
-        ${u.bio ? `<div class="about-line">${icon("user")}<span>${esc(u.bio)}</span></div>` : ""}
-        <div class="about-line">${icon("globe")}<span>@${esc(u.username)} on ${esc(APP_NAME)}</span></div>
-        <div class="about-line">${icon("users")}<span>${d.counts.friends} friends · ${d.counts.followers} followers · ${d.counts.following} following</span></div>
-        ${u.createdAt ? `<div class="about-line">${icon("calendar")}<span>Joined ${new Date(u.createdAt).toLocaleDateString()}</span></div>` : ""}
-      </div>`;
+      const row = (ic, label, value) => value ? `<div class="about-row"><span class="about-ic">${icon(ic)}</span>
+        <div><span class="about-label">${label}</span><span class="about-value">${value}</span></div></div>` : "";
+      sub.innerHTML = `<section class="card about-card"><h3>About ${esc(u.displayName.split(" ")[0])}</h3>
+        ${row("user", "Bio", u.bio ? linkify(u.bio) : "")}
+        ${row("spark", "Username", "@" + esc(u.username))}
+        ${row("calendar", "Joined", joined ? esc(joined) : "")}
+        ${row("users", "Community", `${d.counts.friends} friends · ${d.counts.followers} followers · ${d.counts.following} following`)}
+        ${row("image", "Posts", `${d.posts.length} post${d.posts.length === 1 ? "" : "s"}${photoPosts.length ? ` · ${photoPosts.length} with photos` : ""}`)}
+        ${rel.isMe && me.email ? row("mail", "Email (only you)", esc(me.email)) : ""}
+        ${u.online ? row("globe", "Status", "Online now") : ""}
+      </section>`;
     } else {
       sub.innerHTML = settingsHtml();
       wireSettings();
     }
   };
   view.querySelectorAll("[data-sub]").forEach((b) => (b.onclick = () => showSub(b.dataset.sub)));
+  view.querySelectorAll("[data-stat]").forEach((b) => (b.onclick = () => {
+    if (b.dataset.stat === "posts") showSub("posts");
+    else if (rel.isMe) location.hash = "#/friends";
+    else showSub("about");
+  }));
   showSub("posts");
   const edit = document.getElementById("p-edit");
   if (edit) edit.onclick = () => showSub("settings");
@@ -940,7 +1171,8 @@ async function route() {
   const view = document.getElementById("view");
   view.classList.add("view-enter");
   try {
-    if (page === "feed") await viewFeed(view);
+    if (page === "post" && parts[1]) await viewSinglePost(view, parts[1]);
+    else if (page === "feed") await viewFeed(view);
     else if (page === "profile" && parts[1]) await viewProfile(view, parts[1]);
     else if (page === "friends") await viewFriends(view);
     else if (page === "messages") await viewMessages(view);

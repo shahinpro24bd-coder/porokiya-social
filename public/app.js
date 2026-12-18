@@ -748,10 +748,8 @@ function postCard(p) {
   const gradSize = body.length <= 42 ? "grad-xl" : body.length <= 80 ? "grad-lg" : "grad-md";
   const menuItems = (mine || me.isAdmin)
     ? `<button type="button" role="menuitem" data-act="copy-link">${icon("link")}<span>Copy link</span></button>
-       <button type="button" role="menuitem" data-act="share">${icon("share")}<span>Share post</span></button>
        <button type="button" role="menuitem" class="danger-item" data-act="delete-post">${icon("trash")}<span>Delete post</span></button>`
-    : `<button type="button" role="menuitem" data-act="copy-link">${icon("link")}<span>Copy link</span></button>
-       <button type="button" role="menuitem" data-act="share">${icon("share")}<span>Share post</span></button>`;
+    : `<button type="button" role="menuitem" data-act="copy-link">${icon("link")}<span>Copy link</span></button>`;
   return `<article class="card post" data-post="${p.id}" data-my-reaction="${my || ""}" data-reactions='${JSON.stringify(counts)}'>
     <div class="post-head">
       <span class="post-ava" onclick="location.hash='${profileLink(p.author)}'">${avatarHtml(p.author)}</span>
@@ -778,7 +776,6 @@ function postCard(p) {
         <button type="button" data-act="react" class="react-btn ${my ? "reacted r-" + my : ""}" aria-haspopup="menu" aria-label="React. Hold or hover for more reactions">${reactButtonHtml(my)}</button>
       </div>
       <button type="button" data-act="comments" aria-label="Comment">${icon("comment")}<span>Comment</span></button>
-      <button type="button" data-act="share" aria-label="Share">${icon("share")}<span>Share</span></button>
     </div>
     <section class="post-comments" aria-label="Comments">
       <div class="comment-list" hidden></div>

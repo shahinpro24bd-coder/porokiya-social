@@ -154,7 +154,7 @@ async function route(req, env, url, method, seg) {
     if (!(await rateLimit(env, `signup:${clientIp(req)}`, 5, 3600))) return err(429, "Too many attempts, try later");
     const b = await bodyJson(req);
     const username = clean(b.username, 20), email = clean(b.email, 120).toLowerCase();
-    const displayName = clean(b.displayName, 60) || username, password = typeof b.password === "string" ? b.password : "";
+    const displayName = clean(b.displayName, 60) || username, password = typeof b.password === "string" ? b.password.trim() : "";
     if (!/^[a-zA-Z0-9_.]{3,20}$/.test(username) || username.startsWith(".") || username.endsWith(".")) return err(400, "Username must be 3-20 letters, numbers, dot or _");
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err(400, "Enter a valid email");
     if (password.length < 8 || password.length > 200) return err(400, "Password must be at least 8 characters");
@@ -175,11 +175,11 @@ async function route(req, env, url, method, seg) {
   if (method === "POST" && seg.join("/") === "auth/login") {
     if (!(await rateLimit(env, `login:${clientIp(req)}`, 20, 900))) return err(429, "Too many attempts, try later");
     const b = await bodyJson(req);
-    const idf = clean(b.identifier, 120), password = typeof b.password === "string" ? b.password : "";
+    const idf = clean(b.identifier, 120).replace(/\s+/g, ""), password = typeof b.password === "string" ? b.password.trim() : "";
     const user = await db.prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE").bind(idf, idf.toLowerCase()).first();
-    if (!user) { await hashPassword(password || "x", b64url(new Uint8Array(16))); return err(401, "Invalid login details"); }
+    if (!user) { await hashPassword(password || "x", b64url(new Uint8Array(16))); return err(401, "Account not found. Check username or email."); }
     const hash = await hashPassword(password, user.salt);
-    if (!timingSafeEqual(hash, user.password_hash)) return err(401, "Invalid login details");
+    if (!timingSafeEqual(hash, user.password_hash)) return err(401, "Wrong password. Try again or reset password.");
     return json({ user: publicUser(user) }, 200, { "set-cookie": await createSession(env, user.id) });
   }
   const me = await currentUser(req, env);

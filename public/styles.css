@@ -266,3 +266,5 @@ table.admin td,table.admin th{padding:10px 6px;border-bottom:1px solid var(--bor
   #toast{bottom:104px}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.pwrow{position:relative}.pwrow .field{padding-right:74px;width:100%}.pweye{position:absolute;right:8px;top:50%;transform:translateY(-50%);font-weight:700;color:var(--blue);padding:8px 10px}

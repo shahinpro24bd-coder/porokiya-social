@@ -118,7 +118,7 @@ function renderAuth(mode = "login") {
         <input class="field" name="username" placeholder="Username (letters, numbers, dot, _)" maxlength="20" required autocomplete="username">
         <input class="field" name="email" type="email" placeholder="Email" required autocomplete="email">` :
         `<input class="field" name="identifier" placeholder="Email or username" required autocomplete="username">`}
-        <input class="field" name="password" type="password" placeholder="Password" minlength="8" required autocomplete="${signup ? "new-password" : "current-password"}">
+        <div class="pwrow"><input class="field" name="password" type="password" placeholder="Password" minlength="8" required autocomplete="${signup ? "new-password" : "current-password"}"><button type="button" id="togglePw" class="pweye" aria-label="Show password">Show</button></div>
         <div id="autherror" class="autherror" hidden></div>
         <button class="btn" type="submit">${signup ? "Create new account" : "Log in"}</button>
       </form>
@@ -127,6 +127,7 @@ function renderAuth(mode = "login") {
     </div></div>`;
   applyTheme(currentTheme());
   document.querySelector("[data-theme-toggle]").onclick = toggleTheme;
+  const tp=document.getElementById("togglePw"); if(tp) tp.onclick=()=>{const f=document.querySelector("[name=password]"); const show=f.type==="password"; f.type=show?"text":"password"; tp.textContent=show?"Hide":"Show";};
   document.getElementById("switch").onclick = () => renderAuth(signup ? "login" : "signup");
   document.getElementById("authform").onsubmit = async (e) => {
     e.preventDefault();

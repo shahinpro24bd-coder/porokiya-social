@@ -1101,7 +1101,7 @@ const commentHtml = (c, sending = false) => `<div class="comment${sending ? " se
    player is shown intact (no overlay/crop over its own branding).
    Only the active/nearby reel loads its player; others unload.
    ============================================================ */
-let reelsObserver = null, reelsCursor = null, reelsLoadingMore = false, reelsPreloadTimer = null;
+let reelsObserver = null, reelsCursor = null, reelsLoadingMore = false, reelsPreloadTimer = null, reelsSeed = "";
 // Sound: preference persists; autoplay always starts muted until the first
 // sound tap in this session (browser policy), then sound stays on.
 let reelsMuted = true, reelsSoundUnlocked = false;
@@ -1458,7 +1458,7 @@ async function loadMoreReels() {
   if (!reelsCursor || reelsLoadingMore) return;
   reelsLoadingMore = true;
   try {
-    const d = await api(`/api/reels?limit=20&cursor=${encodeURIComponent(reelsCursor)}`);
+    const d = await api(`/api/reels?limit=20&seed=${encodeURIComponent(reelsSeed)}&cursor=${encodeURIComponent(reelsCursor)}`);
     reelsCursor = d.nextCursor;
     const feed = document.getElementById("reels-feed");
     if (feed && d.reels.length) {
@@ -1789,6 +1789,9 @@ function openAddReel() {
 }
 async function viewReels(view) {
   reelsCursor = null; reelsLoadingMore = false;
+  // Fresh shuffle every time Reels is opened/refreshed: same reel should
+  // not come first repeatedly; pagination keeps this session's order.
+  reelsSeed = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
   if (reelsObserver) { reelsObserver.disconnect(); reelsObserver = null; }
   view.innerHTML = `
     <div class="reels-screen">
@@ -1800,7 +1803,7 @@ async function viewReels(view) {
     </div>`;
   const addBtn = document.getElementById("add-reel-btn");
   if (addBtn) addBtn.onclick = openAddReel;
-  const d = await api("/api/reels?limit=20");
+  const d = await api(`/api/reels?limit=20&seed=${encodeURIComponent(reelsSeed)}`);
   reelsCursor = d.nextCursor;
   const feed = document.getElementById("reels-feed");
   if (!feed) return;

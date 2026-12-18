@@ -494,5 +494,44 @@ check("sound-on blocked falls back to muted autoplay in 1.2s", appJs.includes("r
 check("direct video muted playsInline autoplay", appJs.includes("v.autoplay = !!autoplay") && appJs.includes("v.playsInline = true"));
 check("first activation muted (per-session unlock)", appJs.includes("let reelsMuted = true, reelsSoundUnlocked = false"));
 
+
+// --- reels shuffle: fresh order per refresh, stable within a session ---
+r = await call("POST", "/api/auth/login", { body: { identifier: "rina", password: "new-pass-99" } });
+const shuffleCookie = r.cookie;
+async function allReelIds(query) {
+  const ids = []; let cursor = null, guard = 0;
+  do {
+    const q = `/api/reels?limit=7${query}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const rr = await call("GET", q, { cookie: shuffleCookie });
+    if (rr.status !== 200) return { status: rr.status, ids, reels: [] };
+    ids.push(...rr.data.reels.map((x) => x.id));
+    if (!allReelIds.firstPage) allReelIds.firstPage = rr.data.reels;
+    cursor = rr.data.nextCursor;
+  } while (cursor && ++guard < 50);
+  return { status: 200, ids };
+}
+const shuffleA1 = await allReelIds("&seed=session-alpha");
+const shuffleA2 = await allReelIds("&seed=session-alpha");
+check("same seed = same shuffled order", shuffleA1.status === 200 && shuffleA1.ids.length >= 20 &&
+  JSON.stringify(shuffleA1.ids) === JSON.stringify(shuffleA2.ids),
+  `n=${shuffleA1.ids.length}`);
+check("shuffled pagination: no repeats, covers all reels",
+  new Set(shuffleA1.ids).size === shuffleA1.ids.length);
+const shuffleB = await allReelIds("&seed=session-beta-99");
+check("different seed = different order (refresh reshuffles)",
+  JSON.stringify(shuffleA1.ids) !== JSON.stringify(shuffleB.ids) &&
+  new Set(shuffleB.ids).size === shuffleB.ids.length &&
+  shuffleB.ids.length === shuffleA1.ids.length);
+const noSeed = await allReelIds("");
+check("no seed still works, same reel set as shuffled",
+  noSeed.status === 200 && noSeed.ids.length === shuffleA1.ids.length &&
+  noSeed.ids.every((id) => shuffleA1.ids.includes(id)));
+check("shuffled reels keep credit + counts", (allReelIds.firstPage || []).length > 0 && allReelIds.firstPage.every((x) =>
+  x.creatorName && x.creatorProfileUrl && typeof x.likeCount === "number" &&
+  typeof x.commentCount === "number"));
+check("client sends fresh seed each Reels open + load-more",
+  appJs.includes("reelsSeed = Date.now()") &&
+  appJs.includes("seed=${encodeURIComponent(reelsSeed)}"));
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

@@ -432,6 +432,31 @@ const shapeReel = (r) => ({
   likedByMe: !!r.liked,
 });
 
+
+// Seeded shuffle: same seed -> same order (stable pagination within one
+// viewing session), new seed (each refresh/open) -> new random order.
+function seedHash(str) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+function shuffledIds(ids, seed) {
+  const out = ids.slice();
+  let a = seedHash(seed) || 1;
+  const rand = () => { // mulberry32
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
 // Auto-create tables on first request (idempotent) so deploy needs no manual schema step.
 const SCHEMA = [
  "CREATE TABLE IF NOT EXISTS users (\n  id TEXT PRIMARY KEY,\n  username TEXT NOT NULL UNIQUE COLLATE NOCASE,\n  email TEXT NOT NULL UNIQUE COLLATE NOCASE,\n  display_name TEXT NOT NULL,\n  password_hash TEXT NOT NULL,\n  salt TEXT NOT NULL,\n  pw_iterations INTEGER,\n  bio TEXT NOT NULL DEFAULT '',\n  avatar_photo_id TEXT,\n  cover_photo_id TEXT,\n  is_admin INTEGER NOT NULL DEFAULT 0,\n  created_at INTEGER NOT NULL\n)",
@@ -846,6 +871,33 @@ async function route(req, env, url, method, seg) {
   if (method === "GET" && seg.join("/") === "reels") {
     const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get("limit") || "20", 10) || 20));
     const cursor = url.searchParams.get("cursor") || "";
+    const seed = (url.searchParams.get("seed") || "").slice(0, 64);
+    if (seed) {
+      // Shuffled session order: cursor = o:{offset}:{snapshotCreatedAt}.
+      // Snapshot freezes the list at first page so reels added mid-session
+      // join on next refresh instead of shifting pages (no repeats/skips).
+      let offset = 0, snapshot = null;
+      const m = cursor.match(/^o:(\d+)(?::(\d+))?$/);
+      if (m) { offset = Number(m[1]) || 0; snapshot = m[2] ? Number(m[2]) : null; }
+      const idRows = (await db.prepare(
+        `SELECT id, created_at FROM reels ${snapshot ? "WHERE created_at <= ?" : ""}
+         ORDER BY created_at DESC, id DESC LIMIT 5000`)
+        .bind(...(snapshot ? [snapshot] : [])).all()).results;
+      if (!snapshot) snapshot = idRows.length ? idRows[0].created_at : Date.now();
+      const order = shuffledIds(idRows.map((x) => x.id), seed);
+      const pageIds = order.slice(offset, offset + limit);
+      let page = [];
+      if (pageIds.length) {
+        const rows = (await db.prepare(
+          `${REEL_SELECT} WHERE r.id IN (${pageIds.map(() => "?").join(",")})`)
+          .bind(me.id, ...pageIds).all()).results;
+        const byId = new Map(rows.map((x) => [x.id, x]));
+        page = pageIds.map((id) => byId.get(id)).filter(Boolean);
+      }
+      const nextOffset = offset + limit;
+      return json({ reels: page.map(shapeReel),
+        nextCursor: nextOffset < order.length ? `o:${nextOffset}:${snapshot}` : null });
+    }
     let rows;
     if (cursor.includes("_")) {
       const [ct, cid] = cursor.split(/_(.+)/);

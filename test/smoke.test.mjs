@@ -768,11 +768,11 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: _headers no-cache shell/code + SW v44/assets v44",
+check("cache: _headers no-cache shell/code + SW v45/assets v45",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v44") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=44"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v45") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=45"));
 check("sw update: check on load/visible + guarded controllerchange reload",
   appJs.includes("hadController") && appJs.includes("dnjbook-sw-reload") &&
   appJs.includes("visibilitychange") && appJs.includes("reg.update()"));
@@ -865,10 +865,31 @@ r = await call("POST", "/api/reels/upload/register", { cookie: rinaC,
 check("register rejects non-allowlist host", r.status === 400);
 r = await call("POST", "/api/reels/upload/register", { body: { url: "https://files.catbox.moe/reg123.mp4" } });
 check("guest cannot register upload", r.status === 401);
+// multi-host fallback: lain host parses JSON, streams files[] field
+let lainSeen = null;
+env.__fetch = async (url, opts) => {
+  const streamed = await new Response(opts.body).text();
+  lainSeen = { url: String(url), isStream: opts.body instanceof ReadableStream,
+    hasFiles: streamed.includes('name="files[]"') };
+  return new Response(JSON.stringify({ success: true, files: [{ url: "https://pomf2.lain.la/f/xyz789.mp4" }] }), { status: 200 });
+};
+r = await call("POST", "/api/reels/upload", { cookie: rinaC, raw: uploadRaw(mp4Bytes),
+  headers: uploadHeaders("lain.mp4", "lain video", { "x-upload-host": "lain", "x-upload-id": "test-lain-1" }) });
+check("lain fallback upload succeeds, streamed, zero KV", r.status === 201 &&
+  r.data.reel.embedUrl === "https://pomf2.lain.la/f/xyz789.mp4" &&
+  lainSeen.url === "https://pomf.lain.la/upload.php" && lainSeen.isStream && lainSeen.hasFiles &&
+  kvStore.size === kvBefore, JSON.stringify(r.data));
+r = await call("POST", "/api/reels/upload/register", { cookie: rinaC,
+  body: { url: "https://pomf2.lain.la/f/reg999.webm", caption: "lain reg", uploadId: "test-register-lain" } });
+check("register lain URL allowed", r.status === 201, JSON.stringify(r.data));
+env.__fetch = async () => new Response("bad", { status: 520 });
+r = await call("POST", "/api/reels/upload", { cookie: rinaC, raw: uploadRaw(mp4Bytes),
+  headers: uploadHeaders("x.mp4", "", { "x-upload-host": "lain" }) });
+check("lain 520 = 502 stage for client fallback", r.status === 502 && /520/.test(r.data.error), JSON.stringify(r.data));
 check("upload UI: member Upload button + sheet + progress",
   appJs.includes('id="upload-reel-btn"') && appJs.includes("openUploadReel") &&
   appJs.includes("/api/reels/upload") && appJs.includes("xhr.upload.onprogress") &&
-  appJs.includes("retrying once automatically") && appJs.includes("X-Upload-Id") &&
+  appJs.includes("trying another server automatically") && appJs.includes('HOST_CHAIN = ["catbox", "lain", "catbox"]') && appJs.includes("X-Upload-Host") && appJs.includes("X-Upload-Id") &&
   appJs.includes("xhr.send(f)") && appJs.includes("saving on video server") &&
   appJs.includes('accept="video/mp4,video/webm,.mp4,.webm"') &&
   cssText.includes(".upload-progress span{"));

@@ -1718,8 +1718,11 @@ function openUploadReel(onDone) {
     const caption = bd.querySelector("#upload-caption").value.trim();
     const uploadId = (crypto.randomUUID ? crypto.randomUUID() :
       "up-" + Date.now() + "-" + Math.random().toString(16).slice(2));
+    const HOST_CHAIN = ["catbox", "lain", "catbox"]; // fallback hosts, same upload-id
+    const stageErrors = [];
     let attempt = 0;
     const sendOnce = () => {
+      const hostName = HOST_CHAIN[attempt];
       attempt++;
       const xhr = new XMLHttpRequest();
       xhr.open("POST", "/api/reels/upload");
@@ -1729,6 +1732,7 @@ function openUploadReel(onDone) {
       xhr.setRequestHeader("X-File-Name", encodeURIComponent(f.name));
       xhr.setRequestHeader("X-Caption", encodeURIComponent(caption));
       xhr.setRequestHeader("X-Upload-Id", uploadId);
+      xhr.setRequestHeader("X-Upload-Host", hostName);
       xhr.upload.onprogress = (ev) => {
         if (!ev.lengthComputable) { status.textContent = "Uploading video…"; return; }
         const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
@@ -1738,14 +1742,15 @@ function openUploadReel(onDone) {
           : `Uploading video… ${pct}%`;
       };
       const fail = (msg) => {
-        if (attempt < 2) {
-          status.textContent = "Connection problem — retrying once automatically…";
+        stageErrors.push(msg);
+        if (attempt < HOST_CHAIN.length) {
+          status.textContent = "Video server busy — trying another server automatically…";
           bar.style.width = "0%";
           setTimeout(sendOnce, 1200);
           return;
         }
         prog.hidden = true; status.hidden = true; saveBtn.disabled = false;
-        showErr(msg + " (tried twice)");
+        showErr("Upload failed on all video servers: " + stageErrors.join(" | "));
       };
       xhr.onload = () => {
         let d = {}; try { d = JSON.parse(xhr.responseText); } catch {}

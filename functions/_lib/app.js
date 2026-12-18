@@ -1148,9 +1148,9 @@ async function route(req, env, url, method, seg) {
       const b = await bodyJson(req);
       const hostUrl = clean(b.url, 300), caption = clean(b.caption, 500);
       const uploadKey = /^[A-Za-z0-9-]{8,64}$/.test(String(b.uploadId || "")) ? String(b.uploadId) : "";
-      if (!/^https:\/\/files\.catbox\.moe\/[A-Za-z0-9._-]+\.(mp4|webm)$/.test(hostUrl))
+      if (!/^https:\/\/(files\.catbox\.moe|pomf2\.lain\.la\/f)\/[A-Za-z0-9._-]+\.(mp4|webm)$/.test(hostUrl))
         return err(400, "That video link is not from the supported upload host.");
-      if (!(await rateLimit(env, `reelupload:${me.id}`, 20, 3600)))
+      if (!(await rateLimit(env, `reelupload:${me.id}`, 60, 3600)))
         return err(429, "Upload limit reached. Try later.");
       return saveUploadedReel(hostUrl, caption, uploadKey);
     }
@@ -1161,8 +1161,8 @@ async function route(req, env, url, method, seg) {
         .bind(me.id, uploadKey, me.id).first();
       if (dup) { try { await req.body?.cancel(); } catch {} return json({ reel: shapeReel(dup), duplicate: true }, 200); }
     }
-    if (!(await rateLimit(env, `reelupload:${me.id}`, 20, 3600)))
-      return err(429, "Upload limit reached (20 per hour). Try later.");
+    if (!(await rateLimit(env, `reelupload:${me.id}`, 60, 3600)))
+      return err(429, "Upload limit reached. Try later.");
     const declared = Number(req.headers.get("content-length") || 0);
     if (!declared) return err(411, "Upload size missing. Please try again.");
     if (declared > MAX_VIDEO)
@@ -1177,6 +1177,18 @@ async function route(req, env, url, method, seg) {
     if (!ext || !mimeOk)
       return err(400, "Only MP4 or WebM videos can be uploaded. MOV and other formats may not play — convert to MP4 first.");
     if (!req.body) return err(400, "Choose a video file first.");
+    // Multi-host fallback (client re-sends file per attempt, same upload-id):
+    // catbox = permanent direct; lain = indefinite direct (verified live).
+    // Excluded: uguu 3h, litterbox 72h, qu.ax referer-gated, 0x0 disabled.
+    const HOSTS = {
+      catbox: { url: "https://catbox.moe/user/api.php", fields: [["reqtype", "fileupload"]],
+        fileField: "fileToUpload",
+        parse: (t) => (/^https:\/\/files\.catbox\.moe\/[A-Za-z0-9._-]+\.(mp4|webm)$/.test(t) ? t : "") },
+      lain: { url: "https://pomf.lain.la/upload.php", fields: [], fileField: "files[]",
+        parse: (t) => { try { const u = JSON.parse(t)?.files?.[0]?.url || "";
+          return /^https:\/\/pomf2\.lain\.la\/f\/[A-Za-z0-9._-]+\.(mp4|webm)$/.test(u) ? u : ""; } catch { return ""; } } },
+    };
+    const host = HOSTS[String(req.headers.get("x-upload-host") || "catbox").toLowerCase()] || HOSTS.catbox;
     // Peek only the first bytes for the magic check, then stream the rest.
     const reader = req.body.getReader();
     const headChunks = []; let headLen = 0;
@@ -1200,8 +1212,9 @@ async function route(req, env, url, method, seg) {
     const boundary = `----dnjbook${uid().replace(/-/g, "")}`;
     const enc = new TextEncoder();
     const prefix = enc.encode(
-      `--${boundary}\r\nContent-Disposition: form-data; name="reqtype"\r\n\r\nfileupload\r\n` +
-      `--${boundary}\r\nContent-Disposition: form-data; name="fileToUpload"; filename="dnjbook-${uid()}.${ext}"\r\n` +
+      host.fields.map(([k, v]) =>
+        `--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`).join("") +
+      `--${boundary}\r\nContent-Disposition: form-data; name="${host.fileField}"; filename="dnjbook-${uid()}.${ext}"\r\n` +
       `Content-Type: ${ext === "webm" ? "video/webm" : "video/mp4"}\r\n\r\n`);
     const suffix = enc.encode(`\r\n--${boundary}--\r\n`);
     let stage = 0, sent = 0;
@@ -1235,16 +1248,15 @@ async function route(req, env, url, method, seg) {
         headers: { "content-type": `multipart/form-data; boundary=${boundary}`,
           "content-length": String(prefix.length + declared + suffix.length) } };
       let res;
-      try { res = await fn("https://catbox.moe/user/api.php", { ...init, duplex: "half" }); }
+      try { res = await fn(host.url, { ...init, duplex: "half" }); }
       catch (e) {
         if (e && /duplex/i.test(String(e.message || e)))
-          res = await fn("https://catbox.moe/user/api.php", init);
+          res = await fn(host.url, init);
         else throw e;
       }
       hostStage = "waiting for video host reply";
       const text = (await res.text()).trim();
-      if (res.ok && /^https:\/\/files\.catbox\.moe\/[A-Za-z0-9._-]+\.(mp4|webm)$/.test(text)) hostUrl = text;
-      else hostStage = `video host replied ${res.status}`;
+      if (res.ok) hostUrl = host.parse(text); if (!hostUrl) hostStage = `video host replied ${res.status}`;
     } catch (e) {
       hostStage = ctrl.signal.aborted ? "video host timed out" : `connection to video host failed`;
     } finally { clearTimeout(timer); }

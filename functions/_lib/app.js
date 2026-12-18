@@ -223,6 +223,27 @@ function normalizeReelUrl(raw) {
   }
   return null;
 }
+
+// Shared reel validation: identical allowlist/credit rules for single + bulk.
+function validateReelItem(b) {
+  const norm = normalizeReelUrl(b && b.url);
+  if (!norm) return { error: "That video link is not supported. Paste a full video link (https)." };
+  const creatorName = clean(b.creatorName, 80);
+  if (!creatorName) return { error: "Creator name is required for credit" };
+  const profile = parseHttpsUrl(b.creatorProfileUrl);
+  if (!profile || isPrivateHost(profile.hostname.toLowerCase()))
+    return { error: "Creator profile link must be a valid https link" };
+  let avatarUrl = null;
+  if (clean(b.creatorAvatarUrl, 1000)) {
+    const av = parseHttpsUrl(b.creatorAvatarUrl);
+    if (!av || isPrivateHost(av.hostname.toLowerCase()))
+      return { error: "Creator photo link must be a valid https link" };
+    avatarUrl = av.href;
+  }
+  return { norm, creatorName, profileUrl: profile.href, avatarUrl, caption: clean(b.caption, 500) };
+}
+const REEL_INSERT = `INSERT INTO reels(id,embed_url,provider,creator_name,creator_profile_url,creator_avatar_url,caption,created_by,created_at)
+  VALUES(?,?,?,?,?,?,?,?,?)`;
 const REEL_SELECT = `
   SELECT r.id, r.embed_url, r.provider, r.creator_name, r.creator_profile_url,
     r.creator_avatar_url, r.caption, r.created_at,
@@ -665,6 +686,46 @@ async function route(req, env, url, method, seg) {
     return json({ reels: page.map(shapeReel),
       nextCursor: rows.length > limit && last ? `${last.created_at}_${last.id}` : null });
   }
+  if (method === "POST" && seg.join("/") === "reels/bulk") {
+    if (!me.is_admin) return err(403, "Admin only");
+    if (!(await rateLimit(env, `reelbulk:${me.id}`, 10000, 3600))) return err(429, "Adding too fast, try later");
+    const b = await bodyJson(req);
+    const items = Array.isArray(b.items) ? b.items : null;
+    if (!items || !items.length) return err(400, "Paste at least one video link");
+    if (items.length > 200) return err(400, "Bulk add supports up to 200 reels at a time. Split the list and add the rest next.");
+    // Validate + normalize every line first; nothing is stored for bad lines.
+    const failed = [], valid = [], seen = new Set();
+    let skippedDuplicates = 0;
+    for (const item of items) {
+      const url = clean(item && item.url, 1000);
+      const v = validateReelItem(item || {});
+      if (v.error) { failed.push({ url, error: v.error }); continue; }
+      if (seen.has(v.norm.embedUrl)) { skippedDuplicates++; continue; }
+      seen.add(v.norm.embedUrl);
+      valid.push(v);
+    }
+    // Skip anything already in the library (chunked: D1 bind limit).
+    const existing = new Set();
+    const urls = valid.map((v) => v.norm.embedUrl);
+    for (let i = 0; i < urls.length; i += 50) {
+      const chunk = urls.slice(i, i + 50);
+      const rows = (await db.prepare(
+        `SELECT embed_url FROM reels WHERE embed_url IN (${chunk.map(() => "?").join(",")})`)
+        .bind(...chunk).all()).results;
+      for (const row of rows) existing.add(row.embed_url);
+    }
+    const fresh = valid.filter((v) => !existing.has(v.norm.embedUrl));
+    skippedDuplicates += valid.length - fresh.length;
+    // Insert text rows only (zero video/thumbnail storage), in D1 batches.
+    // created_at steps down so the pasted order is preserved in the feed.
+    const t = now();
+    for (let i = 0; i < fresh.length; i += 50) {
+      await db.batch(fresh.slice(i, i + 50).map((v, j) =>
+        db.prepare(REEL_INSERT).bind(uid(), v.norm.embedUrl, v.norm.provider, v.creatorName,
+          v.profileUrl, v.avatarUrl, v.caption, me.id, t - (i + j))));
+    }
+    return json({ added: fresh.length, skippedDuplicates, failed }, fresh.length ? 201 : 200);
+  }
   if (method === "POST" && seg.join("/") === "reels/preview") {
     if (!me.is_admin) return err(403, "Admin only");
     const b = await bodyJson(req);
@@ -676,23 +737,11 @@ async function route(req, env, url, method, seg) {
     if (!me.is_admin) return err(403, "Admin only");
     if (!(await rateLimit(env, `reel:${me.id}`, 100000, 3600))) return err(429, "Adding too fast, try later");
     const b = await bodyJson(req);
-    const norm = normalizeReelUrl(b.url);
-    if (!norm) return err(400, "That video link is not supported. Paste a full video link (https).");
-    const creatorName = clean(b.creatorName, 80);
-    if (!creatorName) return err(400, "Creator name is required for credit");
-    const profile = parseHttpsUrl(b.creatorProfileUrl);
-    if (!profile || isPrivateHost(profile.hostname.toLowerCase())) return err(400, "Creator profile link must be a valid https link");
-    let avatarUrl = null;
-    if (clean(b.creatorAvatarUrl, 1000)) {
-      const av = parseHttpsUrl(b.creatorAvatarUrl);
-      if (!av || isPrivateHost(av.hostname.toLowerCase())) return err(400, "Creator photo link must be a valid https link");
-      avatarUrl = av.href;
-    }
-    const caption = clean(b.caption, 500);
+    const v = validateReelItem(b);
+    if (v.error) return err(400, v.error);
     const id = uid(), t = now();
-    await db.prepare(`INSERT INTO reels(id,embed_url,provider,creator_name,creator_profile_url,creator_avatar_url,caption,created_by,created_at)
-      VALUES(?,?,?,?,?,?,?,?,?)`)
-      .bind(id, norm.embedUrl, norm.provider, creatorName, profile.href, avatarUrl, caption, me.id, t).run();
+    await db.prepare(REEL_INSERT)
+      .bind(id, v.norm.embedUrl, v.norm.provider, v.creatorName, v.profileUrl, v.avatarUrl, v.caption, me.id, t).run();
     const row = await db.prepare(`${REEL_SELECT} WHERE r.id = ?`).bind(me.id, id).first();
     return json({ reel: shapeReel(row) }, 201);
   }

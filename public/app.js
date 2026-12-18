@@ -1367,13 +1367,35 @@ async function openReelComments(card, reelId) {
   };
   setTimeout(() => input.focus({ preventScroll: true }), 60);
 }
+// Parse bulk paste: one link per line (batch creator applies), or
+// "link | creator name | profile link | caption" per line (mixed creators).
+function parseBulkReels(text, defaults) {
+  const items = [];
+  for (const raw of String(text || "").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const parts = line.split("|").map((x) => x.trim());
+    const caption = [defaults.captionPrefix, parts[3] || ""].filter(Boolean).join(" ").slice(0, 500);
+    items.push({
+      url: parts[0] || "",
+      creatorName: parts[1] || defaults.creatorName || "",
+      creatorProfileUrl: parts[2] || defaults.creatorProfileUrl || "",
+      caption,
+    });
+  }
+  return items;
+}
 function openAddReel() {
   const bd = openOverlay(`
     <div class="fb-sheet add-reel-sheet">
       <div class="sheet-grab" aria-hidden="true"></div>
       <div class="sheet-head"><span class="sheet-ic grad">${icon("play")}</span>
-        <div><h3>Add a reel</h3><p>Paste a video link — it plays here, nothing is uploaded or stored.</p></div>
+        <div><h3>Add reels</h3><p>Paste video links — they play here, nothing is uploaded or stored.</p></div>
         <button type="button" class="iconbtn sheet-close" aria-label="Close">${icon("x")}</button></div>
+      <div class="seg add-reel-seg" style="--seg-n:2;--seg-i:0" role="tablist" aria-label="Add mode">
+        <button type="button" class="active" data-reel-mode="single" role="tab" aria-selected="true">Single</button>
+        <button type="button" data-reel-mode="bulk" role="tab" aria-selected="false">Bulk add</button>
+      </div>
       <form id="add-reel-form" novalidate>
         <label class="flabel" for="reel-url">Video link</label>
         <input class="field" id="reel-url" name="url" type="url" placeholder="Paste the full video link (https://…)" required autocomplete="off">
@@ -1390,9 +1412,45 @@ function openAddReel() {
           <button type="submit" class="btn" id="reel-save-btn">${icon("check")} Add reel</button>
         </div>
       </form>
+      <form id="bulk-reel-form" novalidate hidden>
+        <label class="flabel" for="bulk-links">Video links <span class="field-count" id="bulk-count">one per line, up to 200</span></label>
+        <textarea class="field bulk-links" id="bulk-links" rows="7" autocomplete="off" spellcheck="false"
+          placeholder="Paste one video link per line (up to 200)&#10;https://…&#10;https://…"></textarea>
+        <p class="bulk-note">Creator below applies to every plain link (same-creator batch).
+          For mixed creators, use one line per video:<br>
+          <code>link | creator name | profile link | caption</code></p>
+        <label class="flabel" for="bulk-creator">Original creator name <span class="field-count">for plain links</span></label>
+        <input class="field" id="bulk-creator" maxlength="80" placeholder="Who made these videos?" autocomplete="off">
+        <label class="flabel" for="bulk-profile">Creator profile link <span class="field-count">for plain links</span></label>
+        <input class="field" id="bulk-profile" type="url" placeholder="Link to the creator's profile (https://…)" autocomplete="off">
+        <label class="flabel" for="bulk-caption">Caption prefix <span class="field-count">optional, added to all</span></label>
+        <input class="field" id="bulk-caption" maxlength="200" placeholder="e.g. Team training" autocomplete="off">
+        <div id="bulk-preview" class="bulk-preview" hidden></div>
+        <div id="bulk-error" class="autherror" hidden></div>
+        <div id="bulk-result" class="bulk-result" hidden></div>
+        <div class="confirm-actions">
+          <button type="button" class="btn gray" id="bulk-close-btn">Close</button>
+          <button type="submit" class="btn" id="bulk-save-btn">${icon("check")} Add all</button>
+        </div>
+      </form>
     </div>`);
   bd.querySelector(".sheet-close").onclick = closeOverlay;
-  const form = bd.querySelector("#add-reel-form");
+  const seg = bd.querySelector(".add-reel-seg");
+  const singleForm = bd.querySelector("#add-reel-form");
+  const bulkForm = bd.querySelector("#bulk-reel-form");
+  seg.querySelectorAll("[data-reel-mode]").forEach((btn) => {
+    btn.onclick = () => {
+      const bulk = btn.dataset.reelMode === "bulk";
+      seg.style.setProperty("--seg-i", bulk ? 1 : 0);
+      seg.querySelectorAll("[data-reel-mode]").forEach((b) => {
+        b.classList.toggle("active", b === btn);
+        b.setAttribute("aria-selected", b === btn ? "true" : "false");
+      });
+      singleForm.hidden = bulk;
+      bulkForm.hidden = !bulk;
+    };
+  });
+  const form = singleForm;
   const errBox = bd.querySelector("#reel-form-error");
   const showErr = (m) => { errBox.textContent = m; errBox.hidden = !m; };
   bd.querySelector("#reel-preview-btn").onclick = async (e) => {
@@ -1424,6 +1482,67 @@ function openAddReel() {
       if (location.hash.startsWith("#/reels")) route();
       else location.hash = "#/reels";
     } catch (err) { showErr(err.message); done(); }
+  };
+  // ---- bulk add ----
+  const bulkErr = bd.querySelector("#bulk-error");
+  const bulkResult = bd.querySelector("#bulk-result");
+  const bulkPreview = bd.querySelector("#bulk-preview");
+  const bulkCount = bd.querySelector("#bulk-count");
+  const showBulkErr = (m) => { bulkErr.textContent = m; bulkErr.hidden = !m; };
+  const bulkDefaults = () => ({
+    creatorName: bd.querySelector("#bulk-creator").value.trim(),
+    creatorProfileUrl: bd.querySelector("#bulk-profile").value.trim(),
+    captionPrefix: bd.querySelector("#bulk-caption").value.trim(),
+  });
+  const refreshBulkPreview = () => {
+    const items = parseBulkReels(bd.querySelector("#bulk-links").value, bulkDefaults());
+    bulkCount.textContent = items.length
+      ? `${items.length} link${items.length === 1 ? "" : "s"}${items.length > 200 ? " — over the 200 limit" : ""}`
+      : "one per line, up to 200";
+    bulkCount.classList.toggle("over", items.length > 200);
+    if (!items.length) { bulkPreview.hidden = true; bulkPreview.innerHTML = ""; return; }
+    bulkPreview.hidden = false;
+    bulkPreview.innerHTML = `<div class="bulk-preview-head">Preview — first ${Math.min(5, items.length)} of ${items.length}</div>` +
+      items.slice(0, 5).map((it) => `<div class="bulk-preview-row">
+        <span class="bulk-preview-url">${esc(it.url)}</span>
+        <span class="bulk-preview-creator">${esc(it.creatorName || "creator missing")}</span></div>`).join("");
+  };
+  ["#bulk-links", "#bulk-creator", "#bulk-profile", "#bulk-caption"].forEach((sel) =>
+    bd.querySelector(sel).addEventListener("input", refreshBulkPreview));
+  bd.querySelector("#bulk-close-btn").onclick = closeOverlay;
+  bulkForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const items = parseBulkReels(bd.querySelector("#bulk-links").value, bulkDefaults());
+    if (!items.length) return showBulkErr("Paste at least one video link");
+    if (items.length > 200) return showBulkErr(`That is ${items.length} links — bulk add takes up to 200 at a time. Split the list and add the rest next.`);
+    const btn = bd.querySelector("#bulk-save-btn");
+    const done = setBusy(btn, `Adding ${items.length} reels…`); if (!done) return;
+    showBulkErr("");
+    bulkResult.hidden = true;
+    try {
+      const d = await postJson("/api/reels/bulk", { items });
+      bulkResult.hidden = false;
+      bulkResult.innerHTML = `
+        <div class="bulk-summary">
+          <span class="bulk-stat ok"><b>${d.added}</b> added</span>
+          <span class="bulk-stat"><b>${d.skippedDuplicates}</b> duplicates skipped</span>
+          <span class="bulk-stat ${d.failed.length ? "bad" : ""}"><b>${d.failed.length}</b> failed</span>
+        </div>
+        ${d.failed.length ? `<div class="bulk-failed">${d.failed.map((f) =>
+          `<div class="bulk-failed-row"><span class="bulk-preview-url">${esc(f.url || "(empty)")}</span>
+           <span class="bulk-failed-why">${esc(f.error)}</span></div>`).join("")}</div>` : ""}
+        ${d.added ? `<button type="button" class="btn bulk-view-btn" id="bulk-view-btn">View reels</button>` : ""}`;
+      const viewBtn = bulkResult.querySelector("#bulk-view-btn");
+      if (viewBtn) viewBtn.onclick = () => {
+        closeOverlay();
+        if (location.hash.startsWith("#/reels")) route();
+        else location.hash = "#/reels";
+      };
+      if (d.added) toast(`${d.added} reel${d.added === 1 ? "" : "s"} added ✓`);
+      if (!d.failed.length) bd.querySelector("#bulk-links").value = "";
+      refreshBulkPreview();
+    } catch (err) { showBulkErr(err.message); }
+    done();
   };
 }
 async function viewReels(view) {

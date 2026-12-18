@@ -243,6 +243,36 @@ check("reels page 2 = rest, no overlap", r.status === 200 && r.data.reels.length
   r.data.reels.every((x) => !page1Ids.has(x.id)), JSON.stringify({ n: r.data.reels?.length }));
 r = await call("DELETE", `/api/reels/${reel1}`, { cookie: shahinCookie });
 check("admin can delete reel", r.status === 200);
+// --- bulk reel import (admin paste, duplicates skipped, zero storage) ---
+r = await call("POST", "/api/reels/bulk", { cookie: rinaCookie, body: { items: [reelBody("https://youtu.be/bulkVideo01")] } });
+check("non-admin cannot bulk add reels", r.status === 403);
+r = await call("POST", "/api/reels/bulk", { cookie: shahinCookie, body: { items: [] } });
+check("bulk add rejects empty list", r.status === 400);
+r = await call("POST", "/api/reels/bulk", { cookie: shahinCookie, body: { items:
+  Array.from({ length: 201 }, (_, i) => reelBody(`https://cdn.example.com/over${i}.mp4`)) } });
+check("bulk add rejects over 200 cap", r.status === 400 && /200/.test(r.data.error), JSON.stringify(r.data));
+r = await call("POST", "/api/reels/bulk", { cookie: shahinCookie, body: { items: [
+  reelBody("https://www.youtube.com/shorts/bulkVideo01"),                       // valid, new
+  { url: "https://vimeo.com/987654321", creatorName: "Creator Two",
+    creatorProfileUrl: "https://example.com/@creatortwo", caption: "mixed" }, // valid, mixed creator
+  reelBody("https://youtu.be/bulkVideo01"),                                      // duplicate in batch
+  reelBody("https://cdn.example.com/clip0.mp4"),                                 // duplicate already stored
+  reelBody("https://example.com/not-a-video"),                                   // unsupported link
+  { url: "https://youtu.be/noCreator01", creatorProfileUrl: "https://example.com/x" }, // no creator credit
+] } });
+check("bulk add: added/skipped/failed summary", r.status === 201 && r.data.added === 2 &&
+  r.data.skippedDuplicates === 2 && r.data.failed.length === 2, JSON.stringify(r.data));
+check("bulk failures list url + reason", r.data.failed.every((f) => f.url && f.error) &&
+  /creator/i.test(r.data.failed[1].error), JSON.stringify(r.data.failed));
+check("bulk response has no provider labels", !JSON.stringify(r.data).includes("provider"));
+r = await call("POST", "/api/reels/bulk", { cookie: shahinCookie, body: { items: [reelBody("https://youtu.be/bulkVideo01")] } });
+check("re-adding same reel is skipped, not duplicated", r.status === 200 && r.data.added === 0 && r.data.skippedDuplicates === 1);
+r = await call("GET", "/api/reels?limit=20", { cookie: rinaCookie });
+check("pagination still works after bulk (page 1)", r.status === 200 && r.data.reels.length === 20 && !!r.data.nextCursor);
+check("bulk reels carry creator credit", r.data.reels.some((x) => x.creatorName === "Creator Two" && x.caption === "mixed"));
+r = await call("GET", `/api/reels?limit=20&cursor=${encodeURIComponent(r.data.nextCursor)}`, { cookie: rinaCookie });
+check("pagination still works after bulk (page 2 = 7)", r.status === 200 && r.data.reels.length === 7,
+  JSON.stringify({ n: r.data.reels?.length }));
 // portrait centering + stale preview regression guards (CSS/JS specificity)
 const cssText = readFileSync(root + "public/styles.css", "utf8");
 const appJsText = readFileSync(root + "public/app.js", "utf8");

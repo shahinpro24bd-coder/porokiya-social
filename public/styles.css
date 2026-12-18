@@ -1109,3 +1109,38 @@ body.overlay-open{overflow:hidden}
   .reel-play-ic,.reel-act-ic,.reel-view-profile{transition:none;animation:none}
   .reels-feed{scroll-behavior:auto}
 }
+
+/* ---- bulk reel add ---- */
+.add-reel-seg{margin:4px 0 18px}
+.bulk-links{font-size:13.5px;line-height:1.55;resize:vertical;min-height:150px;word-break:break-all}
+.bulk-note{color:var(--muted);font-size:13px;line-height:1.55;margin:2px 0 14px}
+.bulk-note code{background:var(--surface-2);border:1px solid var(--border);border-radius:8px;
+  padding:2px 7px;font-size:12px;color:var(--text);word-break:break-all}
+#bulk-count.over{color:var(--red);font-weight:800}
+.bulk-preview{border:1px solid var(--border);background:var(--surface-2);border-radius:16px;
+  padding:12px 14px;margin:6px 0 14px}
+.bulk-preview-head{font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;
+  color:var(--muted);margin-bottom:8px}
+.bulk-preview-row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;
+  border-top:1px solid var(--hairline);font-size:13px}
+.bulk-preview-row:first-of-type{border-top:0}
+.bulk-preview-url{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.bulk-preview-creator{flex:none;color:var(--muted);font-weight:700;max-width:38%;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bulk-result{border:1px solid var(--border);background:var(--surface-2);border-radius:16px;
+  padding:14px;margin:6px 0 14px}
+.bulk-summary{display:flex;flex-wrap:wrap;gap:8px}
+.bulk-stat{background:var(--surface);border:1px solid var(--border);border-radius:999px;
+  padding:7px 13px;font-size:13px;color:var(--muted)}
+.bulk-stat b{color:var(--text);font-size:15px}
+.bulk-stat.ok b{color:#16a34a}
+.bulk-stat.bad b{color:var(--red)}
+.bulk-failed{margin-top:12px;max-height:180px;overflow-y:auto}
+.bulk-failed-row{display:flex;flex-direction:column;gap:1px;padding:7px 0;
+  border-top:1px solid var(--hairline);font-size:13px}
+.bulk-failed-why{color:var(--red)}
+.bulk-view-btn{width:100%;margin-top:14px;min-height:48px}
+@media(max-width:480px){
+  .bulk-preview-row{flex-direction:column;gap:1px}
+  .bulk-preview-creator{max-width:100%}
+}

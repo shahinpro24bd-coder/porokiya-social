@@ -768,11 +768,11 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: _headers no-cache shell/code + SW v40/assets v40",
+check("cache: _headers no-cache shell/code + SW v41/assets v41",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v40") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=40"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v41") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=41"));
 check("sw update: check on load/visible + guarded controllerchange reload",
   appJs.includes("hadController") && appJs.includes("dnjbook-sw-reload") &&
   appJs.includes("visibilitychange") && appJs.includes("reg.update()"));
@@ -788,5 +788,9 @@ check("inbox/chat CSS: loading spinner, empty contrast, header/send no clip",
 check("no cross-request promise cache: boolean schemaDone, friendly errors",
   !appJsText2.includes("schemaReady") && appJsText2.includes("let schemaDone = false") &&
   !appJs.includes("data.detail"));
+check("chat composer visible: contrasting pill bg/border/placeholder light+dark",
+  cssText.includes(".chat-pill{flex:1;min-width:0;width:100%;min-height:42px;background:#e4e6eb") &&
+  cssText.includes(".chat-pill input::placeholder{color:#65676b") &&
+  cssText.includes('[data-theme="dark"] .chat-pill{background:#3a3b3c'));
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

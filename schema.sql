@@ -40,6 +40,18 @@ CREATE TABLE IF NOT EXISTS likes (
   PRIMARY KEY (post_id, user_id)
 );
 
+CREATE TABLE IF NOT EXISTS reactions (
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type TEXT NOT NULL CHECK (type IN ('like','love','haha','wow','sad','angry')),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (post_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_reactions_post ON reactions(post_id, type);
+-- Backfill legacy likes as 'like' reactions (idempotent).
+INSERT OR IGNORE INTO reactions(post_id,user_id,type,created_at)
+  SELECT post_id,user_id,'like',created_at FROM likes;
+
 CREATE TABLE IF NOT EXISTS comments (
   id TEXT PRIMARY KEY,
   post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,

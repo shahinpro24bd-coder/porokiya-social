@@ -52,6 +52,37 @@ const ICONS = {
 const icon = (name) =>
   `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 
+/* ---------- Facebook-style reactions ---------- */
+const REACTIONS = [
+  { type: "like", emoji: "👍", label: "Like" },
+  { type: "love", emoji: "❤️", label: "Love" },
+  { type: "haha", emoji: "😆", label: "Haha" },
+  { type: "wow", emoji: "😮", label: "Wow" },
+  { type: "sad", emoji: "😢", label: "Sad" },
+  { type: "angry", emoji: "😡", label: "Angry" },
+];
+const reactionOf = (t) => REACTIONS.find((r) => r.type === t) || null;
+function reactionStatsHtml(counts, total) {
+  if (!total) return "";
+  const top = REACTIONS.filter((r) => counts[r.type] > 0)
+    .sort((a, b) => counts[b.type] - counts[a.type]).slice(0, 3);
+  return `<span class="react-stack">${top.map((r) =>
+    `<span class="react-badge rb-${r.type}" title="${r.label} ${counts[r.type]}">${r.emoji}</span>`).join("")}</span><span class="react-total">${total}</span>`;
+}
+function reactButtonHtml(myReaction) {
+  const r = reactionOf(myReaction);
+  return r ? `<span class="react-emoji pop">${r.emoji}</span><span>${r.label}</span>`
+           : `${icon("like")}<span>Like</span>`;
+}
+// Busy state with spinner; returns restore function. Prevents double-submit.
+function setBusy(btn, label) {
+  if (!btn || btn.disabled) return null;
+  const old = btn.innerHTML;
+  btn.disabled = true; btn.classList.add("busy");
+  if (label !== undefined) btn.innerHTML = `<span class="spinner"></span>${label ? esc(label) : ""}`;
+  return () => { btn.disabled = false; btn.classList.remove("busy"); btn.innerHTML = old; };
+}
+
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 function toast(msg) {
   const t = document.getElementById("toast");
@@ -142,7 +173,7 @@ function renderAuth(mode = "login") {
     e.preventDefault();
     const btn = e.target.querySelector("button"); btn.disabled = true;
     const errBox = document.getElementById("autherror"); errBox.hidden = true;
-    const btnText = btn.textContent; btn.textContent = signup ? "Creating account..." : "Logging in...";
+    const btnText = btn.textContent; btn.innerHTML = `<span class="spinner"></span>${signup ? "Creating account..." : "Logging in..."}`;
     const fd = Object.fromEntries(new FormData(e.target).entries());
     try {
       const data = await postJson(signup ? "/api/auth/signup" : "/api/auth/login", fd);
@@ -258,24 +289,117 @@ function personRow(u, actions = "") {
 /* ---------- posts ---------- */
 function postCard(p) {
   const mine = me && p.author.id === me.id;
-  return `<article class="card" data-post="${p.id}">
+  const counts = p.reactions || { like: p.likeCount || 0, love: 0, haha: 0, wow: 0, sad: 0, angry: 0 };
+  const total = p.reactionCount ?? p.likeCount ?? 0;
+  const my = p.myReaction || (p.likedByMe ? "like" : null);
+  return `<article class="card post" data-post="${p.id}" data-my-reaction="${my || ""}" data-reactions='${JSON.stringify(counts)}'>
     <div class="post-head">${avatarHtml(p.author)}
       <div class="who"><div class="name" onclick="location.hash='${profileLink(p.author)}'">${esc(p.author.displayName)}</div>
-      <div class="meta">${timeAgo(p.createdAt)} · Public</div></div>
-      ${mine || me.isAdmin ? `<button class="iconbtn" data-act="delete-post" title="Delete post" aria-label="Delete post">${icon("trash")}</button>` : ""}
+      <div class="meta">${timeAgo(p.createdAt)} · ${icon("globe")} Public</div></div>
+      ${mine || me.isAdmin ? `<button class="iconbtn subtle" data-act="delete-post" title="Delete post" aria-label="Delete post">${icon("trash")}</button>` : ""}
     </div>
     ${p.body ? `<div class="post-body">${esc(p.body)}</div>` : ""}
     ${p.photoId ? `<img class="post-photo" src="${photoUrl(p.photoId)}" alt="Post photo" loading="lazy">` : ""}
-    <div class="post-stats"><span data-likecount>${p.likeCount ? `👍 ${p.likeCount}` : ""}</span>
-      <span data-commentcount>${p.commentCount ? `${p.commentCount} comment${p.commentCount > 1 ? "s" : ""}` : ""}</span></div>
+    <div class="post-stats">
+      <span class="stats-left" data-reactstats>${reactionStatsHtml(counts, total)}</span>
+      <button class="stats-comments" data-act="comments" data-commentcount>${p.commentCount ? `${p.commentCount} comment${p.commentCount > 1 ? "s" : ""}` : ""}</button>
+    </div>
     <div class="post-actions">
-      <button data-act="like" class="${p.likedByMe ? "liked" : ""}" aria-label="Like">${icon("like")}Like</button>
-      <button data-act="comments" aria-label="Comment">${icon("comment")}Comment</button>
-      <button data-act="share" aria-label="Share">${icon("share")}Share</button>
+      <div class="react-wrap">
+        <div class="react-picker" role="menu" aria-label="Choose a reaction" hidden>
+          ${REACTIONS.map((r, i) => `<button type="button" class="react-opt" style="--i:${i}" data-react="${r.type}" role="menuitem" aria-label="${r.label}"><span class="react-opt-emoji">${r.emoji}</span><span class="react-tip">${r.label}</span></button>`).join("")}
+        </div>
+        <button type="button" data-act="react" class="react-btn ${my ? "reacted r-" + my : ""}" aria-haspopup="menu" aria-label="React. Hold or hover for more reactions">${reactButtonHtml(my)}</button>
+      </div>
+      <button type="button" data-act="comments" aria-label="Comment">${icon("comment")}<span>Comment</span></button>
+      <button type="button" data-act="share" aria-label="Share">${icon("share")}<span>Share</span></button>
     </div>
     <div class="comments" hidden></div>
   </article>`;
 }
+function paintReaction(card, my, counts) {
+  const total = REACTIONS.reduce((n, r) => n + (counts[r.type] || 0), 0);
+  card.dataset.myReaction = my || "";
+  card.dataset.reactions = JSON.stringify(counts);
+  card.querySelector("[data-reactstats]").innerHTML = reactionStatsHtml(counts, total);
+  const btn = card.querySelector(".react-btn");
+  btn.className = "react-btn" + (my ? " reacted r-" + my : "");
+  btn.innerHTML = reactButtonHtml(my);
+}
+async function applyReaction(card, next) {
+  const postId = card.dataset.post;
+  const prevMy = card.dataset.myReaction || null;
+  const prevCounts = JSON.parse(card.dataset.reactions || "{}");
+  if (prevMy === next) next = null;
+  const counts = { ...prevCounts };
+  if (prevMy) counts[prevMy] = Math.max(0, (counts[prevMy] || 0) - 1);
+  if (next) counts[next] = (counts[next] || 0) + 1;
+  paintReaction(card, next, counts); // optimistic, instant
+  closePickers();
+  const seq = (card._reactSeq = (card._reactSeq || 0) + 1);
+  try {
+    const d = await postJson(`/api/posts/${postId}/react`, { type: next });
+    if (seq === card._reactSeq && document.body.contains(card)) paintReaction(card, d.myReaction, d.reactions);
+  } catch (err) {
+    if (seq === card._reactSeq && document.body.contains(card)) paintReaction(card, prevMy, prevCounts); // rollback
+    toast(err.message);
+  }
+}
+/* Reaction picker: hover (desktop) / long-press (mobile), clamped on screen */
+let pickerTimer = null, suppressReactClick = false;
+function openPicker(wrap) {
+  closePickers(wrap);
+  const picker = wrap.querySelector(".react-picker");
+  picker.hidden = false;
+  requestAnimationFrame(() => {
+    picker.classList.add("open");
+    const r = picker.getBoundingClientRect();
+    const shift = r.left < 8 ? 8 - r.left : r.right > innerWidth - 8 ? innerWidth - 8 - r.right : 0;
+    picker.style.transform = `translateX(calc(-50% + ${shift}px))`;
+  });
+}
+function closePickers(except) {
+  document.querySelectorAll(".react-wrap").forEach((w) => {
+    if (w === except) return;
+    const picker = w.querySelector(".react-picker");
+    picker.classList.remove("open"); picker.hidden = true; picker.style.transform = "";
+  });
+}
+document.addEventListener("pointerover", (e) => {
+  const wrap = e.target.closest(".react-wrap");
+  if (wrap && matchMedia("(hover:hover)").matches) {
+    clearTimeout(pickerTimer);
+    pickerTimer = setTimeout(() => openPicker(wrap), 350);
+  }
+});
+document.addEventListener("pointerout", (e) => {
+  const wrap = e.target.closest(".react-wrap");
+  if (wrap && !wrap.contains(e.relatedTarget)) { clearTimeout(pickerTimer); closePickers(); }
+});
+let pressTimer = null;
+document.addEventListener("pointerdown", (e) => {
+  // Ripple on main buttons
+  const rb = e.target.closest(".btn,.tab,.seg button,.bottomnav button,.iconbtn,.sendbtn");
+  if (rb && !rb.disabled) {
+    const rect = rb.getBoundingClientRect(), rip = document.createElement("span");
+    rip.className = "ripple";
+    const size = Math.max(rect.width, rect.height);
+    rip.style.cssText = `width:${size}px;height:${size}px;left:${e.clientX - rect.left - size / 2}px;top:${e.clientY - rect.top - size / 2}px`;
+    rb.appendChild(rip); setTimeout(() => rip.remove(), 600);
+  }
+  const btn = e.target.closest(".react-btn");
+  if (!btn) return;
+  pressTimer = setTimeout(() => {
+    suppressReactClick = true;
+    openPicker(btn.closest(".react-wrap"));
+    if (navigator.vibrate) navigator.vibrate(10);
+  }, 450);
+});
+["pointerup", "pointercancel", "pointermove"].forEach((ev) =>
+  document.addEventListener(ev, () => clearTimeout(pressTimer), { passive: true }));
+document.addEventListener("scroll", () => closePickers(), { passive: true, capture: true });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePickers(); });
+
 function composerHtml() {
   return `<div class="card composer">
     <div class="composer-top">${avatarHtml(me)}
@@ -295,34 +419,40 @@ function wireComposer(onPosted) {
     const file = fileInput.files[0]; if (!file) return;
     const preview = document.getElementById("composer-preview");
     preview.src = URL.createObjectURL(file); preview.hidden = false;
+    const done = setBusy(document.getElementById("composer-photo-btn"), "Uploading");
     try { photoId = await uploadPhoto(file); toast("Photo ready"); }
     catch (e) { toast(e.message); preview.hidden = true; }
+    finally { done && done(); }
   };
   document.getElementById("composer-post").onclick = async (e) => {
     const body = document.getElementById("composer-text").value.trim();
     if (!body && !photoId) return toast("Write something or add a photo");
-    e.target.disabled = true;
+    const done = setBusy(e.target, "Posting");
+    if (!done) return;
     try {
       const { post } = await postJson("/api/posts", { body, photoId });
       document.getElementById("composer-text").value = "";
       document.getElementById("composer-preview").hidden = true; photoId = null;
       onPosted(post);
     } catch (err) { toast(err.message); }
-    e.target.disabled = false;
+    done();
   };
 }
 document.addEventListener("click", async (e) => {
-  const btn = e.target.closest("[data-act]");
-  if (!btn || !me) return;
+  const btn = e.target.closest("[data-act],[data-react]");
+  if (!btn) { closePickers(); return; }
+  if (!me) return;
   const card = btn.closest("[data-post]"); if (!card) return;
   const postId = card.dataset.post;
   try {
-    if (btn.dataset.act === "like") {
-      const d = await postJson(`/api/posts/${postId}/like`);
-      btn.classList.toggle("liked", d.liked);
-      card.querySelector("[data-likecount]").textContent = d.likeCount ? `👍 ${d.likeCount}` : "";
+    if (btn.dataset.react) {
+      await applyReaction(card, btn.dataset.react);
+    } else if (btn.dataset.act === "react") {
+      if (suppressReactClick) { suppressReactClick = false; return; }
+      await applyReaction(card, "like");
     } else if (btn.dataset.act === "delete-post") {
       if (!confirm("Delete this post?")) return;
+      btn.disabled = true;
       await api(`/api/posts/${postId}`, { method: "DELETE" });
       card.remove(); toast("Post deleted");
     } else if (btn.dataset.act === "share") {
@@ -332,7 +462,9 @@ document.addEventListener("click", async (e) => {
     } else if (btn.dataset.act === "comments") {
       const box = card.querySelector(".comments");
       box.hidden = !box.hidden;
+      box.classList.toggle("open", !box.hidden);
       if (!box.hidden && !box.dataset.loaded) { box.dataset.loaded = "1"; await loadComments(card, postId); }
+      if (!box.hidden) box.querySelector("input")?.focus({ preventScroll: true });
     }
   } catch (err) { toast(err.message); }
 });
@@ -348,6 +480,8 @@ async function loadComments(card, postId) {
     box.querySelector("form").onsubmit = async (e) => {
       e.preventDefault();
       const input = e.target.querySelector("input");
+      const done = setBusy(e.target.querySelector("button"), "");
+      if (!done) return;
       try {
         const { comment } = await postJson(`/api/posts/${postId}/comments`, { body: input.value.trim() });
         e.target.insertAdjacentHTML("beforebegin", commentHtml(comment));
@@ -356,6 +490,7 @@ async function loadComments(card, postId) {
         const n = (parseInt(cc.textContent) || 0) + 1;
         cc.textContent = `${n} comment${n > 1 ? "s" : ""}`;
       } catch (err) { toast(err.message); }
+      done();
     };
   } catch (err) { box.innerHTML = emptyState("comment", esc(err.message)); }
 }
@@ -450,7 +585,8 @@ function wireSettings() {
   document.getElementById("settings-logout").onclick = logout;
   document.getElementById("profile-form").onsubmit = async (e) => {
     e.preventDefault();
-    const btn = e.target.querySelector("button[type=submit]"); btn.disabled = true;
+    const btn = e.target.querySelector("button[type=submit]");
+    const done = setBusy(btn, "Saving"); if (!done) return;
     try {
       const fd = Object.fromEntries(new FormData(e.target).entries());
       const avatarFile = document.getElementById("avatar-file").files[0];
@@ -461,17 +597,17 @@ function wireSettings() {
       me = { ...me, ...d.user };
       toast("Profile saved");
       location.hash = profileLink(me);
-    } catch (err) { toast(err.message); btn.disabled = false; }
+    } catch (err) { toast(err.message); done(); }
   };
   document.getElementById("password-form").onsubmit = async (e) => {
     e.preventDefault();
-    const btn = e.target.querySelector("button"); btn.disabled = true;
-    const btnText = btn.textContent; btn.textContent = "Changing...";
+    const btn = e.target.querySelector("button");
+    const done = setBusy(btn, "Changing"); if (!done) return;
     try {
       await postJson("/api/me/password", Object.fromEntries(new FormData(e.target).entries()));
       e.target.reset(); toast("Password changed");
     } catch (err) { toast(err.message); }
-    btn.disabled = false; btn.textContent = btnText;
+    done();
   };
 }
 
@@ -537,7 +673,10 @@ async function viewProfile(view, username) {
   const edit = document.getElementById("p-edit");
   if (edit) edit.onclick = () => showSub("settings");
   const reload = () => viewProfile(view, username).catch((e) => toast(e.message));
-  const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = () => fn().then(reload).catch((e) => toast(e.message)); };
+  const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = () => {
+    const done = setBusy(el, ""); if (!done) return;
+    fn().then(reload).catch((e) => { toast(e.message); done(); });
+  }; };
   on("p-friend", () => postJson("/api/friends/request", { userId: u.id }));
   on("p-accept", () => postJson("/api/friends/respond", { userId: u.id, action: "accept" }));
   on("p-unfriend", () => api(`/api/friends/${u.id}`, { method: "DELETE" }));
@@ -556,15 +695,17 @@ async function viewFriends(view) {
     <div id="friends-sub"></div>`;
   const sub = document.getElementById("friends-sub");
   const listCard = (users, act, emptyHtml) => `<div class="card">
-    ${users.length ? users.map((u) => personRow(u, act(u))).join("") : emptyHtml}</div>`;
+    ${users.length ? `<div class="people-grid">${users.map((u) => personRow(u, act(u))).join("")}</div>` : emptyHtml}</div>`;
   const wireActions = () => sub.querySelectorAll("[data-fr]").forEach((b) => (b.onclick = async () => {
+    const done = setBusy(b, "");
+    if (!done) return;
     try {
       if (b.dataset.fr === "remove") await api(`/api/friends/${b.dataset.id}`, { method: "DELETE" });
       else if (b.dataset.fr === "request") await postJson("/api/friends/request", { userId: b.dataset.id });
       else await postJson("/api/friends/respond", { userId: b.dataset.id, action: b.dataset.fr });
       suggPromise = null;
       await viewFriends(view);
-    } catch (e) { toast(e.message); }
+    } catch (e) { toast(e.message); done(); }
   }));
   const showSub = async (t) => {
     view.querySelectorAll("[data-sub]").forEach((b) => b.classList.toggle("active", b.dataset.sub === t));
@@ -596,8 +737,8 @@ async function viewFriends(view) {
       const users = await fetchSuggestions();
       const box = document.getElementById("discover-list");
       if (!box) return;
-      box.innerHTML = users.length ? users.map((u) => personRow(u,
-        `<button class="btn small" data-fr="request" data-id="${u.id}">Add friend</button>`)).join("")
+      box.innerHTML = users.length ? `<div class="people-grid">${users.map((u) => personRow(u,
+        `<button class="btn small" data-fr="request" data-id="${u.id}">Add friend</button>`)).join("")}</div>`
         : emptyState("spark", "No suggestions yet.<br>Invite your friends to join!");
     }
     wireActions();
@@ -616,12 +757,13 @@ async function viewSearch(view, q) {
 
 async function viewNotifications(view) {
   const d = await api("/api/notifications");
-  const text = { like: "liked your post", comment: "commented on your post", friend_request: "sent you a friend request",
+  const text = { like: "liked your post", reaction: "reacted to your post", comment: "commented on your post", friend_request: "sent you a friend request",
     friend_accept: "accepted your friend request", follow: "started following you" };
+  const nEmoji = { like: "👍", reaction: "❤️", comment: "💬", friend_request: "👥", friend_accept: "🎉", follow: "➕" };
   view.innerHTML = pageHead("Notifications", "Likes, comments and friend activity") + `<div class="card">
     ${d.notifications.length ? d.notifications.map((n) => `
       <div class="notif ${n.isRead ? "" : "unread"}" onclick="location.hash='${profileLink(n.actor)}'">
-        ${avatarHtml(n.actor)}<div style="flex:1;min-width:0"><b>${esc(n.actor.displayName)}</b> ${esc(text[n.type] || n.type)}
+        <span class="notif-ava">${avatarHtml(n.actor)}<span class="notif-emoji">${nEmoji[n.type] || "🔔"}</span></span><div style="flex:1;min-width:0"><b>${esc(n.actor.displayName)}</b> ${esc(text[n.type] || n.type)}
         <div class="meta">${timeAgo(n.createdAt)}</div></div>${n.isRead ? "" : `<span class="dot"></span>`}</div>`).join("")
       : emptyState("bell", "No notifications yet.<br>Activity on your posts will show up here.")}</div>`;
   if (d.unread) { try { await postJson("/api/notifications/read"); unreadN = 0; updateBadges(); } catch {} }
@@ -676,8 +818,13 @@ async function viewChat(view, userId) {
     const input = e.target.querySelector("input");
     const body = input.value.trim(); if (!body) return;
     input.value = "";
-    try { const { message } = await postJson(`/api/messages/${userId}`, { body }); render([message]); }
-    catch (err) { toast(err.message); input.value = body; }
+    const tempId = "tmp-" + Date.now();
+    render([{ id: tempId, fromMe: true, body, createdAt: Date.now() }]); // optimistic
+    const tempEl = box.lastElementChild; tempEl.classList.add("sending");
+    try {
+      const { message } = await postJson(`/api/messages/${userId}`, { body });
+      seen.add(message.id); tempEl.classList.remove("sending");
+    } catch (err) { toast(err.message); tempEl.remove(); seen.delete(tempId); input.value = body; }
   };
 }
 
@@ -704,13 +851,15 @@ async function viewAdmin(view) {
       : emptyState("image", "No posts yet.")}</div>`;
   view.querySelectorAll("[data-del-user]").forEach((b) => (b.onclick = async () => {
     if (!confirm("Delete this user and all their content?")) return;
+    const done = setBusy(b, ""); if (!done) return;
     try { await api(`/api/admin/users/${b.dataset.delUser}`, { method: "DELETE" }); await viewAdmin(view); }
-    catch (e) { toast(e.message); }
+    catch (e) { toast(e.message); done(); }
   }));
   view.querySelectorAll("[data-del-post]").forEach((b) => (b.onclick = async () => {
     if (!confirm("Delete this post?")) return;
+    const done = setBusy(b, ""); if (!done) return;
     try { await api(`/api/admin/posts/${b.dataset.delPost}`, { method: "DELETE" }); await viewAdmin(view); }
-    catch (e) { toast(e.message); }
+    catch (e) { toast(e.message); done(); }
   }));
 }
 
@@ -732,6 +881,7 @@ async function route() {
   if (page === "admin") active = "admin";
   shell(active);
   const view = document.getElementById("view");
+  view.classList.add("view-enter");
   try {
     if (page === "feed") await viewFeed(view);
     else if (page === "profile" && parts[1]) await viewProfile(view, parts[1]);

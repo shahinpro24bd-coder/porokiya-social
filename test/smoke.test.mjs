@@ -105,6 +105,35 @@ check("comment on post", r.status === 201 && r.data.comment.author.username === 
 r = await call("GET", "/api/notifications", { cookie: shahinCookie });
 check("notifications created for post owner", r.data.unread >= 2 && r.data.notifications.some((n) => n.type === "like") && r.data.notifications.some((n) => n.type === "comment"));
 
+// --- 6 Facebook-style reactions ---
+r = await call("GET", "/api/feed", { cookie: rinaCookie });
+let feedPost = r.data.posts.find((p) => p.id === postId);
+check("feed includes reaction summary + myReaction (legacy like backfilled)",
+  feedPost.reactionCount === 1 && feedPost.reactions.like === 1 && feedPost.myReaction === "like" && feedPost.likedByMe === true,
+  JSON.stringify(feedPost));
+r = await call("POST", `/api/posts/${postId}/react`, { cookie: rinaCookie, body: { type: "love" } });
+check("react love replaces like (no double count)",
+  r.status === 200 && r.data.myReaction === "love" && r.data.reactionCount === 1 && r.data.reactions.love === 1 && r.data.reactions.like === 0,
+  JSON.stringify(r.data));
+r = await call("POST", `/api/posts/${postId}/react`, { cookie: shahinCookie, body: { type: "haha" } });
+check("second user reacts haha", r.status === 200 && r.data.myReaction === "haha" && r.data.reactionCount === 2 && r.data.reactions.love === 1);
+for (const t of ["wow", "sad", "angry"]) {
+  r = await call("POST", `/api/posts/${postId}/react`, { cookie: shahinCookie, body: { type: t } });
+  check(`react change to ${t}`, r.status === 200 && r.data.myReaction === t && r.data.reactionCount === 2);
+}
+r = await call("POST", `/api/posts/${postId}/react`, { cookie: shahinCookie, body: { type: "angry" } });
+check("same reaction again toggles off", r.status === 200 && r.data.myReaction === null && r.data.reactionCount === 1);
+r = await call("POST", `/api/posts/${postId}/react`, { cookie: rinaCookie, body: { type: "fire" } });
+check("invalid reaction type rejected", r.status === 400);
+r = await call("GET", "/api/notifications", { cookie: shahinCookie });
+check("reaction notification created for post owner", r.data.notifications.some((n) => n.type === "reaction"));
+r = await call("POST", `/api/posts/${postId}/like`, { cookie: rinaCookie });
+check("legacy like endpoint switches love -> like", r.status === 200 && r.data.liked === true && r.data.myReaction === "like" && r.data.reactionCount === 1 && r.data.likeCount === 1);
+r = await call("POST", `/api/posts/${postId}/like`, { cookie: rinaCookie });
+check("legacy like endpoint toggles off", r.status === 200 && r.data.liked === false && r.data.myReaction === null && r.data.reactionCount === 0);
+r = await call("GET", "/api/users/shahin", { cookie: rinaCookie });
+check("profile posts include reaction fields", r.data.posts[0].reactionCount === 0 && r.data.posts[0].myReaction === null && !!r.data.posts[0].reactions);
+
 r = await call("POST", "/api/friends/request", { cookie: rinaCookie, body: { userId: shahinId } });
 check("friend request sent", r.status === 201 && r.data.status === "outgoing");
 r = await call("GET", "/api/friends", { cookie: shahinCookie });

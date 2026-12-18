@@ -268,3 +268,166 @@ table.admin td,table.admin th{padding:10px 6px;border-bottom:1px solid var(--bor
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 .pwrow{position:relative}.pwrow .field{padding-right:74px;width:100%}.pweye{position:absolute;right:8px;top:50%;transform:translateY(-50%);font-weight:700;color:var(--blue);padding:8px 10px}
+
+/* ============================================================
+   Premium upgrade: reactions, smooth buttons, refined design
+   ============================================================ */
+:root{
+  --shadow:0 1px 2px rgba(15,28,46,.04),0 4px 14px rgba(15,28,46,.05),0 16px 36px rgba(15,28,46,.05);
+  --shadow-lg:0 18px 50px rgba(15,28,46,.18);
+  --radius:22px;
+  --ease:cubic-bezier(.22,1,.36,1);
+}
+body{background:
+  radial-gradient(900px 500px at 85% -10%,rgba(24,119,242,.10),transparent 60%),
+  radial-gradient(700px 460px at -10% 0%,rgba(249,115,22,.08),transparent 55%),
+  var(--bg)}
+[data-theme="dark"] body{background:
+  radial-gradient(900px 500px at 85% -10%,rgba(24,119,242,.16),transparent 60%),
+  radial-gradient(700px 460px at -10% 0%,rgba(249,115,22,.10),transparent 55%),
+  var(--bg)}
+h1,h2,h3{letter-spacing:-.02em}
+.card{border-color:color-mix(in srgb,var(--border) 72%,transparent)}
+.view-enter{animation:viewIn .38s var(--ease)}
+@keyframes viewIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+/* smooth press + ripple on every button */
+button{position:relative;overflow:hidden;transition:transform .16s var(--ease),background .2s,color .2s,box-shadow .2s,filter .2s}
+button:active{transform:scale(.96)}
+.btn:active,.tab:active,.bottomnav button:active{transform:scale(.97)}
+.iconbtn:active,.sendbtn:active{transform:scale(.92)}
+.ripple{position:absolute;border-radius:50%;background:currentColor;opacity:.22;pointer-events:none;
+  transform:scale(0);animation:ripple .55s ease-out forwards}
+@keyframes ripple{to{transform:scale(2.4);opacity:0}}
+.spinner{display:inline-block;width:16px;height:16px;flex:none;border-radius:50%;vertical-align:-3px;
+  border:2.5px solid rgba(255,255,255,.35);border-top-color:currentColor;animation:spin .7s linear infinite;margin-right:7px}
+.btn.gray .spinner,.btn.small.gray .spinner{border-color:rgba(100,116,139,.3);border-top-color:var(--blue)}
+@keyframes spin{to{transform:rotate(360deg)}}
+button.busy{opacity:.75;cursor:wait}
+.tab,.seg button,.bottomnav button{overflow:hidden}
+.tab.active{box-shadow:0 10px 24px rgba(24,119,242,.38),inset 0 1px 0 rgba(255,255,255,.25)}
+.seg button.active{transform:scale(1.01)}
+.bottomnav button.active svg{animation:pop .35s var(--ease)}
+
+/* ---------- post card refinement ---------- */
+.post{padding:18px 20px 10px}
+.post-head .name{font-size:15.5px}
+.post-head .meta{display:flex;align-items:center;gap:4px}
+.post-head .meta svg{width:13px;height:13px}
+.iconbtn.subtle{background:transparent;width:40px;height:40px;color:var(--muted)}
+.iconbtn.subtle:hover{background:var(--surface-2);color:var(--red)}
+.post-body{font-size:15.5px;line-height:1.6;margin:11px 0 2px}
+.post-stats{align-items:center;min-height:34px;padding:10px 2px 8px}
+.stats-left{display:flex;align-items:center;gap:7px;font-weight:600;color:var(--muted)}
+.react-stack{display:inline-flex}
+.react-badge{width:23px;height:23px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
+  font-size:13px;border:2px solid var(--surface);margin-left:-6px;background:var(--surface-2);box-shadow:0 1px 4px rgba(0,0,0,.14)}
+.react-badge:first-child{margin-left:0}
+.rb-like{background:#dbeafe}.rb-love{background:#ffe4e6}.rb-haha,.rb-wow,.rb-sad{background:#fef3c7}.rb-angry{background:#ffedd5}
+.stats-comments{color:var(--muted);font-size:14px;font-weight:500;padding:6px 8px;border-radius:9px}
+.stats-comments:hover{background:var(--surface-2);color:var(--text);text-decoration:underline}
+.post-actions{border-top:1px solid var(--border);border-bottom:1px solid transparent;margin:2px -6px 0;padding:6px 0 8px;gap:2px}
+.post-actions>button,.react-btn{flex:1;background:transparent;border-radius:12px;padding:10px 6px;font-weight:650;color:var(--muted);
+  display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;font-size:15px}
+.post-actions>button svg,.react-btn svg{width:20px;height:20px}
+.post-actions>button:hover,.react-btn:hover{background:var(--surface-2);color:var(--text)}
+.react-wrap{flex:1;position:relative;display:flex}
+.react-btn{width:100%}
+.react-btn .react-emoji{font-size:20px;line-height:1}
+.react-btn .react-emoji.pop{animation:reactPop .45s var(--ease)}
+@keyframes reactPop{0%{transform:scale(.4) rotate(-14deg)}55%{transform:scale(1.45) rotate(8deg)}100%{transform:scale(1)}}
+.react-btn.reacted.r-like{color:#1877f2}
+.react-btn.reacted.r-love{color:#e41e3f}
+.react-btn.reacted.r-haha{color:#d97706}
+.react-btn.reacted.r-wow{color:#d97706}
+.react-btn.reacted.r-sad{color:#b45309}
+.react-btn.reacted.r-angry{color:#ea580c}
+
+/* ---------- reaction picker (Facebook style) ---------- */
+.react-picker{position:absolute;left:50%;bottom:calc(100% + 10px);z-index:40;display:flex;gap:2px;
+  transform:translateX(-50%);background:var(--surface);border:1px solid var(--border);border-radius:999px;
+  padding:7px 9px;box-shadow:0 14px 40px rgba(15,28,46,.22);opacity:0;pointer-events:none}
+.react-picker[hidden]{display:none}
+.react-picker.open{opacity:1;pointer-events:auto;animation:pickerIn .28s var(--ease)}
+@keyframes pickerIn{from{opacity:0;margin-bottom:-8px}to{opacity:1;margin-bottom:0}}
+.react-opt{width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  background:transparent;overflow:visible;animation:optIn .4s var(--ease) both;animation-delay:calc(var(--i)*38ms)}
+@keyframes optIn{0%{opacity:0;transform:translateY(16px) scale(.4)}60%{transform:translateY(-5px) scale(1.18)}100%{opacity:1;transform:none}}
+.react-opt-emoji{font-size:31px;line-height:1;transition:transform .18s var(--ease);filter:drop-shadow(0 3px 5px rgba(0,0,0,.18))}
+.react-opt:hover .react-opt-emoji,.react-opt:focus-visible .react-opt-emoji{transform:scale(1.38) translateY(-5px)}
+.react-opt:active{transform:scale(.9)}
+.react-tip{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%) translateY(3px);
+  background:var(--navy);color:#fff;font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:999px;
+  opacity:0;pointer-events:none;transition:.18s;white-space:nowrap}
+[data-theme="dark"] .react-tip{background:#e8eef7;color:#0b1220}
+.react-opt:hover .react-tip,.react-opt:focus-visible .react-tip{opacity:1;transform:translateX(-50%)}
+
+/* comments expand */
+.comments{display:none}
+.comments.open{display:flex;animation:viewIn .3s var(--ease)}
+.comment .bubble{border-radius:18px 18px 18px 6px}
+.comment-form input{transition:box-shadow .2s,background .2s}
+
+/* composer */
+.composer{padding:16px 18px 12px}
+.composer textarea{border-radius:999px;min-height:48px;padding:13px 18px;font-size:15.5px;resize:none}
+.composer textarea:focus{border-radius:22px;min-height:76px}
+.composer-actions{border-top:1px solid var(--border);margin:12px -4px 0;padding:10px 0 2px}
+.composer-actions .btn{border-radius:999px}
+
+/* stories */
+.stories{gap:18px;padding:6px 4px 16px}
+.story .ring{box-shadow:0 8px 20px rgba(24,119,242,.22)}
+.story:active .ring{transform:scale(.94)}
+
+/* people grid (friends / discover) */
+.people-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.people-grid .person{flex-direction:column;text-align:center;background:var(--surface-2);
+  border:1px solid var(--border);border-radius:18px;padding:18px 12px 14px;gap:7px}
+.people-grid .person:hover{transform:translateY(-2px);box-shadow:var(--shadow)}
+.people-grid .avatar{width:64px;height:64px;font-size:26px}
+.people-grid .who{width:100%}
+.people-grid .btn{width:100%}
+@media(max-width:520px){.people-grid{grid-template-columns:1fr 1fr;gap:7px}.people-grid .person{padding:15px 8px 12px}}
+
+/* notifications / messages rows */
+.notif,.person{border-radius:18px}
+.notif.unread{box-shadow:inset 3px 0 0 var(--blue)}
+.msg.sending{opacity:.55}
+.msg{box-shadow:0 1px 3px rgba(15,28,46,.06)}
+.chat-form input{font-size:15.5px}
+
+/* profile */
+.cover{background:
+  radial-gradient(420px 200px at 15% 0%,rgba(255,255,255,.35),transparent 60%),
+  radial-gradient(380px 220px at 90% 110%,rgba(249,115,22,.55),transparent 60%),
+  linear-gradient(120deg,var(--blue),#0ea5e9 55%,var(--orange))}
+.stat{background:var(--surface-2);border:1px solid var(--border);border-radius:14px;padding:8px 14px;min-width:82px;text-align:center}
+.stat b{font-size:17px}
+
+/* auth */
+.authcard{border-radius:28px;padding:34px}
+.authcard .btn{box-shadow:0 12px 26px rgba(24,119,242,.34)}
+.field{border-radius:15px}
+.field:focus{transform:translateY(-1px)}
+
+/* toast slide */
+#toast{transition:opacity .3s var(--ease),transform .3s var(--ease)}
+
+/* topbar / bottomnav glass polish */
+.topbar{box-shadow:0 1px 0 var(--border),0 10px 30px rgba(15,28,46,.05)}
+.bottomnav button{transition:transform .18s var(--ease),background .22s,color .22s}
+@media(max-width:900px){
+  .post{padding:15px 16px 8px}
+  .react-opt{width:46px;height:46px}
+  .react-opt-emoji{font-size:29px}
+  .react-picker{padding:6px 7px}
+}
+@media(prefers-reduced-motion:reduce){
+  .react-opt,.react-picker.open,.view-enter,.comments.open,.react-btn .react-emoji.pop{animation:none!important}
+  button{transition:none!important}
+}
+.notif-ava{position:relative;flex:none;display:inline-flex}
+.notif-emoji{position:absolute;right:-5px;bottom:-5px;width:24px;height:24px;border-radius:50%;
+  background:var(--surface);border:2px solid var(--surface);box-shadow:0 2px 7px rgba(0,0,0,.18);
+  display:flex;align-items:center;justify-content:center;font-size:12px}

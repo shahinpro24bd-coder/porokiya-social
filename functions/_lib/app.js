@@ -4,6 +4,7 @@ const SESSION_DAYS = 30;
 const PBKDF2_ITERATIONS = 20000; // free Workers CPU budget; legacy hashes used 50000
 const LEGACY_PBKDF2_ITERATIONS = 50000;
 const MAX_PHOTO_BYTES = 400 * 1024; // client compresses to ~300KB first
+const REACTION_TYPES = ["like", "love", "haha", "wow", "sad", "angry"];
 
 const now = () => Date.now();
 const uid = () => crypto.randomUUID();
@@ -83,15 +84,50 @@ async function bodyJson(req) { try { return await req.json(); } catch { return {
 const POST_SELECT = `
   SELECT p.id, p.body, p.photo_id, p.created_at, p.user_id,
     u.username, u.display_name, u.avatar_photo_id,
-    (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS like_count,
+    (SELECT COUNT(*) FROM reactions r WHERE r.post_id = p.id) AS reaction_count,
+    (SELECT COUNT(*) FROM reactions r WHERE r.post_id = p.id AND r.type = 'like') AS like_count,
+    (SELECT COUNT(*) FROM reactions r WHERE r.post_id = p.id AND r.type = 'love') AS r_love,
+    (SELECT COUNT(*) FROM reactions r WHERE r.post_id = p.id AND r.type = 'haha') AS r_haha,
+    (SELECT COUNT(*) FROM reactions r WHERE r.post_id = p.id AND r.type = 'wow') AS r_wow,
+    (SELECT COUNT(*) FROM reactions r WHERE r.post_id = p.id AND r.type = 'sad') AS r_sad,
+    (SELECT COUNT(*) FROM reactions r WHERE r.post_id = p.id AND r.type = 'angry') AS r_angry,
     (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) AS comment_count,
-    EXISTS(SELECT 1 FROM likes l2 WHERE l2.post_id = p.id AND l2.user_id = ?) AS liked_by_me
+    (SELECT r.type FROM reactions r WHERE r.post_id = p.id AND r.user_id = ?) AS my_reaction
   FROM posts p JOIN users u ON u.id = p.user_id`;
 const shapePost = (p) => ({
   id: p.id, body: p.body, photoId: p.photo_id || null, createdAt: p.created_at,
-  likeCount: p.like_count, commentCount: p.comment_count, likedByMe: !!p.liked_by_me,
+  likeCount: p.like_count, commentCount: p.comment_count,
+  likedByMe: p.my_reaction === "like",
+  reactionCount: p.reaction_count,
+  reactions: { like: p.like_count, love: p.r_love, haha: p.r_haha, wow: p.r_wow, sad: p.r_sad, angry: p.r_angry },
+  myReaction: p.my_reaction || null,
   author: { id: p.user_id, username: p.username, displayName: p.display_name, avatarPhotoId: p.avatar_photo_id || null },
 });
+async function reactionSummary(db, postId, userId) {
+  const rows = (await db.prepare("SELECT type, COUNT(*) AS n FROM reactions WHERE post_id=? GROUP BY type").bind(postId).all()).results;
+  const reactions = Object.fromEntries(REACTION_TYPES.map((t) => [t, 0]));
+  let reactionCount = 0;
+  for (const r of rows) if (r.type in reactions) { reactions[r.type] = r.n; reactionCount += r.n; }
+  const mine = await db.prepare("SELECT type FROM reactions WHERE post_id=? AND user_id=?").bind(postId, userId).first();
+  return { myReaction: mine ? mine.type : null, reactionCount, reactions,
+    likeCount: reactions.like, likedByMe: !!mine && mine.type === "like" };
+}
+// Set/change/remove a reaction, keeping the legacy likes table in sync
+// (a 'like' reaction == a likes row) so backfill can never resurrect it.
+async function setReaction(db, postId, userId, type) {
+  if (type) {
+    await db.prepare(`INSERT INTO reactions(post_id,user_id,type,created_at) VALUES(?,?,?,?)
+      ON CONFLICT(post_id,user_id) DO UPDATE SET type=excluded.type, created_at=excluded.created_at`)
+      .bind(postId, userId, type, now()).run();
+  } else {
+    await db.prepare("DELETE FROM reactions WHERE post_id=? AND user_id=?").bind(postId, userId).run();
+  }
+  if (type === "like") {
+    await db.prepare("INSERT OR IGNORE INTO likes(post_id,user_id,created_at) VALUES(?,?,?)").bind(postId, userId, now()).run();
+  } else {
+    await db.prepare("DELETE FROM likes WHERE post_id=? AND user_id=?").bind(postId, userId).run();
+  }
+}
 
 
 // Auto-create tables on first request (idempotent) so deploy needs no manual schema step.
@@ -103,6 +139,9 @@ const SCHEMA = [
  "CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at DESC, id DESC)",
  "CREATE INDEX IF NOT EXISTS idx_posts_user_created ON posts(user_id, created_at DESC)",
  "CREATE TABLE IF NOT EXISTS likes (\n  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  created_at INTEGER NOT NULL,\n  PRIMARY KEY (post_id, user_id)\n)",
+ "CREATE TABLE IF NOT EXISTS reactions (\n  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  type TEXT NOT NULL CHECK (type IN ('like','love','haha','wow','sad','angry')),\n  created_at INTEGER NOT NULL,\n  PRIMARY KEY (post_id, user_id)\n)",
+ "CREATE INDEX IF NOT EXISTS idx_reactions_post ON reactions(post_id, type)",
+ "INSERT OR IGNORE INTO reactions(post_id,user_id,type,created_at) SELECT post_id,user_id,'like',created_at FROM likes",
  "CREATE TABLE IF NOT EXISTS comments (\n  id TEXT PRIMARY KEY,\n  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  body TEXT NOT NULL,\n  created_at INTEGER NOT NULL\n)",
  "CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id, created_at ASC)",
  "CREATE TABLE IF NOT EXISTS friendships (\n  requester_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  addressee_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  status TEXT NOT NULL CHECK (status IN ('pending','accepted')),\n  created_at INTEGER NOT NULL,\n  PRIMARY KEY (requester_id, addressee_id)\n)",
@@ -287,14 +326,25 @@ async function route(req, env, url, method, seg) {
       return json({ ok: true });
     }
     if (method === "POST" && seg[2] === "like") {
-      const existing = await db.prepare("SELECT 1 AS x FROM likes WHERE post_id=? AND user_id=?").bind(post.id, me.id).first();
-      if (existing) await db.prepare("DELETE FROM likes WHERE post_id=? AND user_id=?").bind(post.id, me.id).run();
-      else {
-        await db.prepare("INSERT INTO likes(post_id,user_id,created_at) VALUES(?,?,?)").bind(post.id, me.id, now()).run();
-        await notify(env, post.user_id, me.id, "like", post.id);
+      const existing = await db.prepare("SELECT type FROM reactions WHERE post_id=? AND user_id=?").bind(post.id, me.id).first();
+      const liked = !(existing && existing.type === "like");
+      await setReaction(db, post.id, me.id, liked ? "like" : null);
+      if (liked) await notify(env, post.user_id, me.id, "like", post.id);
+      const sum = await reactionSummary(db, post.id, me.id);
+      return json({ liked, ...sum });
+    }
+    if (method === "POST" && seg[2] === "react") {
+      const b = await bodyJson(req);
+      const type = b.type === null ? null : clean(b.type, 10).toLowerCase();
+      if (type !== null && !REACTION_TYPES.includes(type)) return err(400, "Invalid reaction type");
+      const existing = await db.prepare("SELECT type FROM reactions WHERE post_id=? AND user_id=?").bind(post.id, me.id).first();
+      // Same type again toggles it off; a different type replaces it.
+      const next = type && existing && existing.type === type ? null : type;
+      await setReaction(db, post.id, me.id, next);
+      if (next && (!existing || existing.type !== next)) {
+        await notify(env, post.user_id, me.id, next === "like" ? "like" : "reaction", post.id);
       }
-      const n = await db.prepare("SELECT COUNT(*) AS n FROM likes WHERE post_id=?").bind(post.id).first();
-      return json({ liked: !existing, likeCount: n.n });
+      return json(await reactionSummary(db, post.id, me.id));
     }
     if (method === "GET" && seg[2] === "comments") {
       const rows = (await db.prepare(

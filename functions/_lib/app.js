@@ -547,17 +547,17 @@ function ensureSchema(env) {
         "ALTER TABLE posts ADD COLUMN photo_height INTEGER",
         "ALTER TABLE reels ADD COLUMN views INTEGER NOT NULL DEFAULT 0",
       ].map(async (q) => { try { await env.DB.prepare(q).run(); } catch {} }));
-      // Owner swap: Facebook reels back, YouTube out (one-time, idempotent).
+      // Owner swap back: YouTube reels in, Facebook out (one-time, idempotent).
       try {
         const admin = await env.DB.prepare("SELECT id FROM users WHERE is_admin=1 LIMIT 1").first();
-        const fb = await env.DB.prepare("SELECT COUNT(*) AS n FROM reels WHERE provider='facebook'").first();
-        if (admin && fb && fb.n === 0) {
-          await env.DB.prepare("DELETE FROM reels WHERE provider='youtube'").run();
+        const yt = await env.DB.prepare("SELECT COUNT(*) AS n FROM reels WHERE provider='youtube'").first();
+        if (admin && yt && yt.n === 0) {
+          await env.DB.prepare("DELETE FROM reels WHERE provider='facebook'").run();
           const t = Date.now();
-          for (let i = 0; i < RESTOREFB.length; i += 50) {
-            await env.DB.batch(RESTOREFB.slice(i, i + 50).map((url, j) =>
+          for (let i = 0; i < RESTORE500.length; i += 50) {
+            await env.DB.batch(RESTORE500.slice(i, i + 50).map(([vid, name, profile, title], j) =>
               env.DB.prepare("INSERT OR IGNORE INTO reels(id,embed_url,provider,creator_name,creator_profile_url,caption,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)")
-                .bind(crypto.randomUUID(), `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(url)}&show_text=false`, "facebook", "Creator", url, "", admin.id, t - i - j)));
+                .bind(crypto.randomUUID(), `https://www.youtube-nocookie.com/embed/${vid}?rel=0&modestbranding=1&playsinline=1&enablejsapi=1`, "youtube", name, profile, title, admin.id, t - i - j)));
           }
         }
       } catch {}

@@ -49,6 +49,11 @@ const ICONS = {
   mail: '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="m4 7 8 6 8-6"/>',
   dots: '<circle cx="5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.7" fill="currentColor" stroke="none"/>',
   link: '<path d="M10.5 13.5a5 5 0 0 0 7.1 0l2.4-2.4a5 5 0 0 0-7.1-7.1l-1.4 1.4"/><path d="M13.5 10.5a5 5 0 0 0-7.1 0L4 12.9a5 5 0 0 0 7.1 7.1l1.4-1.4"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13.5" r="3.6"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3.2"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  rotate: '<path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4"/>',
+  upload: '<path d="M12 16V4m0 0 4.5 4.5M12 4 7.5 8.5"/><path d="M4 16v3.5A1.5 1.5 0 0 0 5.5 21h13A1.5 1.5 0 0 0 20 19.5V16"/>',
   spark: '<path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4Z"/><path d="M19 16.5l.8 2.2L22 19.5l-2.2.8L19 22.5l-.8-2.2L16 19.5l2.2-.8Z"/>',
 };
 const icon = (name) =>
@@ -187,6 +192,294 @@ async function uploadPhoto(file, maxDim = 1600) {
   const data = await api("/api/photos", { method: "POST", body: blob, headers: { "content-type": "image/jpeg" } });
   return data.id;
 }
+
+
+/* ============================================================
+   Facebook-style profile picture + cover photo system
+   camera badge -> bottom-sheet menu -> cropper -> save
+   ============================================================ */
+async function uploadBlob(blob) {
+  const data = await api("/api/photos", { method: "POST", body: blob, headers: { "content-type": "image/jpeg" } });
+  return data.id;
+}
+function overlayRoot() {
+  let root = document.getElementById("fb-overlay-root");
+  if (!root) { root = document.createElement("div"); root.id = "fb-overlay-root"; document.body.appendChild(root); }
+  return root;
+}
+function closeOverlay() {
+  const root = overlayRoot();
+  root.innerHTML = "";
+  document.body.classList.remove("overlay-open");
+}
+function openOverlay(html, cls = "") {
+  const root = overlayRoot();
+  root.innerHTML = `<div class="fb-backdrop ${cls}" role="dialog" aria-modal="true">${html}</div>`;
+  document.body.classList.add("overlay-open");
+  const bd = root.firstElementChild;
+  bd.addEventListener("pointerdown", (e) => { if (e.target === bd) closeOverlay(); });
+  return bd;
+}
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && document.getElementById("fb-overlay-root")?.innerHTML) closeOverlay();
+});
+
+// Instantly reflect new avatar/cover everywhere on screen (no reload).
+function refreshPhotoUI() {
+  const swap = (sel, html) => document.querySelectorAll(sel).forEach((el) => { el.outerHTML = html; });
+  swap(".top-actions a .avatar", avatarHtml(me));
+  swap(".side-profile .avatar", avatarHtml(me));
+  swap(".composer .post-ava .avatar", avatarHtml(me));
+  swap(".comment-form .avatar", avatarHtml(me, "sm"));
+  swap(".story.create .story-ava", avatarHtml(me, "story-ava"));
+  const heroAva = document.querySelector(".profile-ava-wrap .avatar");
+  if (heroAva) heroAva.outerHTML = avatarHtml(me, "lg");
+  const cover = document.querySelector(".profile-hero .cover");
+  if (cover) {
+    cover.classList.toggle("has-photo", !!me.coverPhotoId);
+    cover.style.backgroundImage = me.coverPhotoId ? `url(${photoUrl(me.coverPhotoId)})` : "";
+  }
+  const ap = document.getElementById("avatar-preview");
+  if (ap) ap.innerHTML = avatarHtml(me, "lg");
+  const cp = document.getElementById("cover-preview");
+  if (cp) cp.style.backgroundImage = me.coverPhotoId ? `url(${photoUrl(me.coverPhotoId)})` : "";
+}
+
+async function patchMyPhoto(kind, photoId) {
+  const body = { displayName: me.displayName, bio: me.bio || "" };
+  body[kind === "avatar" ? "avatarPhotoId" : "coverPhotoId"] = photoId;
+  const d = await api("/api/me", { method: "PATCH", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+  me = { ...me, ...d.user };
+  suggPromise = null;
+  refreshPhotoUI();
+}
+
+/* ---------- full-screen photo viewer ---------- */
+function openPhotoViewer(photoId, caption = "") {
+  if (!photoId) return;
+  const bd = openOverlay(`
+    <figure class="photo-viewer">
+      <button type="button" class="viewer-close" aria-label="Close">${icon("x")}</button>
+      <img src="${photoUrl(photoId)}" alt="${esc(caption)}">
+      ${caption ? `<figcaption>${esc(caption)}</figcaption>` : ""}
+    </figure>`, "viewer-backdrop");
+  bd.querySelector(".viewer-close").onclick = closeOverlay;
+  bd.querySelector("img").onclick = (e) => e.stopPropagation();
+}
+
+/* ---------- confirm dialog ---------- */
+function confirmSheet(title, text, confirmLabel, onConfirm) {
+  const bd = openOverlay(`
+    <div class="fb-sheet confirm-sheet">
+      <div class="sheet-grab" aria-hidden="true"></div>
+      <h3>${esc(title)}</h3><p>${esc(text)}</p>
+      <div class="confirm-actions">
+        <button type="button" class="btn gray" data-cancel>Cancel</button>
+        <button type="button" class="btn danger-btn" data-confirm>${esc(confirmLabel)}</button>
+      </div>
+    </div>`);
+  bd.querySelector("[data-cancel]").onclick = closeOverlay;
+  const btn = bd.querySelector("[data-confirm]");
+  btn.onclick = async () => {
+    const done = setBusy(btn, "Removing"); if (!done) return;
+    try { await onConfirm(); closeOverlay(); }
+    catch (e) { toast(e.message); done(); }
+  };
+}
+
+/* ---------- FB bottom-sheet menu ---------- */
+function openPhotoMenu(kind) {
+  const isAvatar = kind === "avatar";
+  const currentId = isAvatar ? me.avatarPhotoId : me.coverPhotoId;
+  const noun = isAvatar ? "profile picture" : "cover photo";
+  const bd = openOverlay(`
+    <div class="fb-sheet" role="menu" aria-label="${isAvatar ? "Profile picture" : "Cover photo"} options">
+      <div class="sheet-grab" aria-hidden="true"></div>
+      <div class="sheet-head">
+        ${isAvatar ? avatarHtml(me) : `<span class="sheet-cover-thumb" ${me.coverPhotoId ? `style="background-image:url(${photoUrl(me.coverPhotoId)})"` : ""}></span>`}
+        <div><h3>${isAvatar ? "Profile picture" : "Cover photo"}</h3>
+        <p>${currentId ? "Change how people see you" : `Add a ${noun} so people recognize you`}</p></div>
+        <button type="button" class="iconbtn sheet-close" aria-label="Close">${icon("x")}</button>
+      </div>
+      <div class="sheet-items">
+        ${currentId ? `<button type="button" class="sheet-item" data-act="see"><span class="sheet-ic">${icon("eye")}</span><span>See ${noun}</span></button>` : ""}
+        <button type="button" class="sheet-item" data-act="upload"><span class="sheet-ic grad">${icon("upload")}</span>
+          <span>${currentId ? "Choose another photo" : `Upload ${noun}`}<small>Drag, zoom and crop like Facebook</small></span></button>
+        ${currentId ? `<button type="button" class="sheet-item danger" data-act="remove"><span class="sheet-ic">${icon("trash")}</span><span>Remove ${noun}</span></button>` : ""}
+      </div>
+      <input type="file" accept="image/*" hidden data-photo-file>
+    </div>`);
+  bd.querySelector(".sheet-close").onclick = closeOverlay;
+  const fileInput = bd.querySelector("[data-photo-file]");
+  fileInput.onchange = () => { if (fileInput.files[0]) openCropper(kind, fileInput.files[0]); };
+  bd.querySelectorAll("[data-act]").forEach((b) => b.onclick = () => {
+    if (b.dataset.act === "see") openPhotoViewer(currentId, isAvatar ? me.displayName : me.displayName + " — cover photo");
+    else if (b.dataset.act === "upload") fileInput.click();
+    else if (b.dataset.act === "remove") {
+      confirmSheet(`Remove ${noun}?`,
+        isAvatar ? "Your profile will show your initial letter instead." : "Your profile will show the default gradient cover instead.",
+        "Remove", async () => {
+          await patchMyPhoto(kind, null);
+          toast(isAvatar ? "Profile picture removed" : "Cover photo removed");
+        });
+    }
+  });
+}
+
+/* ---------- cropper (drag / pinch / zoom / rotate) ---------- */
+async function openCropper(kind, file) {
+  if (!file.type.startsWith("image/")) return toast("Please choose an image file");
+  if (file.size > 15 * 1024 * 1024) return toast("Photo is too large (max 15 MB)");
+  const isAvatar = kind === "avatar";
+  let bmp;
+  try {
+    try { bmp = await createImageBitmap(file, { imageOrientation: "from-image" }); }
+    catch { bmp = await createImageBitmap(file); }
+  } catch { return toast("Could not open that photo"); }
+  const url = URL.createObjectURL(file);
+  const bd = openOverlay(`
+    <div class="cropper" role="dialog" aria-label="Crop ${isAvatar ? "profile picture" : "cover photo"}">
+      <div class="cropper-head">
+        <button type="button" class="iconbtn" data-cancel aria-label="Cancel">${icon("x")}</button>
+        <div><h3>${isAvatar ? "Profile picture" : "Cover photo"}</h3>
+        <p>Drag to reposition · pinch or slide to zoom</p></div>
+        <button type="button" class="iconbtn" data-rotate aria-label="Rotate photo">${icon("rotate")}</button>
+      </div>
+      <div class="crop-stage ${isAvatar ? "crop-avatar" : "crop-cover"}">
+        <img class="crop-img" src="${url}" alt="" draggable="false">
+        <div class="crop-mask" aria-hidden="true"></div>
+        <div class="crop-grid" aria-hidden="true"></div>
+      </div>
+      <div class="crop-controls">
+        <span class="crop-zoom-label">−</span>
+        <input type="range" class="crop-zoom" min="1" max="4" step="0.01" value="1" aria-label="Zoom">
+        <span class="crop-zoom-label">+</span>
+      </div>
+      <div class="crop-actions">
+        <button type="button" class="btn gray" data-cancel>Cancel</button>
+        <button type="button" class="btn crop-save" data-save>${icon("check")} Save ${isAvatar ? "profile picture" : "cover photo"}</button>
+      </div>
+    </div>`, "cropper-backdrop");
+
+  const stage = bd.querySelector(".crop-stage");
+  const img = bd.querySelector(".crop-img");
+  const zoomInput = bd.querySelector(".crop-zoom");
+  let imgW = bmp.width, imgH = bmp.height;
+  let zoom = 1, baseScale = 1, x = 0, y = 0;
+
+  const stageSize = () => ({ w: stage.clientWidth, h: stage.clientHeight });
+  function clamp() {
+    const { w, h } = stageSize();
+    const s = baseScale * zoom;
+    x = Math.min(0, Math.max(w - imgW * s, x));
+    y = Math.min(0, Math.max(h - imgH * s, y));
+  }
+  function paint() {
+    clamp();
+    const s = baseScale * zoom;
+    img.style.width = imgW * s + "px";
+    img.style.height = imgH * s + "px";
+    img.style.transform = `translate(${x}px, ${y}px)`;
+  }
+  function fit(center = true) {
+    const { w, h } = stageSize();
+    baseScale = Math.max(w / imgW, h / imgH);
+    zoom = 1; zoomInput.value = "1";
+    const s = baseScale;
+    x = center ? (w - imgW * s) / 2 : x;
+    y = center ? (h - imgH * s) / 2 : y;
+    paint();
+  }
+  function setZoom(next, cx, cy) {
+    const { w, h } = stageSize();
+    cx = cx ?? w / 2; cy = cy ?? h / 2;
+    const oldS = baseScale * zoom;
+    zoom = Math.min(4, Math.max(1, next));
+    const newS = baseScale * zoom;
+    // keep the image point under (cx,cy) fixed
+    x = cx - (cx - x) * (newS / oldS);
+    y = cy - (cy - y) * (newS / oldS);
+    zoomInput.value = String(zoom);
+    paint();
+  }
+  // wait one frame so stage has its final size
+  requestAnimationFrame(() => fit());
+
+  zoomInput.addEventListener("input", () => setZoom(Number(zoomInput.value)));
+  stage.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const r = stage.getBoundingClientRect();
+    setZoom(zoom * (e.deltaY < 0 ? 1.08 : 0.92), e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+
+  const pointers = new Map();
+  let lastPinch = 0;
+  stage.addEventListener("pointerdown", (e) => {
+    stage.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    stage.classList.add("dragging");
+  });
+  stage.addEventListener("pointermove", (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    const prev = pointers.get(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) {
+      x += e.clientX - prev.x; y += e.clientY - prev.y; paint();
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      const r = stage.getBoundingClientRect();
+      if (lastPinch) setZoom(zoom * (dist / lastPinch), (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
+      lastPinch = dist;
+    }
+  });
+  const endPointer = (e) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) lastPinch = 0;
+    if (!pointers.size) stage.classList.remove("dragging");
+  };
+  stage.addEventListener("pointerup", endPointer);
+  stage.addEventListener("pointercancel", endPointer);
+
+  bd.querySelector("[data-rotate]").onclick = async () => {
+    const c = document.createElement("canvas");
+    c.width = imgH; c.height = imgW;
+    const ctx = c.getContext("2d");
+    ctx.translate(c.width / 2, c.height / 2);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(bmp, -imgW / 2, -imgH / 2);
+    bmp = await createImageBitmap(c);
+    imgW = bmp.width; imgH = bmp.height;
+    c.toBlob((blob) => { if (blob) img.src = URL.createObjectURL(blob); }, "image/jpeg", 0.92);
+    fit();
+  };
+  bd.querySelectorAll("[data-cancel]").forEach((b) => b.onclick = () => { URL.revokeObjectURL(url); closeOverlay(); });
+
+  const saveBtn = bd.querySelector("[data-save]");
+  saveBtn.onclick = async () => {
+    const done = setBusy(saveBtn, "Saving"); if (!done) return;
+    try {
+      const { w, h } = stageSize();
+      const s = baseScale * zoom;
+      const outW = isAvatar ? 800 : 1280, outH = isAvatar ? 800 : 475;
+      const canvas = document.createElement("canvas");
+      canvas.width = outW; canvas.height = outH;
+      canvas.getContext("2d").drawImage(bmp, -x / s, -y / s, w / s, h / s, 0, 0, outW, outH);
+      let blob = null;
+      for (const q of [0.9, 0.82, 0.72, 0.6, 0.48]) {
+        blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", q));
+        if (blob && blob.size <= 300 * 1024) break;
+      }
+      if (!blob) throw new Error("Could not process that photo");
+      const photoId = await uploadBlob(blob);
+      await patchMyPhoto(kind, photoId);
+      URL.revokeObjectURL(url);
+      closeOverlay();
+      toast(isAvatar ? "Profile picture updated ✓" : "Cover photo updated ✓");
+    } catch (e) { toast(e.message); done(); }
+  };
+}
+
 
 /* ---------- auth ---------- */
 function renderAuth(mode = "login") {
@@ -754,18 +1047,16 @@ function settingsHtml() {
       <div><h3>Profile</h3><p>@${esc(me.username)}${me.email ? ` · ${esc(me.email)}` : ""} · Joined ${joined}${me.isAdmin ? " · Admin" : ""}</p></div></div>
     <form id="profile-form" class="settings-form">
       <div class="upload-row">
-        <label class="upload-tile" for="avatar-file">
+        <button type="button" class="upload-tile" data-photo-kind="avatar" aria-label="Change profile picture">
           <span class="upload-preview" id="avatar-preview">${avatarHtml(me, "lg")}</span>
-          <span class="upload-label">${icon("image")} Profile photo</span>
-          <span class="upload-hint">Tap to change</span>
-        </label>
-        <label class="upload-tile wide" for="cover-file">
+          <span class="upload-label">${icon("camera")} Profile photo</span>
+          <span class="upload-hint">Tap to change · crop included</span>
+        </button>
+        <button type="button" class="upload-tile wide" data-photo-kind="cover" aria-label="Change cover photo">
           <span class="upload-preview cover-preview" id="cover-preview" ${me.coverPhotoId ? `style="background-image:url(${photoUrl(me.coverPhotoId)})"` : ""}></span>
-          <span class="upload-label">${icon("image")} Cover photo</span>
-          <span class="upload-hint">Tap to change</span>
-        </label>
-        <input type="file" id="avatar-file" accept="image/*" hidden>
-        <input type="file" id="cover-file" accept="image/*" hidden>
+          <span class="upload-label">${icon("camera")} Cover photo</span>
+          <span class="upload-hint">Tap to change · crop included</span>
+        </button>
       </div>
       <label class="flabel" for="set-name">Display name</label>
       <input class="field" id="set-name" name="displayName" maxlength="60" value="${esc(me.displayName)}" required autocomplete="name">
@@ -800,26 +1091,14 @@ function wireSettings() {
   const bio = document.getElementById("set-bio"), bioCount = document.getElementById("bio-count");
   const syncBio = () => { bioCount.textContent = `${bio.value.length} / 300`; };
   bio.addEventListener("input", syncBio); syncBio();
-  const previewFile = (inputId, fn) => {
-    const input = document.getElementById(inputId);
-    input.onchange = () => { if (input.files[0]) fn(URL.createObjectURL(input.files[0])); };
-  };
-  previewFile("avatar-file", (url) => {
-    document.getElementById("avatar-preview").innerHTML = `<span class="avatar lg"><img src="${url}" alt=""></span>`;
-  });
-  previewFile("cover-file", (url) => {
-    document.getElementById("cover-preview").style.backgroundImage = `url(${url})`;
-  });
+  document.querySelectorAll("[data-photo-kind]").forEach((b) =>
+    b.onclick = () => openPhotoMenu(b.dataset.photoKind));
   document.getElementById("profile-form").onsubmit = async (e) => {
     e.preventDefault();
     const btn = e.target.querySelector("button[type=submit]");
     const done = setBusy(btn, "Saving"); if (!done) return;
     try {
       const fd = Object.fromEntries(new FormData(e.target).entries());
-      const avatarFile = document.getElementById("avatar-file").files[0];
-      const coverFile = document.getElementById("cover-file").files[0];
-      if (avatarFile) fd.avatarPhotoId = await uploadPhoto(avatarFile, 512);
-      if (coverFile) fd.coverPhotoId = await uploadPhoto(coverFile, 1600);
       const d = await api("/api/me", { method: "PATCH", body: JSON.stringify(fd), headers: { "content-type": "application/json" } });
       me = { ...me, ...d.user };
       suggPromise = null;
@@ -867,10 +1146,16 @@ async function viewProfile(view, username) {
   const subTabs = rel.isMe ? ["posts", "about", "settings"] : ["posts", "about"];
   const subLabel = { posts: "Posts", about: "About", settings: "Settings" };
   view.innerHTML = `<div class="profile-hero">
-      <div class="cover${u.coverPhotoId ? " has-photo" : ""}"${coverStyle}><span class="cover-shade"></span></div>
+      <div class="cover${u.coverPhotoId ? " has-photo" : ""}"${coverStyle} ${u.coverPhotoId ? `data-cover-view role="button" aria-label="See cover photo"` : ""}><span class="cover-shade"></span>
+        ${rel.isMe ? `<button type="button" class="edit-cover-btn" data-edit-cover aria-label="Edit cover photo">${icon("camera")}<span>Edit cover photo</span></button>` : ""}
+      </div>
       <div class="profile-card">
         <div class="profile-head">
-          <span class="profile-ava-wrap">${avatarHtml(u, "lg")}${u.online ? `<span class="online-dot profile-online" aria-label="Online now"></span>` : ""}</span>
+          <span class="profile-ava-wrap">
+            <button type="button" class="profile-ava-btn" data-ava-tap aria-label="${rel.isMe ? "Profile picture options" : "See profile picture"}">${avatarHtml(u, "lg")}</button>
+            ${u.online && !rel.isMe ? `<span class="online-dot profile-online" aria-label="Online now"></span>` : ""}
+            ${rel.isMe ? `<button type="button" class="ava-camera" data-ava-camera aria-label="Change profile picture">${icon("camera")}</button>` : ""}
+          </span>
           <div class="grow">
             <h1>${esc(u.displayName)}</h1>
             <div class="profile-handle">@${esc(u.username)}${u.online ? ` <span class="online-pill"><span class="online-pulse"></span>Online</span>` : ""}</div>
@@ -948,6 +1233,19 @@ async function viewProfile(view, username) {
     else showSub("about");
   }));
   showSub("posts");
+  // Facebook-style photo actions on the hero
+  const avaTap = view.querySelector("[data-ava-tap]");
+  if (avaTap) avaTap.onclick = () => rel.isMe ? openPhotoMenu("avatar")
+    : openPhotoViewer(u.avatarPhotoId, u.displayName);
+  const avaCam = view.querySelector("[data-ava-camera]");
+  if (avaCam) avaCam.onclick = (e) => { e.stopPropagation(); openPhotoMenu("avatar"); };
+  const editCover = view.querySelector("[data-edit-cover]");
+  if (editCover) editCover.onclick = (e) => { e.stopPropagation(); openPhotoMenu("cover"); };
+  const coverEl = view.querySelector("[data-cover-view]");
+  if (coverEl) coverEl.onclick = (e) => {
+    if (e.target.closest("[data-edit-cover]")) return;
+    openPhotoViewer((rel.isMe ? me.coverPhotoId : u.coverPhotoId), u.displayName + " — cover photo");
+  };
   const edit = document.getElementById("p-edit");
   if (edit) edit.onclick = () => showSub("settings");
   const reload = () => viewProfile(view, username).catch((e) => toast(e.message));

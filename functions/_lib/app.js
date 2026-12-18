@@ -255,7 +255,7 @@ async function route(req, env, url, method, seg) {
   if (method === "PATCH" && seg.join("/") === "me") {
     const b = await bodyJson(req);
     const displayName = clean(b.displayName, 60) || me.display_name;
-    const bio = clean(b.bio, 300);
+    const bio = b.bio === undefined ? (me.bio || "") : clean(b.bio, 300);
     const avatar = b.avatarPhotoId === undefined ? me.avatar_photo_id : (clean(b.avatarPhotoId, 64) || null);
     const cover = b.coverPhotoId === undefined ? me.cover_photo_id : (clean(b.coverPhotoId, 64) || null);
     for (const pid of [avatar, cover]) {

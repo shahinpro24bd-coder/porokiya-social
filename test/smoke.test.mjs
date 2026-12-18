@@ -89,6 +89,10 @@ r = await call("POST", "/api/photos", { cookie: shahinCookie, raw: new Uint8Arra
 check("non-image upload rejected", r.status === 400);
 r = await call("PATCH", "/api/me", { cookie: shahinCookie, body: { displayName: "Shahin", bio: "Founder", avatarPhotoId: photoId } });
 check("edit own profile (bio + avatar)", r.status === 200 && r.data.user.bio === "Founder" && r.data.user.avatarPhotoId === photoId);
+r = await call("PATCH", "/api/me", { cookie: shahinCookie, body: { coverPhotoId: photoId } });
+check("photo-only patch preserves bio + avatar", r.status === 200 && r.data.user.bio === "Founder" && r.data.user.avatarPhotoId === photoId && r.data.user.coverPhotoId === photoId);
+r = await call("PATCH", "/api/me", { cookie: shahinCookie, body: { avatarPhotoId: null, coverPhotoId: null } });
+check("remove avatar + cover (null) keeps bio", r.status === 200 && r.data.user.avatarPhotoId === null && r.data.user.coverPhotoId === null && r.data.user.bio === "Founder");
 r = await call("GET", "/api/users/rina", { cookie: shahinCookie });
 check("each account has its own dynamic profile", r.data.user.username === "rina" && r.data.user.bio === "" && r.data.relationship.isMe === false);
 

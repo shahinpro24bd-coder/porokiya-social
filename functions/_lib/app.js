@@ -1,0 +1,466 @@
+// Porokiya API — Cloudflare Pages Functions, D1 (binding DB) + KV (binding PHOTOS).
+// All SQL is parameterized. No secrets in code.
+const SESSION_DAYS = 30;
+const PBKDF2_ITERATIONS = 50000; // free Workers CPU budget; raise on paid plan
+const MAX_PHOTO_BYTES = 400 * 1024; // client compresses to ~300KB first
+
+const now = () => Date.now();
+const uid = () => crypto.randomUUID();
+const json = (data, status = 200, headers = {}) =>
+  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers } });
+const err = (status, message) => json({ error: message }, status);
+
+function b64url(bytes) {
+  let s = ""; for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function fromB64url(str) {
+  const s = str.replace(/-/g, "+").replace(/_/g, "/");
+  const bin = atob(s + "=".repeat((4 - (s.length % 4)) % 4));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+async function sha256Hex(text) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function hashPassword(password, saltB64) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: fromB64url(saltB64), iterations: PBKDF2_ITERATIONS }, key, 256);
+  return b64url(new Uint8Array(bits));
+}
+function timingSafeEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0; for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+const publicUser = (u) => u && ({
+  id: u.id, username: u.username, displayName: u.display_name, bio: u.bio || "",
+  avatarPhotoId: u.avatar_photo_id || null, coverPhotoId: u.cover_photo_id || null,
+  isAdmin: !!u.is_admin, createdAt: u.created_at,
+});
+const clean = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+async function rateLimit(env, key, limit, windowSec) {
+  const t = now(), windowMs = windowSec * 1000;
+  const row = await env.DB.prepare("SELECT window_start, count FROM rate_limits WHERE key = ?").bind(key).first();
+  if (!row || t - row.window_start >= windowMs) {
+    await env.DB.prepare("INSERT INTO rate_limits(key, window_start, count) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET window_start=excluded.window_start, count=1")
+      .bind(key, t).run();
+    return true;
+  }
+  if (row.count >= limit) return false;
+  await env.DB.prepare("UPDATE rate_limits SET count = count + 1 WHERE key = ?").bind(key).run();
+  return true;
+}
+const clientIp = (req) => req.headers.get("cf-connecting-ip") || "local";
+
+async function currentUser(req, env) {
+  const cookie = req.headers.get("cookie") || "";
+  const m = cookie.match(/(?:^|;\s*)session=([^;]+)/);
+  if (!m) return null;
+  const tokenHash = await sha256Hex(decodeURIComponent(m[1]));
+  const row = await env.DB.prepare(
+    `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = ? AND s.expires_at > ?`).bind(tokenHash, now()).first();
+  return row || null;
+}
+async function createSession(env, userId) {
+  const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const tokenHash = await sha256Hex(token);
+  await env.DB.prepare("INSERT INTO sessions(token_hash, user_id, expires_at, created_at) VALUES(?,?,?,?)")
+    .bind(tokenHash, userId, now() + SESSION_DAYS * 864e5, now()).run();
+  return `session=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}`;
+}
+async function notify(env, userId, actorId, type, entityId) {
+  if (userId === actorId) return;
+  await env.DB.prepare("INSERT INTO notifications(id,user_id,actor_id,type,entity_id,is_read,created_at) VALUES(?,?,?,?,?,0,?)")
+    .bind(uid(), userId, actorId, type, entityId || null, now()).run();
+}
+async function bodyJson(req) { try { return await req.json(); } catch { return {}; } }
+
+const POST_SELECT = `
+  SELECT p.id, p.body, p.photo_id, p.created_at, p.user_id,
+    u.username, u.display_name, u.avatar_photo_id,
+    (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS like_count,
+    (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) AS comment_count,
+    EXISTS(SELECT 1 FROM likes l2 WHERE l2.post_id = p.id AND l2.user_id = ?) AS liked_by_me
+  FROM posts p JOIN users u ON u.id = p.user_id`;
+const shapePost = (p) => ({
+  id: p.id, body: p.body, photoId: p.photo_id || null, createdAt: p.created_at,
+  likeCount: p.like_count, commentCount: p.comment_count, likedByMe: !!p.liked_by_me,
+  author: { id: p.user_id, username: p.username, displayName: p.display_name, avatarPhotoId: p.avatar_photo_id || null },
+});
+
+
+// Auto-create tables on first request (idempotent) so deploy needs no manual schema step.
+const SCHEMA = [
+ "CREATE TABLE IF NOT EXISTS users (\n  id TEXT PRIMARY KEY,\n  username TEXT NOT NULL UNIQUE COLLATE NOCASE,\n  email TEXT NOT NULL UNIQUE COLLATE NOCASE,\n  display_name TEXT NOT NULL,\n  password_hash TEXT NOT NULL,\n  salt TEXT NOT NULL,\n  bio TEXT NOT NULL DEFAULT '',\n  avatar_photo_id TEXT,\n  cover_photo_id TEXT,\n  is_admin INTEGER NOT NULL DEFAULT 0,\n  created_at INTEGER NOT NULL\n)",
+ "CREATE TABLE IF NOT EXISTS sessions (\n  token_hash TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  expires_at INTEGER NOT NULL,\n  created_at INTEGER NOT NULL\n)",
+ "CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)",
+ "CREATE TABLE IF NOT EXISTS posts (\n  id TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  body TEXT NOT NULL DEFAULT '',\n  photo_id TEXT,\n  created_at INTEGER NOT NULL\n)",
+ "CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at DESC, id DESC)",
+ "CREATE INDEX IF NOT EXISTS idx_posts_user_created ON posts(user_id, created_at DESC)",
+ "CREATE TABLE IF NOT EXISTS likes (\n  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  created_at INTEGER NOT NULL,\n  PRIMARY KEY (post_id, user_id)\n)",
+ "CREATE TABLE IF NOT EXISTS comments (\n  id TEXT PRIMARY KEY,\n  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  body TEXT NOT NULL,\n  created_at INTEGER NOT NULL\n)",
+ "CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id, created_at ASC)",
+ "CREATE TABLE IF NOT EXISTS friendships (\n  requester_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  addressee_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  status TEXT NOT NULL CHECK (status IN ('pending','accepted')),\n  created_at INTEGER NOT NULL,\n  PRIMARY KEY (requester_id, addressee_id)\n)",
+ "CREATE INDEX IF NOT EXISTS idx_friendships_addressee ON friendships(addressee_id, status)",
+ "CREATE TABLE IF NOT EXISTS follows (\n  follower_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  followee_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  created_at INTEGER NOT NULL,\n  PRIMARY KEY (follower_id, followee_id)\n)",
+ "CREATE TABLE IF NOT EXISTS notifications (\n  id TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  type TEXT NOT NULL,\n  entity_id TEXT,\n  is_read INTEGER NOT NULL DEFAULT 0,\n  created_at INTEGER NOT NULL\n)",
+ "CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at DESC)",
+ "CREATE TABLE IF NOT EXISTS messages (\n  id TEXT PRIMARY KEY,\n  sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  receiver_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  body TEXT NOT NULL,\n  is_read INTEGER NOT NULL DEFAULT 0,\n  created_at INTEGER NOT NULL\n)",
+ "CREATE INDEX IF NOT EXISTS idx_messages_pair ON messages(sender_id, receiver_id, created_at ASC)",
+ "CREATE INDEX IF NOT EXISTS idx_messages_receiver ON messages(receiver_id, is_read, created_at DESC)",
+ "CREATE TABLE IF NOT EXISTS rate_limits (\n  key TEXT PRIMARY KEY,\n  window_start INTEGER NOT NULL,\n  count INTEGER NOT NULL\n)"
+];
+let schemaReady = null;
+function ensureSchema(env) {
+  if (!schemaReady) {
+    schemaReady = (async () => { for (const s of SCHEMA) await env.DB.prepare(s).run(); })()
+      .catch((e) => { schemaReady = null; throw e; });
+  }
+  return schemaReady;
+}
+
+export async function handleRequest(req, env) {
+  const url = new URL(req.url);
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const method = req.method;
+  const seg = path.split("/").filter(Boolean); // ['api', ...]
+  if (seg[0] !== "api") return err(404, "Not found");
+  if (!env.DB || !env.PHOTOS) return err(500, "Server bindings DB/PHOTOS are not configured");
+  if (method !== "GET") { // same-origin guard for mutations
+    const origin = req.headers.get("origin");
+    if (origin && new URL(origin).host !== url.host) return err(403, "Forbidden");
+  }
+  try { await ensureSchema(env); return await route(req, env, url, method, seg.slice(1)); }
+  catch (e) { console.error(e); return err(500, "Something went wrong"); }
+}
+
+async function route(req, env, url, method, seg) {
+  const db = env.DB;
+  // ---- public photo serving (unguessable UUID ids, long cache) ----
+  if (method === "GET" && seg[0] === "photo" && seg[1]) {
+    const got = await env.PHOTOS.getWithMetadata(`photo:${seg[1]}`, "arrayBuffer");
+    if (!got.value) return err(404, "Photo not found");
+    return new Response(got.value, { headers: {
+      "content-type": (got.metadata && got.metadata.type) || "image/jpeg",
+      "cache-control": "public, max-age=31536000, immutable",
+    }});
+  }
+  // ---- auth ----
+  if (method === "POST" && seg.join("/") === "auth/signup") {
+    if (!(await rateLimit(env, `signup:${clientIp(req)}`, 5, 3600))) return err(429, "Too many attempts, try later");
+    const b = await bodyJson(req);
+    const username = clean(b.username, 20), email = clean(b.email, 120).toLowerCase();
+    const displayName = clean(b.displayName, 60) || username, password = typeof b.password === "string" ? b.password : "";
+    if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) return err(400, "Username must be 3-20 letters, numbers or _");
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err(400, "Enter a valid email");
+    if (password.length < 8 || password.length > 200) return err(400, "Password must be at least 8 characters");
+    const dupeName = await db.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE").bind(username).first();
+    if (dupeName) return err(409, "That username is already taken");
+    const dupeEmail = await db.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE").bind(email).first();
+    if (dupeEmail) return err(409, "That email already has an account");
+    const salt = b64url(crypto.getRandomValues(new Uint8Array(16)));
+    const hash = await hashPassword(password, salt);
+    const count = await db.prepare("SELECT COUNT(*) AS n FROM users").first();
+    const user = { id: uid(), username, email, display_name: displayName, bio: "", avatar_photo_id: null, cover_photo_id: null, is_admin: count.n === 0 ? 1 : 0, created_at: now() };
+    try {
+      await db.prepare("INSERT INTO users(id,username,email,display_name,password_hash,salt,bio,is_admin,created_at) VALUES(?,?,?,?,?,?,?, ?,?)")
+        .bind(user.id, username, email, displayName, hash, salt, "", user.is_admin, user.created_at).run();
+    } catch { return err(409, "Username or email is already taken"); }
+    return json({ user: publicUser(user) }, 201, { "set-cookie": await createSession(env, user.id) });
+  }
+  if (method === "POST" && seg.join("/") === "auth/login") {
+    if (!(await rateLimit(env, `login:${clientIp(req)}`, 20, 900))) return err(429, "Too many attempts, try later");
+    const b = await bodyJson(req);
+    const idf = clean(b.identifier, 120), password = typeof b.password === "string" ? b.password : "";
+    const user = await db.prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE").bind(idf, idf.toLowerCase()).first();
+    if (!user) { await hashPassword(password || "x", b64url(new Uint8Array(16))); return err(401, "Invalid login details"); }
+    const hash = await hashPassword(password, user.salt);
+    if (!timingSafeEqual(hash, user.password_hash)) return err(401, "Invalid login details");
+    return json({ user: publicUser(user) }, 200, { "set-cookie": await createSession(env, user.id) });
+  }
+  const me = await currentUser(req, env);
+  if (method === "POST" && seg.join("/") === "auth/logout") {
+    const m = (req.headers.get("cookie") || "").match(/(?:^|;\s*)session=([^;]+)/);
+    if (m) await db.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256Hex(decodeURIComponent(m[1]))).run();
+    return json({ ok: true }, 200, { "set-cookie": "session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0" });
+  }
+  if (!me) return err(401, "Please log in");
+  if (method === "GET" && seg.join("/") === "me") {
+    const unread = await db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND is_read=0").bind(me.id).first();
+    const unreadMsg = await db.prepare("SELECT COUNT(*) AS n FROM messages WHERE receiver_id=? AND is_read=0").bind(me.id).first();
+    return json({ user: { ...publicUser(me), email: me.email }, unreadNotifications: unread.n, unreadMessages: unreadMsg.n });
+  }
+  if (method === "PATCH" && seg.join("/") === "me") {
+    const b = await bodyJson(req);
+    const displayName = clean(b.displayName, 60) || me.display_name;
+    const bio = clean(b.bio, 300);
+    const avatar = b.avatarPhotoId === undefined ? me.avatar_photo_id : (clean(b.avatarPhotoId, 64) || null);
+    const cover = b.coverPhotoId === undefined ? me.cover_photo_id : (clean(b.coverPhotoId, 64) || null);
+    for (const pid of [avatar, cover]) {
+      if (pid && !(await env.PHOTOS.get(`photo:${pid}`))) return err(400, "Photo not found");
+    }
+    await db.prepare("UPDATE users SET display_name=?, bio=?, avatar_photo_id=?, cover_photo_id=? WHERE id=?")
+      .bind(displayName, bio, avatar, cover, me.id).run();
+    const fresh = await db.prepare("SELECT * FROM users WHERE id=?").bind(me.id).first();
+    return json({ user: publicUser(fresh) });
+  }
+  if (method === "POST" && seg.join("/") === "me/password") {
+    if (!(await rateLimit(env, `pwchange:${me.id}`, 10, 3600))) return err(429, "Too many attempts, try later");
+    const b = await bodyJson(req);
+    const current = typeof b.currentPassword === "string" ? b.currentPassword : "";
+    const next = typeof b.newPassword === "string" ? b.newPassword : "";
+    if (next.length < 8 || next.length > 200) return err(400, "New password must be at least 8 characters");
+    const check = await hashPassword(current, me.salt);
+    if (!timingSafeEqual(check, me.password_hash)) return err(401, "Current password is incorrect");
+    const salt = b64url(crypto.getRandomValues(new Uint8Array(16)));
+    const hash = await hashPassword(next, salt);
+    await db.prepare("UPDATE users SET password_hash=?, salt=? WHERE id=?").bind(hash, salt, me.id).run();
+    // Sign out every other device; issue a fresh session for this one.
+    await db.prepare("DELETE FROM sessions WHERE user_id=?").bind(me.id).run();
+    return json({ ok: true }, 200, { "set-cookie": await createSession(env, me.id) });
+  }
+  // ---- photo upload (raw image bytes; client pre-compresses) ----
+  if (method === "POST" && seg.join("/") === "photos") {
+    if (!(await rateLimit(env, `photo:${me.id}`, 20, 86400))) return err(429, "Daily photo upload limit reached");
+    const buf = await req.arrayBuffer();
+    if (!buf.byteLength || buf.byteLength > MAX_PHOTO_BYTES) return err(400, "Photo must be under 400KB");
+    const head = new Uint8Array(buf.slice(0, 12));
+    let type = null;
+    if (head[0] === 0xff && head[1] === 0xd8) type = "image/jpeg";
+    else if (head[0] === 0x89 && head[1] === 0x50) type = "image/png";
+    else if (String.fromCharCode(...head.slice(0, 4)) === "RIFF" && String.fromCharCode(...head.slice(8, 12)) === "WEBP") type = "image/webp";
+    if (!type) return err(400, "Only JPEG, PNG or WebP photos are allowed");
+    const id = uid();
+    await env.PHOTOS.put(`photo:${id}`, buf, { metadata: { type, owner: me.id } });
+    return json({ id, url: `/api/photo/${id}` }, 201);
+  }
+  // ---- feed + posts ----
+  if (method === "GET" && seg.join("/") === "feed") {
+    const limit = Math.min(30, Math.max(1, parseInt(url.searchParams.get("limit") || "20", 10) || 20));
+    const cursor = url.searchParams.get("cursor") || "";
+    let rows;
+    if (cursor.includes("_")) {
+      const [ct, cid] = cursor.split(/_(.+)/);
+      rows = (await db.prepare(`${POST_SELECT} WHERE p.created_at < ? OR (p.created_at = ? AND p.id < ?)
+        ORDER BY p.created_at DESC, p.id DESC LIMIT ?`).bind(me.id, Number(ct), Number(ct), cid, limit + 1).all()).results;
+    } else {
+      rows = (await db.prepare(`${POST_SELECT} ORDER BY p.created_at DESC, p.id DESC LIMIT ?`).bind(me.id, limit + 1).all()).results;
+    }
+    const page = rows.slice(0, limit);
+    const last = page[page.length - 1];
+    return json({ posts: page.map(shapePost), nextCursor: rows.length > limit && last ? `${last.created_at}_${last.id}` : null });
+  }
+  if (method === "POST" && seg.join("/") === "posts") {
+    if (!(await rateLimit(env, `post:${me.id}`, 30, 3600))) return err(429, "Posting too fast, try later");
+    const b = await bodyJson(req);
+    const body = clean(b.body, 5000), photoId = clean(b.photoId, 64) || null;
+    if (!body && !photoId) return err(400, "Write something or add a photo");
+    if (photoId && !(await env.PHOTOS.get(`photo:${photoId}`))) return err(400, "Photo not found");
+    const id = uid(), t = now();
+    await db.prepare("INSERT INTO posts(id,user_id,body,photo_id,created_at) VALUES(?,?,?,?,?)").bind(id, me.id, body, photoId, t).run();
+    const row = await db.prepare(`${POST_SELECT} WHERE p.id = ?`).bind(me.id, id).first();
+    return json({ post: shapePost(row) }, 201);
+  }
+  if (seg[0] === "posts" && seg[1]) {
+    const post = await db.prepare("SELECT * FROM posts WHERE id=?").bind(seg[1]).first();
+    if (!post) return err(404, "Post not found");
+    if (method === "DELETE" && seg.length === 2) {
+      if (post.user_id !== me.id && !me.is_admin) return err(403, "Not your post");
+      await db.prepare("DELETE FROM posts WHERE id=?").bind(post.id).run();
+      if (post.photo_id) await env.PHOTOS.delete(`photo:${post.photo_id}`);
+      return json({ ok: true });
+    }
+    if (method === "POST" && seg[2] === "like") {
+      const existing = await db.prepare("SELECT 1 AS x FROM likes WHERE post_id=? AND user_id=?").bind(post.id, me.id).first();
+      if (existing) await db.prepare("DELETE FROM likes WHERE post_id=? AND user_id=?").bind(post.id, me.id).run();
+      else {
+        await db.prepare("INSERT INTO likes(post_id,user_id,created_at) VALUES(?,?,?)").bind(post.id, me.id, now()).run();
+        await notify(env, post.user_id, me.id, "like", post.id);
+      }
+      const n = await db.prepare("SELECT COUNT(*) AS n FROM likes WHERE post_id=?").bind(post.id).first();
+      return json({ liked: !existing, likeCount: n.n });
+    }
+    if (method === "GET" && seg[2] === "comments") {
+      const rows = (await db.prepare(
+        `SELECT c.id, c.body, c.created_at, u.id AS uid, u.username, u.display_name, u.avatar_photo_id
+         FROM comments c JOIN users u ON u.id=c.user_id WHERE c.post_id=? ORDER BY c.created_at ASC LIMIT 200`)
+        .bind(post.id).all()).results;
+      return json({ comments: rows.map((c) => ({ id: c.id, body: c.body, createdAt: c.created_at,
+        author: { id: c.uid, username: c.username, displayName: c.display_name, avatarPhotoId: c.avatar_photo_id || null } })) });
+    }
+    if (method === "POST" && seg[2] === "comments") {
+      if (!(await rateLimit(env, `comment:${me.id}`, 60, 3600))) return err(429, "Commenting too fast, try later");
+      const b = await bodyJson(req), body = clean(b.body, 2000);
+      if (!body) return err(400, "Write a comment first");
+      const id = uid(), t = now();
+      await db.prepare("INSERT INTO comments(id,post_id,user_id,body,created_at) VALUES(?,?,?,?,?)").bind(id, post.id, me.id, body, t).run();
+      await notify(env, post.user_id, me.id, "comment", post.id);
+      return json({ comment: { id, body, createdAt: t, author: { id: me.id, username: me.username, displayName: me.display_name, avatarPhotoId: me.avatar_photo_id || null } } }, 201);
+    }
+  }
+  // ---- people: search, suggestions, profile ----
+  if (method === "GET" && seg.join("/") === "users/search") {
+    const q = clean(url.searchParams.get("q") || "", 60);
+    if (!q) return json({ users: [] });
+    const like = `%${q.replace(/[%_]/g, "")}%`;
+    const rows = (await db.prepare(
+      `SELECT * FROM users WHERE id != ? AND (username LIKE ? COLLATE NOCASE OR display_name LIKE ? COLLATE NOCASE)
+       ORDER BY display_name ASC LIMIT 20`).bind(me.id, like, like).all()).results;
+    return json({ users: rows.map(publicUser) });
+  }
+  if (method === "GET" && seg.join("/") === "users/suggestions") {
+    const rows = (await db.prepare("SELECT * FROM users WHERE id != ? ORDER BY created_at DESC LIMIT 8").bind(me.id).all()).results;
+    return json({ users: rows.map(publicUser) });
+  }
+  if (method === "GET" && seg[0] === "users" && seg[1]) {
+    const u = await db.prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE").bind(seg[1]).first();
+    if (!u) return err(404, "User not found");
+    const posts = (await db.prepare(`${POST_SELECT} WHERE p.user_id=? ORDER BY p.created_at DESC, p.id DESC LIMIT 20`).bind(me.id, u.id).all()).results;
+    const friendRow = await db.prepare(
+      `SELECT * FROM friendships WHERE (requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?)`)
+      .bind(me.id, u.id, u.id, me.id).first();
+    const following = await db.prepare("SELECT 1 AS x FROM follows WHERE follower_id=? AND followee_id=?").bind(me.id, u.id).first();
+    const counts = await db.prepare(
+      `SELECT (SELECT COUNT(*) FROM friendships WHERE status='accepted' AND (requester_id=? OR addressee_id=?)) AS friends,
+              (SELECT COUNT(*) FROM follows WHERE followee_id=?) AS followers,
+              (SELECT COUNT(*) FROM follows WHERE follower_id=?) AS following`).bind(u.id, u.id, u.id, u.id).first();
+    return json({ user: publicUser(u), posts: posts.map(shapePost), counts,
+      relationship: { isMe: u.id === me.id, following: !!following,
+        friendStatus: !friendRow ? "none" : friendRow.status === "accepted" ? "friends"
+          : friendRow.requester_id === me.id ? "outgoing" : "incoming" } });
+  }
+  // ---- friends + follow ----
+  if (method === "GET" && seg.join("/") === "friends") {
+    const rows = (await db.prepare(
+      `SELECT f.status, f.requester_id, f.addressee_id, u.* FROM friendships f
+       JOIN users u ON u.id = CASE WHEN f.requester_id=? THEN f.addressee_id ELSE f.requester_id END
+       WHERE f.requester_id=? OR f.addressee_id=?`).bind(me.id, me.id, me.id).all()).results;
+    const pick = (pred) => rows.filter(pred).map(publicUser);
+    return json({
+      friends: pick((r) => r.status === "accepted"),
+      incoming: pick((r) => r.status === "pending" && r.addressee_id === me.id),
+      outgoing: pick((r) => r.status === "pending" && r.requester_id === me.id),
+    });
+  }
+  if (method === "POST" && seg.join("/") === "friends/request") {
+    const b = await bodyJson(req), targetId = clean(b.userId, 64);
+    if (!targetId || targetId === me.id) return err(400, "Invalid user");
+    const target = await db.prepare("SELECT id FROM users WHERE id=?").bind(targetId).first();
+    if (!target) return err(404, "User not found");
+    const existing = await db.prepare(
+      "SELECT * FROM friendships WHERE (requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?)")
+      .bind(me.id, targetId, targetId, me.id).first();
+    if (existing) return json({ status: existing.status === "accepted" ? "friends" : existing.requester_id === me.id ? "outgoing" : "incoming" });
+    await db.prepare("INSERT INTO friendships(requester_id,addressee_id,status,created_at) VALUES(?,?,'pending',?)").bind(me.id, targetId, now()).run();
+    await notify(env, targetId, me.id, "friend_request", me.id);
+    return json({ status: "outgoing" }, 201);
+  }
+  if (method === "POST" && seg.join("/") === "friends/respond") {
+    const b = await bodyJson(req), targetId = clean(b.userId, 64);
+    const row = await db.prepare("SELECT * FROM friendships WHERE requester_id=? AND addressee_id=? AND status='pending'").bind(targetId, me.id).first();
+    if (!row) return err(404, "No pending request from this user");
+    if (b.action === "accept") {
+      await db.prepare("UPDATE friendships SET status='accepted' WHERE requester_id=? AND addressee_id=?").bind(targetId, me.id).run();
+      await notify(env, targetId, me.id, "friend_accept", me.id);
+      return json({ status: "friends" });
+    }
+    await db.prepare("DELETE FROM friendships WHERE requester_id=? AND addressee_id=?").bind(targetId, me.id).run();
+    return json({ status: "none" });
+  }
+  if (method === "DELETE" && seg[0] === "friends" && seg[1]) {
+    await db.prepare("DELETE FROM friendships WHERE (requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?)")
+      .bind(me.id, seg[1], seg[1], me.id).run();
+    return json({ status: "none" });
+  }
+  if (method === "POST" && seg[0] === "follow" && seg[1]) {
+    if (seg[1] === me.id) return err(400, "You cannot follow yourself");
+    const target = await db.prepare("SELECT id FROM users WHERE id=?").bind(seg[1]).first();
+    if (!target) return err(404, "User not found");
+    const existing = await db.prepare("SELECT 1 AS x FROM follows WHERE follower_id=? AND followee_id=?").bind(me.id, seg[1]).first();
+    if (existing) await db.prepare("DELETE FROM follows WHERE follower_id=? AND followee_id=?").bind(me.id, seg[1]).run();
+    else {
+      await db.prepare("INSERT INTO follows(follower_id,followee_id,created_at) VALUES(?,?,?)").bind(me.id, seg[1], now()).run();
+      await notify(env, seg[1], me.id, "follow", me.id);
+    }
+    return json({ following: !existing });
+  }
+  // ---- notifications ----
+  if (method === "GET" && seg.join("/") === "notifications") {
+    const rows = (await db.prepare(
+      `SELECT n.id, n.type, n.entity_id, n.is_read, n.created_at,
+              u.id AS uid, u.username, u.display_name, u.avatar_photo_id
+       FROM notifications n JOIN users u ON u.id=n.actor_id
+       WHERE n.user_id=? ORDER BY n.created_at DESC LIMIT 50`).bind(me.id).all()).results;
+    const unread = rows.filter((r) => !r.is_read).length;
+    return json({ unread, notifications: rows.map((n) => ({ id: n.id, type: n.type, entityId: n.entity_id,
+      isRead: !!n.is_read, createdAt: n.created_at,
+      actor: { id: n.uid, username: n.username, displayName: n.display_name, avatarPhotoId: n.avatar_photo_id || null } })) });
+  }
+  if (method === "POST" && seg.join("/") === "notifications/read") {
+    await db.prepare("UPDATE notifications SET is_read=1 WHERE user_id=? AND is_read=0").bind(me.id).run();
+    return json({ ok: true, unread: 0 });
+  }
+  // ---- messenger ----
+  if (method === "GET" && seg.join("/") === "messages/conversations") {
+    const rows = (await db.prepare(
+      `SELECT u.id, u.username, u.display_name, u.avatar_photo_id,
+         (SELECT body FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)
+          ORDER BY m.created_at DESC LIMIT 1) AS last_body,
+         (SELECT MAX(created_at) FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)) AS last_at,
+         (SELECT COUNT(*) FROM messages m WHERE m.sender_id=u.id AND m.receiver_id=? AND m.is_read=0) AS unread
+       FROM users u WHERE u.id != ? AND EXISTS(
+         SELECT 1 FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id))
+       ORDER BY last_at DESC LIMIT 50`)
+      .bind(me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id).all()).results;
+    return json({ conversations: rows.map((r) => ({ user: { id: r.id, username: r.username, displayName: r.display_name, avatarPhotoId: r.avatar_photo_id || null },
+      lastBody: r.last_body, lastAt: r.last_at, unread: r.unread })) });
+  }
+  if (seg[0] === "messages" && seg[1]) {
+    const other = await db.prepare("SELECT * FROM users WHERE id=?").bind(seg[1]).first();
+    if (!other || other.id === me.id) return err(404, "User not found");
+    if (method === "GET") {
+      const after = Number(url.searchParams.get("after") || 0);
+      const rows = (await db.prepare(
+        `SELECT * FROM messages WHERE ((sender_id=? AND receiver_id=?) OR (sender_id=? AND receiver_id=?)) AND created_at > ?
+         ORDER BY created_at ASC LIMIT 200`).bind(me.id, other.id, other.id, me.id, after).all()).results;
+      await db.prepare("UPDATE messages SET is_read=1 WHERE sender_id=? AND receiver_id=? AND is_read=0").bind(other.id, me.id).run();
+      return json({ user: publicUser(other), messages: rows.map((m) => ({ id: m.id, fromMe: m.sender_id === me.id, body: m.body, createdAt: m.created_at })) });
+    }
+    if (method === "POST") {
+      if (!(await rateLimit(env, `msg:${me.id}`, 300, 3600))) return err(429, "Messaging too fast, try later");
+      const b = await bodyJson(req), body = clean(b.body, 4000);
+      if (!body) return err(400, "Write a message first");
+      const id = uid(), t = now();
+      await db.prepare("INSERT INTO messages(id,sender_id,receiver_id,body,is_read,created_at) VALUES(?,?,?,?,0,?)").bind(id, me.id, other.id, body, t).run();
+      return json({ message: { id, fromMe: true, body, createdAt: t } }, 201);
+    }
+  }
+  // ---- admin ----
+  if (seg[0] === "admin") {
+    if (!me.is_admin) return err(403, "Admin only");
+    if (method === "GET" && seg[1] === "users") {
+      const rows = (await db.prepare("SELECT * FROM users ORDER BY created_at ASC LIMIT 500").all()).results;
+      return json({ users: rows.map((u) => ({ ...publicUser(u), email: u.email })) });
+    }
+    if (method === "GET" && seg[1] === "posts") {
+      const rows = (await db.prepare(`${POST_SELECT} ORDER BY p.created_at DESC LIMIT 100`).bind(me.id).all()).results;
+      return json({ posts: rows.map(shapePost) });
+    }
+    if (method === "DELETE" && seg[1] === "users" && seg[2]) {
+      if (seg[2] === me.id) return err(400, "You cannot delete yourself");
+      await db.prepare("DELETE FROM users WHERE id=?").bind(seg[2]).run();
+      return json({ ok: true });
+    }
+    if (method === "DELETE" && seg[1] === "posts" && seg[2]) {
+      const post = await db.prepare("SELECT photo_id FROM posts WHERE id=?").bind(seg[2]).first();
+      await db.prepare("DELETE FROM posts WHERE id=?").bind(seg[2]).run();
+      if (post && post.photo_id) await env.PHOTOS.delete(`photo:${post.photo_id}`);
+      return json({ ok: true });
+    }
+  }
+  return err(404, "Not found");
+}

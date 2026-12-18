@@ -1,0 +1,167 @@
+// Smoke test: real API handler + in-memory D1 (node:sqlite) / KV shims.
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import { handleRequest } from "../functions/_lib/app.js";
+
+const root = new URL("..", import.meta.url).pathname;
+const sqlite = new DatabaseSync(":memory:");
+sqlite.exec(readFileSync(root + "schema.sql", "utf8"));
+const DB = {
+  prepare(sql) {
+    const stmt = sqlite.prepare(sql);
+    let args = [];
+    const api = {
+      bind(...a) { args = a; return api; },
+      async first() { return stmt.get(...args) || null; },
+      async all() { return { results: stmt.all(...args) }; },
+      async run() { stmt.run(...args); return { success: true }; },
+    };
+    return api;
+  },
+};
+const kvStore = new Map();
+const PHOTOS = {
+  async get(k) { const v = kvStore.get(k); return v ? v.value : null; },
+  async getWithMetadata(k) { const v = kvStore.get(k); return v ? { value: v.value, metadata: v.metadata } : { value: null, metadata: null }; },
+  async put(k, value, opts = {}) { kvStore.set(k, { value, metadata: opts.metadata || {} }); },
+  async delete(k) { kvStore.delete(k); },
+};
+const env = { DB, PHOTOS };
+
+let passed = 0, failed = 0; const failures = [];
+function check(name, cond, extra = "") {
+  if (cond) { passed++; console.log("  ok  " + name); }
+  else { failed++; failures.push(name + (extra ? " — " + extra : "")); console.log("FAIL  " + name + " " + extra); }
+}
+async function call(method, path, { body, cookie, raw, headers = {} } = {}) {
+  const req = new Request("https://porokiya.test" + path, {
+    method,
+    headers: { ...(body !== undefined ? { "content-type": "application/json" } : {}),
+      ...(cookie ? { cookie } : {}), ...headers },
+    body: raw !== undefined ? raw : body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const res = await handleRequest(req, env);
+  const text = await res.text();
+  let data = {}; try { data = JSON.parse(text); } catch {}
+  const setCookie = res.headers.get("set-cookie") || "";
+  return { status: res.status, data, headers: res.headers, cookie: setCookie.split(";")[0] || cookie };
+}
+
+// --- dynamic accounts ---
+let r = await call("POST", "/api/auth/signup", { body: { displayName: "Shahin", username: "shahin", email: "shahin@test.com", password: "secret123" } });
+check("signup account 1 (Shahin) created", r.status === 201 && r.data.user.username === "shahin", JSON.stringify(r.data));
+check("first account is admin", r.data.user.isAdmin === true);
+const shahinCookie = r.cookie, shahinId = r.data.user.id;
+check("session cookie issued (httpOnly)", /session=/.test(shahinCookie));
+
+r = await call("POST", "/api/auth/signup", { body: { displayName: "Rina Akter", username: "rina", email: "rina@test.com", password: "rina-pass-1" } });
+check("signup account 2 (Rina) created", r.status === 201 && r.data.user.username === "rina");
+check("second account is not admin", r.data.user.isAdmin === false);
+const rinaCookie = r.cookie, rinaId = r.data.user.id;
+check("accounts have distinct ids", shahinId !== rinaId);
+
+r = await call("POST", "/api/auth/signup", { body: { displayName: "Copy", username: "SHAHIN", email: "other@test.com", password: "secret123" } });
+check("duplicate username rejected (case-insensitive)", r.status === 409 && /username/i.test(r.data.error), JSON.stringify(r.data));
+r = await call("POST", "/api/auth/signup", { body: { displayName: "Copy", username: "copycat", email: "Shahin@Test.com", password: "secret123" } });
+check("duplicate email rejected (case-insensitive)", r.status === 409 && /email/i.test(r.data.error), JSON.stringify(r.data));
+
+r = await call("POST", "/api/auth/login", { body: { identifier: "shahin", password: "wrong-password" } });
+check("wrong password rejected", r.status === 401);
+r = await call("POST", "/api/auth/login", { body: { identifier: "rina@test.com", password: "rina-pass-1" } });
+check("login by email works", r.status === 200 && r.data.user.username === "rina");
+
+r = await call("GET", "/api/me", { cookie: shahinCookie });
+check("persistent session: /api/me as Shahin", r.status === 200 && r.data.user.username === "shahin" && r.data.user.email === "shahin@test.com");
+r = await call("GET", "/api/me", { cookie: rinaCookie });
+check("persistent session: /api/me as Rina (own data)", r.status === 200 && r.data.user.username === "rina");
+r = await call("GET", "/api/feed");
+check("unauthenticated feed blocked", r.status === 401);
+
+// profile edit + photo upload
+const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 0xff, 0xd9]);
+r = await call("POST", "/api/photos", { cookie: shahinCookie, raw: jpeg, headers: { "content-type": "image/jpeg" } });
+check("photo upload stored in KV", r.status === 201 && !!r.data.id, JSON.stringify(r.data));
+const photoId = r.data.id;
+r = await call("GET", `/api/photo/${photoId}`);
+check("photo served with cache headers", r.status === 200 && /immutable/.test(r.headers.get("cache-control") || ""));
+r = await call("POST", "/api/photos", { cookie: shahinCookie, raw: new Uint8Array([1, 2, 3]), headers: { "content-type": "image/jpeg" } });
+check("non-image upload rejected", r.status === 400);
+r = await call("PATCH", "/api/me", { cookie: shahinCookie, body: { displayName: "Shahin", bio: "Founder", avatarPhotoId: photoId } });
+check("edit own profile (bio + avatar)", r.status === 200 && r.data.user.bio === "Founder" && r.data.user.avatarPhotoId === photoId);
+r = await call("GET", "/api/users/rina", { cookie: shahinCookie });
+check("each account has its own dynamic profile", r.data.user.username === "rina" && r.data.user.bio === "" && r.data.relationship.isMe === false);
+
+// --- social features tied to accounts ---
+r = await call("POST", "/api/posts", { cookie: shahinCookie, body: { body: "Hello from Shahin <script>alert(1)</script>", photoId } });
+check("create photo post", r.status === 201 && r.data.post.author.username === "shahin");
+const postId = r.data.post.id;
+r = await call("GET", "/api/feed", { cookie: rinaCookie });
+check("feed loads dynamically for other account", r.status === 200 && r.data.posts.some((p) => p.id === postId));
+r = await call("POST", `/api/posts/${postId}/like`, { cookie: rinaCookie });
+check("like post", r.status === 200 && r.data.liked === true && r.data.likeCount === 1);
+r = await call("POST", `/api/posts/${postId}/comments`, { cookie: rinaCookie, body: { body: "Nice post!" } });
+check("comment on post", r.status === 201 && r.data.comment.author.username === "rina");
+r = await call("GET", "/api/notifications", { cookie: shahinCookie });
+check("notifications created for post owner", r.data.unread >= 2 && r.data.notifications.some((n) => n.type === "like") && r.data.notifications.some((n) => n.type === "comment"));
+
+r = await call("POST", "/api/friends/request", { cookie: rinaCookie, body: { userId: shahinId } });
+check("friend request sent", r.status === 201 && r.data.status === "outgoing");
+r = await call("GET", "/api/friends", { cookie: shahinCookie });
+check("friend request appears as incoming", r.data.incoming.some((u) => u.username === "rina"));
+r = await call("POST", "/api/friends/respond", { cookie: shahinCookie, body: { userId: rinaId, action: "accept" } });
+check("friend request accepted", r.data.status === "friends");
+r = await call("GET", "/api/friends", { cookie: rinaCookie });
+check("friends list updated for both", r.data.friends.some((u) => u.username === "shahin"));
+
+r = await call("POST", `/api/follow/${shahinId}`, { cookie: rinaCookie });
+check("follow user", r.data.following === true);
+r = await call("GET", "/api/users/shahin", { cookie: rinaCookie });
+check("profile counts + relationship dynamic", r.data.counts.followers === 1 && r.data.relationship.following === true && r.data.relationship.friendStatus === "friends");
+
+r = await call("GET", "/api/users/search?q=shah", { cookie: rinaCookie });
+check("user search finds account", r.data.users.some((u) => u.username === "shahin"));
+
+r = await call("POST", `/api/messages/${shahinId}`, { cookie: rinaCookie, body: { body: "Hi Shahin!" } });
+check("chat message sent", r.status === 201);
+r = await call("GET", `/api/messages/${rinaId}`, { cookie: shahinCookie });
+check("chat message received by other account", r.data.messages.some((m) => m.body === "Hi Shahin!" && m.fromMe === false));
+r = await call("GET", "/api/messages/conversations", { cookie: rinaCookie });
+check("conversations list", r.data.conversations.some((c) => c.user.username === "shahin"));
+
+// --- admin guard ---
+r = await call("GET", "/api/admin/users", { cookie: rinaCookie });
+check("admin guard: non-admin blocked", r.status === 403);
+r = await call("GET", "/api/admin/users", { cookie: shahinCookie });
+check("admin can list users", r.status === 200 && r.data.users.length === 2);
+
+// --- change password ---
+r = await call("POST", "/api/auth/login", { body: { identifier: "rina", password: "rina-pass-1" } });
+const rinaOldSession = r.cookie;
+r = await call("POST", "/api/me/password", { cookie: rinaCookie, body: { currentPassword: "nope-nope", newPassword: "new-pass-99" } });
+check("change password with wrong current rejected", r.status === 401);
+r = await call("POST", "/api/me/password", { cookie: rinaCookie, body: { currentPassword: "rina-pass-1", newPassword: "new-pass-99" } });
+check("change password succeeds", r.status === 200);
+r = await call("GET", "/api/me", { cookie: rinaOldSession });
+check("other sessions signed out after password change", r.status === 401);
+r = await call("POST", "/api/auth/login", { body: { identifier: "rina", password: "rina-pass-1" } });
+check("old password no longer works", r.status === 401);
+r = await call("POST", "/api/auth/login", { body: { identifier: "rina", password: "new-pass-99" } });
+check("login with new password works", r.status === 200 && r.data.user.username === "rina");
+
+// --- PWA checks ---
+const manifest = JSON.parse(readFileSync(root + "public/manifest.webmanifest", "utf8"));
+check("manifest valid + standalone", manifest.name === "Porokiya" && manifest.display === "standalone" && !!manifest.theme_color);
+for (const icon of manifest.icons) {
+  const buf = readFileSync(root + "public" + icon.src);
+  const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20);
+  check(`icon ${icon.src} is ${icon.sizes}`, `${w}x${h}` === icon.sizes, `got ${w}x${h}`);
+}
+const sw = readFileSync(root + "public/sw.js", "utf8");
+check("service worker never caches API", sw.includes('startsWith("/api/")') && sw.includes("offline.html"));
+const appJs = readFileSync(root + "public/app.js", "utf8");
+check("install prompt + SW registration present", appJs.includes("beforeinstallprompt") && appJs.includes('register("/sw.js")') && appJs.includes("Install App"));
+const indexHtml = readFileSync(root + "public/index.html", "utf8");
+check("index links manifest + apple touch icon + theme", indexHtml.includes("manifest.webmanifest") && indexHtml.includes("apple-touch-icon") && indexHtml.includes("theme-color"));
+
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

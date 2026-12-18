@@ -1,0 +1,98 @@
+# Porokiya — Facebook-like social media (website + installable app)
+
+One codebase, two ways to use it:
+- **Website** on Cloudflare Pages (free, no card).
+- **Installable app (PWA)** from the same URL: Android/Chrome shows an **Install App**
+  banner; iPhone Safari users get an "Add to Home Screen" hint. Same dynamic account,
+  same session, same data on website and app — there is only one backend.
+- **Android APK (direct install):** after the live URL exists, generate a signed APK/TWA
+  with [PWABuilder](https://www.pwabuilder.com) (free) and share the APK file for direct
+  install. Package id suggestion: `com.porokiya.app`. TWA prep is in
+  `public/.well-known/assetlinks.json` — replace the placeholder fingerprint with the
+  SHA-256 fingerprint of the signing key PWABuilder gives you, then redeploy.
+  Google Play Store publishing is **not** included: it needs a $25 developer account/card.
+
+Stack: Cloudflare Pages (static frontend in `public/`, no build step) +
+Pages Functions API (`functions/api/[[path]].js`) + D1 database (binding `DB`) +
+KV photo storage (binding `PHOTOS`). No Supabase, no other accounts, no card.
+
+Rename the app: change `APP_NAME` in `public/config.js` (and `name`/`short_name` in
+`public/manifest.webmanifest` + `<title>` in `public/index.html` if you want the
+installed-app name changed too).
+
+## Dynamic accounts (no demo/static accounts)
+- Anyone can sign up; a real account row is created in D1 with a **unique username**
+  and **unique email** (clear error if either is taken, case-insensitive).
+- Passwords are hashed with PBKDF2 (WebCrypto, per-user salt). Sessions are httpOnly
+  cookies backed by a `sessions` table, persistent for 30 days across visits/devices
+  until logout/expiry.
+- Each account has its own dynamic profile (display name, username, avatar, cover, bio)
+  and all posts/likes/comments/friends/follows/notifications/messages are tied to the
+  logged-in account and loaded from D1 per user.
+- Settings page: edit profile, change password (current password verified; other
+  devices are signed out).
+- **The first registered account becomes admin** — Shahin must sign up first, before
+  sharing the link. Admin gets an Admin panel (user list, post list, delete user/post).
+- There is no password-reset email yet (free tier, no mail service). Admin can delete a
+  locked-out account so the person can re-register. Add email reset later if needed.
+
+## Features (Phase 1)
+Signup/login/logout · profile with avatar + cover + bio · feed with pagination ·
+text/photo posts (photo compressed in-browser to ~300KB, stored in KV) · like/unlike ·
+comments · friend request/accept/reject + friends list · follow/unfollow ·
+notifications + unread badges · user search · people suggestions · 1-to-1 messenger
+chat (polls every 4s only while the chat is open and the tab is visible) ·
+account settings (edit profile, change password) · admin panel.
+App-like mobile UI: bottom tab nav (Home, Friends, Chat, Notifications, Profile),
+safe-area padding, 44px+ touch targets, no horizontal scroll.
+PWA: manifest + 192/512/maskable icons, service worker caches only the app shell
+(never API/auth responses), offline fallback page, install banner + iOS hint.
+
+## Deploy checklist (Cloudflare Pages, free)
+1. Create GitHub repo (suggestion: `porokiya-social`) and push this folder.
+2. Cloudflare dashboard → Workers & Pages → Create → Pages → Connect to Git → pick repo.
+   Build settings: **framework preset None, build command empty, build output directory `public`**,
+   root directory `/` (so `functions/` is picked up).
+3. Create D1 database named **`porokiya-db`** (dashboard: Storage & Databases → D1, or
+   `wrangler d1 create porokiya-db`).
+4. Apply schema: `wrangler d1 execute porokiya-db --remote --file=schema.sql`
+   (or paste `schema.sql` into the D1 console query editor).
+5. Create KV namespace (suggestion name `porokiya-photos`).
+6. In the Pages project → Settings → Bindings, add for Production (and Preview):
+   - D1 database binding: variable name **`DB`** → `porokiya-db`
+   - KV namespace binding: variable name **`PHOTOS`** → the namespace from step 5
+   Binding names must match exactly. (Alternatively fill the ids into `wrangler.toml`.)
+7. Redeploy (Deployments → Retry, or push a commit) so bindings take effect.
+8. Open the `*.pages.dev` URL, **sign up first as Shahin** (first account = admin),
+   then test: post a photo, open a second account in a private window, like/comment,
+   send a friend request and a chat message.
+9. App install check on Android Chrome: open the URL → Install App banner → install →
+   log in with the same account. iPhone: Safari → Share → Add to Home Screen.
+10. Optional APK: pwabuilder.com → enter live URL → Android package (package id
+    `com.porokiya.app`) → download signed APK → put its signing-key SHA-256 fingerprint
+    into `public/.well-known/assetlinks.json` → push/redeploy → share APK for direct install.
+
+Local dev (optional): `npx wrangler pages dev public --d1 DB=porokiya-db --kv PHOTOS`
+after creating local bindings, or just run the tests below.
+
+## Tests
+- `npm run check` — syntax-checks all JS (frontend, API, tests). `node --check public/sw.js` too.
+- `npm test` — smoke test with in-memory D1/KV shims (node:sqlite): two dynamic accounts,
+  duplicate username/email rejected, wrong password rejected, persistent sessions, own
+  profile/data per account, edit profile, photo upload/serve, post/feed/like/comment,
+  notifications, friend request+accept, follow, search, chat, admin guard,
+  change password + login with new password, PWA manifest/icons/service-worker checks.
+
+## Free-tier limits & risks (honest)
+- Workers/Pages Functions: 100,000 requests/day. Chat polling is the main consumer —
+  it only polls while a chat is open and visible; badge refresh is once a minute.
+- KV: 1 GB photo storage (~3,300–5,000 compressed photos), **1,000 writes/day** =
+  max ~1,000 photo uploads/day across all users (per-user cap: 20/day), 100k reads/day.
+- D1: 500 MB per database, 5M rows read/day, 100k rows written/day — plenty for text data.
+- No video/reels in Phase 1 (free storage would fill immediately).
+- PBKDF2 iterations are set to 50,000 to fit the free Workers CPU budget; raise in
+  `functions/_lib/app.js` if the plan is ever upgraded.
+- Photos are served by unguessable UUID URL without login (standard CDN behaviour);
+  anyone with the exact link can view that photo.
+- Rate limits: signup 5/hour/IP, login 20/15min/IP, posts 30/hour, comments 60/hour,
+  messages 300/hour, photos 20/day per account.

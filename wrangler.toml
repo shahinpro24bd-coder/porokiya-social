@@ -1,0 +1,16 @@
+# Porokiya — Cloudflare Pages configuration.
+# Rename the app in public/config.js (APP_NAME) — nothing else needs changing.
+name = "porokiya"
+pages_build_output_dir = "public"
+compatibility_date = "2026-12-18"
+
+# Create first, then paste the returned ids here (or bind in the Pages dashboard:
+# Settings -> Bindings). Binding NAMES must stay exactly DB and PHOTOS.
+[[d1_databases]]
+binding = "DB"
+database_name = "porokiya-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[[kv_namespaces]]
+binding = "PHOTOS"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"

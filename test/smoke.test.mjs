@@ -768,11 +768,11 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: _headers no-cache shell/code + SW v43/assets v43",
+check("cache: _headers no-cache shell/code + SW v44/assets v44",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v43") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=43"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v44") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=44"));
 check("sw update: check on load/visible + guarded controllerchange reload",
   appJs.includes("hadController") && appJs.includes("dnjbook-sw-reload") &&
   appJs.includes("visibilitychange") && appJs.includes("reg.update()"));
@@ -795,25 +795,34 @@ check("chat composer visible: contrasting pill bg/border/placeholder light+dark"
 
 // --- member video upload: zero our-storage (external host forward) ---
 const mp4Bytes = new Uint8Array([0,0,0,24,0x66,0x74,0x79,0x70,0x69,0x73,0x6f,0x6d,0,0,0,0,1,2,3,4]);
-const uploadForm = (file, caption="") => { const fd = new FormData(); fd.append("video", file); fd.append("caption", caption); return fd; };
-r = await call("POST", "/api/reels/upload", { raw: uploadForm(new File([mp4Bytes], "clip.mp4", { type: "video/mp4" })) });
+const uploadRaw = (bytes) => bytes;
+const uploadHeaders = (name="clip.mp4", caption="", extra={}) => ({
+  "content-type": name.endsWith(".webm") ? "video/webm" : "video/mp4",
+  "content-length": "20", "x-file-name": encodeURIComponent(name),
+  "x-caption": encodeURIComponent(caption), ...extra });
+r = await call("POST", "/api/reels/upload", { raw: uploadRaw(mp4Bytes), headers: uploadHeaders() });
 check("guest cannot upload video", r.status === 401, JSON.stringify(r.data));
 let catboxSeen = null;
 env.__fetch = async (url, opts) => {
-  catboxSeen = { url: String(url), reqtype: opts.body.get("reqtype"),
-    hasFile: !!opts.body.get("fileToUpload"), method: opts.method };
+  const streamed = await new Response(opts.body).text();
+  catboxSeen = { url: String(url), method: opts.method,
+    isStream: opts.body instanceof ReadableStream,
+    hasReqtype: streamed.includes('name="reqtype"') && streamed.includes("fileupload"),
+    hasFile: streamed.includes('name="fileToUpload"') && streamed.includes("ftyp"),
+    contentLength: Number(opts.headers["content-length"] || 0) };
   return new Response("https://files.catbox.moe/abc123.mp4", { status: 200 });
 };
 const kvBefore = kvStore.size;
-r = await call("POST", "/api/reels/upload", { cookie: rinaC,
-  raw: uploadForm(new File([mp4Bytes], "my clip.mp4", { type: "video/mp4" }), "amar video") });
+r = await call("POST", "/api/reels/upload", { cookie: rinaC, raw: uploadRaw(mp4Bytes),
+  headers: uploadHeaders("my clip.mp4", "amar video", { "x-upload-id": "test-upload-1" }) });
 check("member upload succeeds via external host", r.status === 201 && r.data.reel.kind === "video" &&
   r.data.reel.embedUrl === "https://files.catbox.moe/abc123.mp4", JSON.stringify(r.data));
 check("upload creator = uploader + caption saved", r.data.reel.creatorName === "Rina Akter" &&
   r.data.reel.caption === "amar video" && /rina/.test(r.data.reel.creatorProfileUrl));
-check("forwarded as fileupload with file, zero KV storage", catboxSeen &&
-  catboxSeen.url === "https://catbox.moe/user/api.php" && catboxSeen.reqtype === "fileupload" &&
-  catboxSeen.hasFile && kvStore.size === kvBefore);
+check("streamed (not buffered) multipart to host, zero KV storage", catboxSeen &&
+  catboxSeen.url === "https://catbox.moe/user/api.php" && catboxSeen.isStream &&
+  catboxSeen.hasReqtype && catboxSeen.hasFile && catboxSeen.contentLength > 20 &&
+  kvStore.size === kvBefore, JSON.stringify(catboxSeen));
 const uploadedRow = sqlite.prepare("SELECT provider FROM reels WHERE embed_url=?")
   .get("https://files.catbox.moe/abc123.mp4");
 check("uploaded reel stored provider=direct (URL row only)", uploadedRow && uploadedRow.provider === "direct");
@@ -822,27 +831,45 @@ check("uploaded video visible to everyone", r.data.reels.some((x) => x.embedUrl.
 env.__fetch = async () => new Response("error", { status: 500 });
 const reelsBeforeFail = sqlite.prepare("SELECT COUNT(*) AS n FROM reels").get().n;
 r = await call("POST", "/api/reels/upload", { cookie: rinaC,
-  raw: uploadForm(new File([mp4Bytes], "clip.mp4", { type: "video/mp4" })) });
+  raw: uploadRaw(mp4Bytes), headers: uploadHeaders() });
 check("host failure = friendly 502, nothing saved", r.status === 502 && /try again/i.test(r.data.error) &&
   sqlite.prepare("SELECT COUNT(*) AS n FROM reels").get().n === reelsBeforeFail, JSON.stringify(r.data));
 env.__fetch = async () => { throw new Error("down"); };
 r = await call("POST", "/api/reels/upload", { cookie: rinaC,
-  raw: uploadForm(new File([mp4Bytes], "clip.mp4", { type: "video/mp4" })) });
+  raw: uploadRaw(mp4Bytes), headers: uploadHeaders() });
 check("host unreachable = friendly 502", r.status === 502);
-r = await call("POST", "/api/reels/upload", { cookie: rinaC,
-  raw: uploadForm(new File([mp4Bytes], "clip.mov", { type: "video/quicktime" })) });
+r = await call("POST", "/api/reels/upload", { cookie: rinaC, raw: uploadRaw(mp4Bytes),
+  headers: { ...uploadHeaders("clip.mov"), "content-type": "video/quicktime" } });
 check("MOV rejected with clear MP4 guidance", r.status === 400 && /MP4 or WebM/.test(r.data.error));
 r = await call("POST", "/api/reels/upload", { cookie: rinaC,
-  raw: uploadForm(new File([new Uint8Array([1,2,3,4,5,6,7,8])], "fake.mp4", { type: "video/mp4" })) });
+  raw: uploadRaw(new Uint8Array([1,2,3,4,5,6,7,8])),
+  headers: { ...uploadHeaders("fake.mp4"), "content-length": "8" } });
 check("fake mp4 (bad magic bytes) rejected", r.status === 400 && /real MP4/.test(r.data.error));
 r = await call("POST", "/api/reels/upload", { cookie: rinaC,
-  raw: uploadForm(new File([mp4Bytes], "clip.mp4", { type: "video/mp4" })),
+  raw: uploadRaw(mp4Bytes), headers: uploadHeaders(),
   headers: { "content-length": String(60 * 1024 * 1024) } });
 check("oversize declared length rejected 413", r.status === 413 && /50MB/.test(r.data.error), JSON.stringify(r.data));
 env.__fetch = async () => { throw new Error("offline in tests"); };
+r = await call("POST", "/api/reels/upload", { cookie: rinaC, raw: uploadRaw(mp4Bytes),
+  headers: uploadHeaders("my clip.mp4", "amar video", { "x-upload-id": "test-upload-1" }) });
+check("auto-retry duplicate upload-id returns same reel, no dupe row",
+  r.status === 200 && r.data.duplicate === true &&
+  sqlite.prepare("SELECT COUNT(*) AS n FROM reels WHERE embed_url=?").get("https://files.catbox.moe/abc123.mp4").n === 1,
+  JSON.stringify(r.data));
+r = await call("POST", "/api/reels/upload/register", { cookie: rinaC,
+  body: { url: "https://files.catbox.moe/reg123.mp4", caption: "registered", uploadId: "test-register-1" } });
+check("register host URL stores tiny row only", r.status === 201 && r.data.reel.caption === "registered" &&
+  kvStore.size === kvBefore, JSON.stringify(r.data));
+r = await call("POST", "/api/reels/upload/register", { cookie: rinaC,
+  body: { url: "https://evil.example/x.mp4", caption: "x" } });
+check("register rejects non-allowlist host", r.status === 400);
+r = await call("POST", "/api/reels/upload/register", { body: { url: "https://files.catbox.moe/reg123.mp4" } });
+check("guest cannot register upload", r.status === 401);
 check("upload UI: member Upload button + sheet + progress",
   appJs.includes('id="upload-reel-btn"') && appJs.includes("openUploadReel") &&
   appJs.includes("/api/reels/upload") && appJs.includes("xhr.upload.onprogress") &&
+  appJs.includes("retrying once automatically") && appJs.includes("X-Upload-Id") &&
+  appJs.includes("xhr.send(f)") && appJs.includes("saving on video server") &&
   appJs.includes('accept="video/mp4,video/webm,.mp4,.webm"') &&
   cssText.includes(".upload-progress span{"));
 

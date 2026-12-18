@@ -1715,37 +1715,59 @@ function openUploadReel(onDone) {
     const status = bd.querySelector("#upload-status");
     prog.hidden = false; status.hidden = false;
     bar.style.width = "0%"; status.textContent = "Uploading… 0%";
-    const fd = new FormData();
-    fd.append("video", f);
-    fd.append("caption", bd.querySelector("#upload-caption").value.trim());
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/reels/upload");
-    xhr.withCredentials = true;
-    xhr.upload.onprogress = (ev) => {
-      if (!ev.lengthComputable) { status.textContent = "Uploading…"; return; }
-      const pct = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
-      bar.style.width = pct + "%";
-      status.textContent = pct >= 99 ? "Finishing…" : `Uploading… ${pct}%`;
-    };
-    xhr.onload = () => {
-      let d = {}; try { d = JSON.parse(xhr.responseText); } catch {}
-      if (xhr.status >= 200 && xhr.status < 300 && d.reel) {
-        bar.style.width = "100%"; status.textContent = "Done ✓";
-        if (objectUrl) URL.revokeObjectURL(objectUrl);
-        closeOverlay();
-        toast("Video uploaded ✓");
-        knownReelsTotal = null;
-        if (typeof onDone === "function") onDone(d.reel); else openReel(d.reel.id);
-      } else {
+    const caption = bd.querySelector("#upload-caption").value.trim();
+    const uploadId = (crypto.randomUUID ? crypto.randomUUID() :
+      "up-" + Date.now() + "-" + Math.random().toString(16).slice(2));
+    let attempt = 0;
+    const sendOnce = () => {
+      attempt++;
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/reels/upload");
+      xhr.withCredentials = true;
+      xhr.timeout = 600000;
+      xhr.setRequestHeader("Content-Type", f.type || (f.name.toLowerCase().endsWith(".webm") ? "video/webm" : "video/mp4"));
+      xhr.setRequestHeader("X-File-Name", encodeURIComponent(f.name));
+      xhr.setRequestHeader("X-Caption", encodeURIComponent(caption));
+      xhr.setRequestHeader("X-Upload-Id", uploadId);
+      xhr.upload.onprogress = (ev) => {
+        if (!ev.lengthComputable) { status.textContent = "Uploading video…"; return; }
+        const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+        bar.style.width = pct + "%";
+        status.textContent = pct >= 100
+          ? "Video sent — saving on video server…"
+          : `Uploading video… ${pct}%`;
+      };
+      const fail = (msg) => {
+        if (attempt < 2) {
+          status.textContent = "Connection problem — retrying once automatically…";
+          bar.style.width = "0%";
+          setTimeout(sendOnce, 1200);
+          return;
+        }
         prog.hidden = true; status.hidden = true; saveBtn.disabled = false;
-        showErr(d.error || "Upload failed. Please try again.");
-      }
+        showErr(msg + " (tried twice)");
+      };
+      xhr.onload = () => {
+        let d = {}; try { d = JSON.parse(xhr.responseText); } catch {}
+        if (xhr.status >= 200 && xhr.status < 300 && d.reel) {
+          bar.style.width = "100%"; status.textContent = "Done ✓";
+          if (objectUrl) URL.revokeObjectURL(objectUrl);
+          closeOverlay();
+          toast("Video uploaded ✓");
+          knownReelsTotal = null;
+          if (typeof onDone === "function") onDone(d.reel); else openReel(d.reel.id);
+        } else if (xhr.status === 502 || xhr.status === 503 || xhr.status === 504) {
+          fail(d.error || "Upload failed at video server stage. Please try again.");
+        } else {
+          prog.hidden = true; status.hidden = true; saveBtn.disabled = false;
+          showErr(d.error || `Upload failed (server replied ${xhr.status}). Please try again.`);
+        }
+      };
+      xhr.onerror = () => fail("Network problem during upload stage: sending video. Please try again.");
+      xhr.ontimeout = () => fail("Upload timed out at sending stage. Please try again on Wi-Fi.");
+      xhr.send(f); // raw file body — server streams it, never buffers whole
     };
-    xhr.onerror = () => {
-      prog.hidden = true; status.hidden = true; saveBtn.disabled = false;
-      showErr("Network problem during upload. Please try again.");
-    };
-    xhr.send(fd);
+    sendOnce();
   };
 }
 

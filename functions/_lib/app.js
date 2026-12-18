@@ -549,6 +549,7 @@ async function ensureSchema(env) {
         "ALTER TABLE posts ADD COLUMN photo_width INTEGER",
         "ALTER TABLE posts ADD COLUMN photo_height INTEGER",
         "ALTER TABLE reels ADD COLUMN views INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE reels ADD COLUMN upload_key TEXT",
         "ALTER TABLE messages ADD COLUMN photo_id TEXT",
         "ALTER TABLE messages ADD COLUMN reply_to_id TEXT",
         "ALTER TABLE messages ADD COLUMN read_at INTEGER",
@@ -1119,59 +1120,137 @@ async function route(req, env, url, method, seg) {
       nextCursor: rows.length > limit && last ? `${last.created_at}_${last.id}` : null });
   }
 
-  if (method === "POST" && seg.join("/") === "reels/upload") {
-    // Member video upload with ZERO our-storage: bytes are forwarded to an
-    // anonymous external file host; only the returned direct URL + caption
-    // text row is stored in D1. Nothing is written to KV.
-    if (!(await rateLimit(env, `reelupload:${me.id}`, 10, 3600)))
-      return err(429, "Upload limit reached (10 per hour). Try later.");
+  if (method === "POST" && (seg.join("/") === "reels/upload" || seg.join("/") === "reels/upload/register")) {
+    // Member video upload, ZERO our-storage and ZERO database space for
+    // bytes: the file streams browser -> Worker -> external host without
+    // ever being buffered whole (no formData()/arrayBuffer() of the file),
+    // and D1 stores ONLY one tiny row (host URL + caption + creator text).
+    // No bytes, no base64, no thumbnail in D1 or KV.
     const MAX_VIDEO = 50 * 1024 * 1024;
+    const saveUploadedReel = async (hostUrl, caption, uploadKey) => {
+      if (uploadKey) {
+        const dup = await db.prepare(`${REEL_SELECT} WHERE r.upload_key = ? AND r.created_by = ?`)
+          .bind(me.id, uploadKey, me.id).first();
+        if (dup) return json({ reel: shapeReel(dup), duplicate: true }, 200);
+      }
+      const id = uid(), t = now();
+      const profileUrl = `${url.origin}/#/profile/${encodeURIComponent(me.username)}`;
+      const avatarUrl = me.avatar_photo_id ? `${url.origin}/api/photo/${me.avatar_photo_id}` : null;
+      await db.prepare(`INSERT INTO reels(id,embed_url,provider,creator_name,creator_profile_url,creator_avatar_url,caption,created_by,created_at,upload_key)
+        VALUES(?,?,?,?,?,?,?,?,?,?)`)
+        .bind(id, hostUrl, "direct", me.display_name || me.username, profileUrl, avatarUrl, caption, me.id, t, uploadKey || null).run();
+      const row = await db.prepare(`${REEL_SELECT} WHERE r.id = ?`).bind(me.id, id).first();
+      return json({ reel: shapeReel(row) }, 201);
+    };
+    // Register path: browser already holds a host URL (future direct-upload
+    // hosts / retry after response loss). Strict host allowlist only.
+    if (seg.join("/") === "reels/upload/register") {
+      const b = await bodyJson(req);
+      const hostUrl = clean(b.url, 300), caption = clean(b.caption, 500);
+      const uploadKey = /^[A-Za-z0-9-]{8,64}$/.test(String(b.uploadId || "")) ? String(b.uploadId) : "";
+      if (!/^https:\/\/files\.catbox\.moe\/[A-Za-z0-9._-]+\.(mp4|webm)$/.test(hostUrl))
+        return err(400, "That video link is not from the supported upload host.");
+      if (!(await rateLimit(env, `reelupload:${me.id}`, 20, 3600)))
+        return err(429, "Upload limit reached. Try later.");
+      return saveUploadedReel(hostUrl, caption, uploadKey);
+    }
+    const uploadKey = /^[A-Za-z0-9-]{8,64}$/.test(req.headers.get("x-upload-id") || "")
+      ? req.headers.get("x-upload-id") : "";
+    if (uploadKey) { // auto-retry safety: never duplicate a saved reel
+      const dup = await db.prepare(`${REEL_SELECT} WHERE r.upload_key = ? AND r.created_by = ?`)
+        .bind(me.id, uploadKey, me.id).first();
+      if (dup) { try { await req.body?.cancel(); } catch {} return json({ reel: shapeReel(dup), duplicate: true }, 200); }
+    }
+    if (!(await rateLimit(env, `reelupload:${me.id}`, 20, 3600)))
+      return err(429, "Upload limit reached (20 per hour). Try later.");
     const declared = Number(req.headers.get("content-length") || 0);
-    if (declared > MAX_VIDEO + 1024 * 1024)
+    if (!declared) return err(411, "Upload size missing. Please try again.");
+    if (declared > MAX_VIDEO)
       return err(413, "Video is too large. Maximum 50MB — please compress or trim it.");
-    let form;
-    try { form = await req.formData(); } catch { return err(400, "Upload failed. Choose an MP4 or WebM video and try again."); }
-    const file = form.get("video") || form.get("file");
-    const caption = clean(form.get("caption"), 500);
-    if (!file || typeof file === "string" || typeof file.size !== "number")
-      return err(400, "Choose a video file first.");
-    if (!file.size) return err(400, "That video file is empty.");
-    if (file.size > MAX_VIDEO)
-      return err(413, "Video is too large. Maximum 50MB — please compress or trim it.");
-    const name = String(file.name || "video.mp4").toLowerCase();
-    const ext = name.endsWith(".webm") ? "webm" : name.endsWith(".mp4") ? "mp4" : "";
-    const mimeOk = ["video/mp4", "video/webm", ""].includes(String(file.type || "").toLowerCase());
+    let fileName = "video.mp4", caption = "";
+    try { fileName = decodeURIComponent(req.headers.get("x-file-name") || "video.mp4"); } catch {}
+    try { caption = clean(decodeURIComponent(req.headers.get("x-caption") || ""), 500); } catch {}
+    const ext = fileName.toLowerCase().endsWith(".webm") ? "webm"
+      : fileName.toLowerCase().endsWith(".mp4") ? "mp4" : "";
+    const mimeOk = ["video/mp4", "video/webm", "application/octet-stream", ""]
+      .includes(String(req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase());
     if (!ext || !mimeOk)
       return err(400, "Only MP4 or WebM videos can be uploaded. MOV and other formats may not play — convert to MP4 first.");
-    // Magic-byte check so renamed files cannot slip through.
+    if (!req.body) return err(400, "Choose a video file first.");
+    // Peek only the first bytes for the magic check, then stream the rest.
+    const reader = req.body.getReader();
+    const headChunks = []; let headLen = 0;
     try {
-      const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
-      const isWebm = head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3;
-      const isMp4 = head.length >= 8 && String.fromCharCode(...head.slice(4, 8)) === "ftyp";
-      if ((ext === "webm" && !isWebm) || (ext === "mp4" && !isMp4))
-        return err(400, "That file does not look like a real MP4/WebM video.");
-    } catch { return err(400, "Could not read that video file. Try another one."); }
-    const out = new FormData();
-    out.append("reqtype", "fileupload");
-    out.append("fileToUpload", file, `dnjbook-${uid()}.${ext}`);
+      while (headLen < 12) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        headChunks.push(value); headLen += value.length;
+      }
+    } catch { return err(400, "Upload interrupted while reading the video. Please try again."); }
+    const head = new Uint8Array(Math.min(12, headLen));
+    { let o = 0; for (const c of headChunks) { const take = Math.min(c.length, 12 - o); head.set(c.subarray(0, take), o); o += take; if (o >= 12) break; } }
+    const isWebm = head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3;
+    const isMp4 = head.length >= 8 && String.fromCharCode(...head.slice(4, 8)) === "ftyp";
+    if ((ext === "webm" && !isWebm) || (ext === "mp4" && !isMp4)) {
+      try { await reader.cancel(); } catch {}
+      return err(400, "That file does not look like a real MP4/WebM video.");
+    }
+    // Hand-built multipart stream: prefix + file chunks + suffix.
+    // Nothing is buffered beyond the small head peek above.
+    const boundary = `----dnjbook${uid().replace(/-/g, "")}`;
+    const enc = new TextEncoder();
+    const prefix = enc.encode(
+      `--${boundary}\r\nContent-Disposition: form-data; name="reqtype"\r\n\r\nfileupload\r\n` +
+      `--${boundary}\r\nContent-Disposition: form-data; name="fileToUpload"; filename="dnjbook-${uid()}.${ext}"\r\n` +
+      `Content-Type: ${ext === "webm" ? "video/webm" : "video/mp4"}\r\n\r\n`);
+    const suffix = enc.encode(`\r\n--${boundary}--\r\n`);
+    let stage = 0, sent = 0;
+    const stream = new ReadableStream({
+      async pull(ctrl) {
+        try {
+          if (stage === 0) { stage = 1; ctrl.enqueue(prefix); return; }
+          if (stage === 1) {
+            stage = 2;
+            for (const c of headChunks) { sent += c.length; ctrl.enqueue(c); }
+            return;
+          }
+          if (stage === 2) {
+            const { done, value } = await reader.read();
+            if (done) { stage = 3; ctrl.enqueue(suffix); return; }
+            sent += value.length;
+            if (sent > MAX_VIDEO) { try { await reader.cancel(); } catch {} ctrl.error(new Error("too large")); return; }
+            ctrl.enqueue(value); return;
+          }
+          ctrl.close();
+        } catch (e) { ctrl.error(e); }
+      },
+      async cancel() { try { await reader.cancel(); } catch {} },
+    });
     const fn = (env && env.__fetch) || globalThis.fetch;
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 120000);
-    let hostUrl = "";
+    const timer = setTimeout(() => ctrl.abort(), 600000);
+    let hostUrl = "", hostStage = "connecting to video host";
     try {
-      const res = await fn("https://catbox.moe/user/api.php", { method: "POST", body: out, signal: ctrl.signal });
+      const init = { method: "POST", body: stream, signal: ctrl.signal,
+        headers: { "content-type": `multipart/form-data; boundary=${boundary}`,
+          "content-length": String(prefix.length + declared + suffix.length) } };
+      let res;
+      try { res = await fn("https://catbox.moe/user/api.php", { ...init, duplex: "half" }); }
+      catch (e) {
+        if (e && /duplex/i.test(String(e.message || e)))
+          res = await fn("https://catbox.moe/user/api.php", init);
+        else throw e;
+      }
+      hostStage = "waiting for video host reply";
       const text = (await res.text()).trim();
       if (res.ok && /^https:\/\/files\.catbox\.moe\/[A-Za-z0-9._-]+\.(mp4|webm)$/.test(text)) hostUrl = text;
-    } catch { /* handled below */ } finally { clearTimeout(timer); }
+      else hostStage = `video host replied ${res.status}`;
+    } catch (e) {
+      hostStage = ctrl.signal.aborted ? "video host timed out" : `connection to video host failed`;
+    } finally { clearTimeout(timer); }
     if (!hostUrl)
-      return err(502, "Upload server is busy right now. Your video was not saved — please try again in a bit.");
-    const id = uid(), t = now();
-    const profileUrl = `${url.origin}/#/profile/${encodeURIComponent(me.username)}`;
-    const avatarUrl = me.avatar_photo_id ? `${url.origin}/api/photo/${me.avatar_photo_id}` : null;
-    await db.prepare(REEL_INSERT)
-      .bind(id, hostUrl, "direct", me.display_name || me.username, profileUrl, avatarUrl, caption, me.id, t).run();
-    const row = await db.prepare(`${REEL_SELECT} WHERE r.id = ?`).bind(me.id, id).first();
-    return json({ reel: shapeReel(row) }, 201);
+      return err(502, `Upload failed at stage: ${hostStage}. Your video was not saved — please try again.`);
+    return saveUploadedReel(hostUrl, caption, uploadKey);
   }
   if (method === "POST" && seg.join("/") === "reels/bulk") {
     if (!me.is_admin) return err(403, "Admin only");

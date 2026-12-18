@@ -146,7 +146,8 @@ CREATE TABLE IF NOT EXISTS reels (
   caption TEXT NOT NULL DEFAULT '',
   views INTEGER NOT NULL DEFAULT 0,
   created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  upload_key TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_reels_created ON reels(created_at DESC, id DESC);
 

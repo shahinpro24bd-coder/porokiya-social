@@ -1101,7 +1101,7 @@ const commentHtml = (c, sending = false) => `<div class="comment${sending ? " se
    player is shown intact (no overlay/crop over its own branding).
    Only the active/nearby reel loads its player; others unload.
    ============================================================ */
-let reelsObserver = null, reelsMuted = true, reelsCursor = null, reelsLoadingMore = false;
+let reelsObserver = null, reelsMuted = true, reelsCursor = null, reelsLoadingMore = false, reelsPreloadTimer = null;
 const reelUrl = () => location.origin + location.pathname + "#/reels";
 function creatorHandle(profileUrl) {
   try {
@@ -1120,11 +1120,27 @@ function creatorAvatarHtml(r) {
   let h = 0; for (const c of r.creatorName) h = (h * 31 + c.charCodeAt(0)) % 360;
   return `<span class="avatar reel-creator-ava" style="background:hsl(${h},55%,45%)">${esc(r.creatorName.trim()[0] || "?").toUpperCase()}</span>`;
 }
+function reelPosterUrl(embedUrl) {
+  // Instant poster hotlink, zero storage: thumbnail derived client-side.
+  try {
+    const u = new URL(embedUrl);
+    if (u.hostname.includes("youtube")) {
+      const id = u.pathname.split("/").filter(Boolean).pop();
+      if (id) return `https://i.ytimg.com/vi/${encodeURIComponent(id)}/hqdefault.jpg`;
+    }
+  } catch {}
+  return "";
+}
 function reelCard(r) {
   const handle = creatorHandle(r.creatorProfileUrl);
+  const poster = reelPosterUrl(r.embedUrl);
   return `<article class="reel" data-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}">
     <div class="reel-stage">
-      <div class="reel-placeholder" aria-hidden="true"><span class="reel-play-ic">${icon("play")}</span></div>
+      <div class="reel-placeholder" aria-hidden="true">
+        ${poster ? `<img class="reel-poster" src="${esc(poster)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
+        <span class="reel-spinner" hidden></span>
+        <span class="reel-play-ic">${icon("play")}</span>
+      </div>
       <div class="reel-player"></div>
       <div class="reel-progress" hidden><span></span></div>
       <div class="reel-credit">
@@ -1183,6 +1199,9 @@ function loadReelPlayer(card, autoplay) {
     if (autoplay) playReel(card);
     return;
   }
+  const spinner = card.querySelector(".reel-spinner");
+  if (spinner && autoplay) spinner.hidden = false;
+  const ready = () => { card.classList.add("ready"); if (spinner) spinner.hidden = true; };
   const embedUrl = card.dataset.embed;
   if (card.dataset.kind === "video") {
     const v = document.createElement("video");
@@ -1194,13 +1213,15 @@ function loadReelPlayer(card, autoplay) {
       if (v.duration) { bar.hidden = false; bar.firstElementChild.style.width = (v.currentTime / v.duration * 100) + "%"; }
     });
     v.addEventListener("click", () => { v.paused ? v.play().catch(() => {}) : v.pause(); });
+    v.addEventListener("loadeddata", ready, { once: true });
     box.appendChild(v);
     if (autoplay) v.play().catch(() => {});
   } else {
     const f = document.createElement("iframe");
     f.src = autoplay ? reelAutoplaySrc({ embedUrl }) : embedUrl;
     f.title = "Reel video";
-    f.loading = "lazy";
+    f.loading = autoplay ? "eager" : "lazy";
+    f.addEventListener("load", ready, { once: true });
     f.allow = "accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen";
     f.allowFullscreen = true;
     f.referrerPolicy = "strict-origin-when-cross-origin";
@@ -1213,7 +1234,9 @@ function unloadReelPlayer(card) {
   const v = box.querySelector("video");
   if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
   box.innerHTML = "";
-  card.classList.remove("loaded", "active");
+  card.classList.remove("loaded", "active", "ready");
+  const spinner = card.querySelector(".reel-spinner");
+  if (spinner) spinner.hidden = true;
 }
 function postToPlayer(card, msg) {
   const f = card.querySelector("iframe");
@@ -1238,11 +1261,19 @@ function pauseReel(card) {
 function setActiveReel(card) {
   const cards = [...document.querySelectorAll(".reel[data-reel]")];
   const idx = cards.indexOf(card);
+  clearTimeout(reelsPreloadTimer);
   cards.forEach((c, i) => {
     if (c === card) { c.classList.add("active"); loadReelPlayer(c, true); }
-    else if (Math.abs(i - idx) === 1) { c.classList.remove("active"); pauseReel(c); loadReelPlayer(c, false); }
+    else if (i === idx - 1) { c.classList.remove("active"); pauseReel(c); } // previous kept, paused
+    else if (i === idx + 1) { c.classList.remove("active"); pauseReel(c); } // next: delayed preload below
     else unloadReelPlayer(c); // far reels: zero player, zero bandwidth
   });
+  // Preload next reel after active settles, so scrolling feels instant
+  // without competing with the active player's first load.
+  const next = cards[idx + 1];
+  if (next) reelsPreloadTimer = setTimeout(() => {
+    if (card.classList.contains("active")) loadReelPlayer(next, false);
+  }, 800);
 }
 async function loadMoreReels() {
   if (!reelsCursor || reelsLoadingMore) return;
@@ -1390,21 +1421,25 @@ function openAddReel() {
     <div class="fb-sheet add-reel-sheet">
       <div class="sheet-grab" aria-hidden="true"></div>
       <div class="sheet-head"><span class="sheet-ic grad">${icon("play")}</span>
-        <div><h3>Add reels</h3><p>Paste video links — they play here, nothing is uploaded or stored.</p></div>
+        <div><h3>Add reels</h3><p>Just paste a video link — creator and caption are detected automatically.</p></div>
         <button type="button" class="iconbtn sheet-close" aria-label="Close">${icon("x")}</button></div>
       <div class="seg add-reel-seg" style="--seg-n:2;--seg-i:0" role="tablist" aria-label="Add mode">
         <button type="button" class="active" data-reel-mode="single" role="tab" aria-selected="true">Single</button>
         <button type="button" data-reel-mode="bulk" role="tab" aria-selected="false">Bulk add</button>
       </div>
       <form id="add-reel-form" novalidate>
-        <label class="flabel" for="reel-url">Video link</label>
-        <input class="field" id="reel-url" name="url" type="url" placeholder="Paste the full video link (https://…)" required autocomplete="off">
-        <label class="flabel" for="reel-creator">Original creator name</label>
-        <input class="field" id="reel-creator" name="creatorName" maxlength="80" placeholder="Who made this video?" required autocomplete="off">
-        <label class="flabel" for="reel-profile">Creator profile link</label>
-        <input class="field" id="reel-profile" name="creatorProfileUrl" type="url" placeholder="Link to the creator's profile (https://…)" required autocomplete="off">
-        <label class="flabel" for="reel-caption">Caption <span class="field-count">optional</span></label>
-        <textarea class="field" id="reel-caption" name="caption" maxlength="500" rows="2" placeholder="Write a caption…"></textarea>
+        <label class="flabel" for="reel-url">Paste video link</label>
+        <input class="field reel-link-field" id="reel-url" name="url" type="url" placeholder="https://… just the link, that's it" required autocomplete="off">
+        <div id="reel-detected" class="reel-detected" hidden></div>
+        <details class="reel-credit-edit">
+          <summary>Edit credit <span class="field-count">optional — auto-detected if empty</span></summary>
+          <label class="flabel" for="reel-creator">Original creator name</label>
+          <input class="field" id="reel-creator" name="creatorName" maxlength="80" placeholder="Auto-detected from link" autocomplete="off">
+          <label class="flabel" for="reel-profile">Creator profile link</label>
+          <input class="field" id="reel-profile" name="creatorProfileUrl" type="url" placeholder="Auto-detected from link" autocomplete="off">
+          <label class="flabel" for="reel-caption">Caption</label>
+          <textarea class="field" id="reel-caption" name="caption" maxlength="500" rows="2" placeholder="Auto-detected from link"></textarea>
+        </details>
         <div id="reel-preview" class="reel-preview" hidden></div>
         <div id="reel-form-error" class="autherror" hidden></div>
         <div class="confirm-actions">
@@ -1416,12 +1451,11 @@ function openAddReel() {
         <label class="flabel" for="bulk-links">Video links <span class="field-count" id="bulk-count">one per line, up to 200</span></label>
         <textarea class="field bulk-links" id="bulk-links" rows="7" autocomplete="off" spellcheck="false"
           placeholder="Paste one video link per line (up to 200)&#10;https://…&#10;https://…"></textarea>
-        <p class="bulk-note">Creator below applies to every plain link (same-creator batch).
-          For mixed creators, use one line per video:<br>
-          <code>link | creator name | profile link | caption</code></p>
-        <label class="flabel" for="bulk-creator">Original creator name <span class="field-count">for plain links</span></label>
+        <p class="bulk-note">Just paste links — creator and caption are auto-detected for each one.
+          Optional override per line: <code>link | creator name | profile link | caption</code></p>
+        <label class="flabel" for="bulk-creator">Creator override <span class="field-count">optional, for all links</span></label>
         <input class="field" id="bulk-creator" maxlength="80" placeholder="Who made these videos?" autocomplete="off">
-        <label class="flabel" for="bulk-profile">Creator profile link <span class="field-count">for plain links</span></label>
+        <label class="flabel" for="bulk-profile">Creator profile override <span class="field-count">optional</span></label>
         <input class="field" id="bulk-profile" type="url" placeholder="Link to the creator's profile (https://…)" autocomplete="off">
         <label class="flabel" for="bulk-caption">Caption prefix <span class="field-count">optional, added to all</span></label>
         <input class="field" id="bulk-caption" maxlength="200" placeholder="e.g. Team training" autocomplete="off">
@@ -1463,6 +1497,10 @@ function openAddReel() {
       const d = await postJson("/api/reels/preview", { url });
       const box = bd.querySelector("#reel-preview");
       box.hidden = false;
+      const det = bd.querySelector("#reel-detected");
+      det.hidden = false;
+      det.innerHTML = `<b>${esc(d.creatorName || "Creator")}</b> · Original creator` +
+        (d.caption ? `<br><span>${esc(d.caption)}</span>` : "");
       box.innerHTML = d.kind === "video"
         ? `<video src="${esc(d.embedUrl)}" controls playsinline muted preload="metadata"></video>`
         : `<iframe src="${esc(d.embedUrl)}" title="Reel preview" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
@@ -1505,7 +1543,7 @@ function openAddReel() {
     bulkPreview.innerHTML = `<div class="bulk-preview-head">Preview — first ${Math.min(5, items.length)} of ${items.length}</div>` +
       items.slice(0, 5).map((it) => `<div class="bulk-preview-row">
         <span class="bulk-preview-url">${esc(it.url)}</span>
-        <span class="bulk-preview-creator">${esc(it.creatorName || "creator missing")}</span></div>`).join("");
+        <span class="bulk-preview-creator">${esc(it.creatorName || "auto-detect")}</span></div>`).join("");
   };
   ["#bulk-links", "#bulk-creator", "#bulk-profile", "#bulk-caption"].forEach((sel) =>
     bd.querySelector(sel).addEventListener("input", refreshBulkPreview));
@@ -1549,11 +1587,13 @@ async function viewReels(view) {
   reelsCursor = null; reelsLoadingMore = false;
   if (reelsObserver) { reelsObserver.disconnect(); reelsObserver = null; }
   view.innerHTML = `
-    <div class="reels-head">
-      <div><span class="eyebrow">${esc(APP_NAME)} · Team</span><h1>Reels</h1></div>
-      ${me.isAdmin ? `<button class="btn" id="add-reel-btn">${icon("plus")} Add reel</button>` : ""}
-    </div>
-    <div class="reels-feed" id="reels-feed">${reelSkeleton()}</div>`;
+    <div class="reels-screen">
+      <div class="reels-feed" id="reels-feed">${reelSkeleton()}</div>
+      <div class="reels-head">
+        <h1>Reels</h1>
+        ${me.isAdmin ? `<button class="reels-add" id="add-reel-btn" aria-label="Add reel">${icon("plus")}<span>Add</span></button>` : ""}
+      </div>
+    </div>`;
   const addBtn = document.getElementById("add-reel-btn");
   if (addBtn) addBtn.onclick = openAddReel;
   const d = await api("/api/reels?limit=20");

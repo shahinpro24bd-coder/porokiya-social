@@ -27,7 +27,7 @@ const PHOTOS = {
   async put(k, value, opts = {}) { kvStore.set(k, { value, metadata: opts.metadata || {} }); },
   async delete(k) { kvStore.delete(k); },
 };
-const env = { DB, PHOTOS };
+const env = { DB, PHOTOS, __fetch: async () => { throw new Error("offline in tests"); } };
 
 let passed = 0, failed = 0; const failures = [];
 function check(name, cond, extra = "") {
@@ -218,8 +218,22 @@ for (const [name, url] of [
   r = await call("POST", "/api/reels", { cookie: shahinCookie, body: reelBody(url) });
   check(`reject ${name}`, r.status === 400, JSON.stringify(r.data));
 }
-r = await call("POST", "/api/reels", { cookie: shahinCookie, body: { url: "https://youtu.be/dQw4w9WgXcQ", creatorProfileUrl: "https://example.com/x" } });
-check("creator name required for credit", r.status === 400);
+// link-only add: no creator/caption given, detection offline -> fallback credit, still posts
+r = await call("POST", "/api/reels", { cookie: shahinCookie, body: { url: "https://youtu.be/dQw4w9WgXcQ" } });
+check("link-only reel posts with fallback credit", r.status === 201 && !!r.data.reel.creatorName &&
+  !!r.data.reel.creatorProfileUrl, JSON.stringify(r.data));
+// oEmbed auto-detect: mocked official endpoint returns title/author
+env.__fetch = async (url) => String(url).includes("oembed")
+  ? { ok: true, json: async () => ({ title: "Auto Caption Title", author_name: "Auto Creator",
+      author_url: "https://example.com/@autocreator", thumbnail_url: "https://i.ytimg.com/vi/x/hqdefault.jpg" }) }
+  : { ok: false };
+r = await call("POST", "/api/reels/preview", { cookie: shahinCookie, body: { url: "https://youtu.be/autoDetect1" } });
+check("preview auto-detects creator + caption", r.status === 200 && r.data.creatorName === "Auto Creator" &&
+  r.data.caption === "Auto Caption Title" && !!r.data.thumbnailUrl, JSON.stringify(r.data));
+r = await call("POST", "/api/reels", { cookie: shahinCookie, body: { url: "https://youtu.be/autoDetect1" } });
+check("link-only add stores detected credit + caption", r.status === 201 &&
+  r.data.reel.creatorName === "Auto Creator" && r.data.reel.caption === "Auto Caption Title", JSON.stringify(r.data));
+env.__fetch = async () => { throw new Error("offline in tests"); };
 r = await call("GET", "/api/reels", { cookie: rinaCookie });
 check("team member can watch reels list", r.status === 200 && r.data.reels.some((x) => x.id === reel1));
 r = await call("POST", `/api/reels/${reel1}/like`, { cookie: rinaCookie });
@@ -239,7 +253,7 @@ r = await call("GET", "/api/reels?limit=20", { cookie: rinaCookie });
 check("reels page 1 = 20 with cursor", r.status === 200 && r.data.reels.length === 20 && !!r.data.nextCursor, JSON.stringify({ n: r.data.reels?.length, c: !!r.data.nextCursor }));
 const page1Ids = new Set(r.data.reels.map((x) => x.id));
 r = await call("GET", `/api/reels?limit=20&cursor=${encodeURIComponent(r.data.nextCursor)}`, { cookie: rinaCookie });
-check("reels page 2 = rest, no overlap", r.status === 200 && r.data.reels.length === 6 &&
+check("reels page 2 = rest, no overlap", r.status === 200 && r.data.reels.length === 8 &&
   r.data.reels.every((x) => !page1Ids.has(x.id)), JSON.stringify({ n: r.data.reels?.length }));
 r = await call("DELETE", `/api/reels/${reel1}`, { cookie: shahinCookie });
 check("admin can delete reel", r.status === 200);
@@ -258,12 +272,11 @@ r = await call("POST", "/api/reels/bulk", { cookie: shahinCookie, body: { items:
   reelBody("https://youtu.be/bulkVideo01"),                                      // duplicate in batch
   reelBody("https://cdn.example.com/clip0.mp4"),                                 // duplicate already stored
   reelBody("https://example.com/not-a-video"),                                   // unsupported link
-  { url: "https://youtu.be/noCreator01", creatorProfileUrl: "https://example.com/x" }, // no creator credit
+  { url: "https://youtu.be/noCreator01" }, // link-only, auto-detected fallback
 ] } });
-check("bulk add: added/skipped/failed summary", r.status === 201 && r.data.added === 2 &&
-  r.data.skippedDuplicates === 2 && r.data.failed.length === 2, JSON.stringify(r.data));
-check("bulk failures list url + reason", r.data.failed.every((f) => f.url && f.error) &&
-  /creator/i.test(r.data.failed[1].error), JSON.stringify(r.data.failed));
+check("bulk add: added/skipped/failed summary (link-only auto-adds)", r.status === 201 && r.data.added === 3 &&
+  r.data.skippedDuplicates === 2 && r.data.failed.length === 1, JSON.stringify(r.data));
+check("bulk failures list url + reason", r.data.failed.every((f) => f.url && f.error), JSON.stringify(r.data.failed));
 check("bulk response has no provider labels", !JSON.stringify(r.data).includes("provider"));
 r = await call("POST", "/api/reels/bulk", { cookie: shahinCookie, body: { items: [reelBody("https://youtu.be/bulkVideo01")] } });
 check("re-adding same reel is skipped, not duplicated", r.status === 200 && r.data.added === 0 && r.data.skippedDuplicates === 1);
@@ -271,7 +284,7 @@ r = await call("GET", "/api/reels?limit=20", { cookie: rinaCookie });
 check("pagination still works after bulk (page 1)", r.status === 200 && r.data.reels.length === 20 && !!r.data.nextCursor);
 check("bulk reels carry creator credit", r.data.reels.some((x) => x.creatorName === "Creator Two" && x.caption === "mixed"));
 r = await call("GET", `/api/reels?limit=20&cursor=${encodeURIComponent(r.data.nextCursor)}`, { cookie: rinaCookie });
-check("pagination still works after bulk (page 2 = 7)", r.status === 200 && r.data.reels.length === 7,
+check("pagination still works after bulk (page 2 = 10)", r.status === 200 && r.data.reels.length === 10,
   JSON.stringify({ n: r.data.reels?.length }));
 // portrait centering + stale preview regression guards (CSS/JS specificity)
 const cssText = readFileSync(root + "public/styles.css", "utf8");
@@ -281,6 +294,11 @@ check("portrait photo centered, caps removed, hidden preview really hidden",
   cssText.includes(".post-photo-wrap[hidden]{display:none"));
 check("composer clears stale preview state", appJsText.includes("clearPhoto(); // never restore a stale preview") &&
   appJsText.includes('preview.removeAttribute("src")'));
+check("reels full-screen stage + instant poster facade + delayed preload",
+  cssText.includes(".reels-screen{position:fixed;inset:0") &&
+  cssText.includes("height:100dvh") && cssText.includes("content-visibility:auto") &&
+  appJsText.includes("i.ytimg.com/vi/") && appJsText.includes("reelsPreloadTimer") &&
+  appJsText.includes('f.loading = autoplay ? "eager" : "lazy"'));
 check("reels UI has creator credit, no platform promotion labels",
   appJsText.includes("Original creator") && appJsText.includes("View profile") &&
   !/watch on (youtube|facebook|instagram|tiktok|vimeo)/i.test(appJsText));

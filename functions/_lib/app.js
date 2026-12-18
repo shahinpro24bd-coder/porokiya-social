@@ -224,15 +224,91 @@ function normalizeReelUrl(raw) {
   return null;
 }
 
-// Shared reel validation: identical allowlist/credit rules for single + bulk.
-function validateReelItem(b) {
+// Link-only add: creator + caption auto-detected server-side at add time
+// (official oEmbed first, page meta fallback). Only resulting text is
+// stored; thumbnails are hotlinks, never downloaded. Detection failure
+// never blocks posting — fallback credit values are used.
+async function fetchWithTimeout(env, url, ms = 4000) {
+  const fn = (env && env.__fetch) || globalThis.fetch;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fn(url, { signal: ctrl.signal, redirect: "follow",
+      headers: { "user-agent": "Mozilla/5.0 (compatible; dnjbook/1.0)", accept: "application/json,text/html" } });
+  } finally { clearTimeout(timer); }
+}
+const decodeEntities = (t) => String(t || "")
+  .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'")
+  .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#x27;/gi, "'");
+function handleFromUrl(u, provider) {
+  const seg = u.pathname.split("/").filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
+  const at = seg.find((x) => x.startsWith("@") && x.length > 1);
+  if (at) return at.slice(1);
+  if (provider === "instagram" && seg.length >= 3 && ["reel", "reels", "p", "tv"].includes(seg[1])) return seg[0];
+  if (provider === "facebook" && seg[0] && !["watch", "reel", "share", "profile.php"].includes(seg[0])) return seg[0];
+  return "";
+}
+async function detectReelMeta(env, rawUrl, norm) {
+  const u = parseHttpsUrl(rawUrl);
+  const handle = u ? handleFromUrl(u, norm.provider) : "";
+  const fallback = {
+    creatorName: handle || "Creator",
+    profileUrl: u ? u.href : norm.embedUrl,
+    caption: norm.provider === "file" && u
+      ? decodeURIComponent(u.pathname.split("/").pop() || "").replace(/\.(mp4|webm)$/i, "").replace(/[-_]+/g, " ").trim()
+      : "",
+    avatarUrl: null, thumbnailUrl: null,
+  };
+  try {
+    let oembed = null;
+    if (norm.provider === "youtube") {
+      const id = new URL(norm.embedUrl).pathname.split("/").pop();
+      oembed = `https://www.youtube.com/oembed?url=${encodeURIComponent("https://www.youtube.com/watch?v=" + id)}&format=json`;
+    } else if (norm.provider === "vimeo") {
+      const id = new URL(norm.embedUrl).pathname.split("/").pop();
+      oembed = `https://vimeo.com/api/oembed.json?url=${encodeURIComponent("https://vimeo.com/" + id)}`;
+    } else if (norm.provider === "tiktok" && u) {
+      oembed = `https://www.tiktok.com/oembed?url=${encodeURIComponent(u.href)}`;
+    }
+    if (oembed) {
+      const res = await fetchWithTimeout(env, oembed);
+      if (res && res.ok) {
+        const d = await res.json();
+        return {
+          creatorName: clean(decodeEntities(d.author_name), 80) || fallback.creatorName,
+          profileUrl: (parseHttpsUrl(d.author_url) || {}).href || fallback.profileUrl,
+          caption: clean(decodeEntities(d.title), 500) || fallback.caption,
+          avatarUrl: null,
+          thumbnailUrl: (parseHttpsUrl(d.thumbnail_url) || {}).href || null,
+        };
+      }
+      return fallback;
+    }
+    if ((norm.provider === "facebook" || norm.provider === "instagram") && u) {
+      const res = await fetchWithTimeout(env, u.href);
+      if (res && res.ok) {
+        const html = (await res.text()).slice(0, 300000);
+        const meta = (prop) => {
+          const m = html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]+content=["']([^"']*)["']`, "i")) ||
+                    html.match(new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+(?:property|name)=["']${prop}["']`, "i"));
+          return m ? decodeEntities(m[1]) : "";
+        };
+        const title = clean(meta("og:title"), 500);
+        const desc = clean(meta("og:description"), 500);
+        const img = meta("og:image");
+        return { ...fallback,
+          caption: desc && desc.length > title.length ? desc : title || fallback.caption,
+          thumbnailUrl: (parseHttpsUrl(img) || {}).href || null };
+      }
+    }
+  } catch { /* timeout / login wall / network: fall through to fallback */ }
+  return fallback;
+}
+// Shared reel validation: link is enough; creator/caption are optional
+// overrides, otherwise auto-detected. Identical rules single + bulk.
+async function resolveReelItem(env, b) {
   const norm = normalizeReelUrl(b && b.url);
   if (!norm) return { error: "That video link is not supported. Paste a full video link (https)." };
-  const creatorName = clean(b.creatorName, 80);
-  if (!creatorName) return { error: "Creator name is required for credit" };
-  const profile = parseHttpsUrl(b.creatorProfileUrl);
-  if (!profile || isPrivateHost(profile.hostname.toLowerCase()))
-    return { error: "Creator profile link must be a valid https link" };
   let avatarUrl = null;
   if (clean(b.creatorAvatarUrl, 1000)) {
     const av = parseHttpsUrl(b.creatorAvatarUrl);
@@ -240,17 +316,35 @@ function validateReelItem(b) {
       return { error: "Creator photo link must be a valid https link" };
     avatarUrl = av.href;
   }
-  return { norm, creatorName, profileUrl: profile.href, avatarUrl, caption: clean(b.caption, 500) };
+  const nameOverride = clean(b.creatorName, 80);
+  const captionOverride = clean(b.caption, 500);
+  let profileOverride = null;
+  if (clean(b.creatorProfileUrl, 1000)) {
+    const profile = parseHttpsUrl(b.creatorProfileUrl);
+    if (!profile || isPrivateHost(profile.hostname.toLowerCase()))
+      return { error: "Creator profile link must be a valid https link" };
+    profileOverride = profile.href;
+  }
+  const needDetect = !nameOverride || !profileOverride || !captionOverride;
+  const detected = needDetect ? await detectReelMeta(env, b.url, norm)
+    : { creatorName: "", profileUrl: "", caption: "", thumbnailUrl: null };
+  return { norm,
+    creatorName: nameOverride || detected.creatorName || "Creator",
+    profileUrl: profileOverride || detected.profileUrl,
+    avatarUrl, caption: captionOverride || detected.caption || "",
+    thumbnailUrl: detected.thumbnailUrl || null };
 }
 const REEL_INSERT = `INSERT INTO reels(id,embed_url,provider,creator_name,creator_profile_url,creator_avatar_url,caption,created_by,created_at)
   VALUES(?,?,?,?,?,?,?,?,?)`;
 const REEL_SELECT = `
   SELECT r.id, r.embed_url, r.provider, r.creator_name, r.creator_profile_url,
     r.creator_avatar_url, r.caption, r.created_at,
-    (SELECT COUNT(*) FROM reel_likes l WHERE l.reel_id = r.id) AS like_count,
-    (SELECT COUNT(*) FROM reel_comments c WHERE c.reel_id = r.id) AS comment_count,
+    COALESCE(lc.n, 0) AS like_count,
+    COALESCE(cc.n, 0) AS comment_count,
     (SELECT 1 FROM reel_likes l WHERE l.reel_id = r.id AND l.user_id = ?) AS liked
-  FROM reels r`;
+  FROM reels r
+  LEFT JOIN (SELECT reel_id, COUNT(*) AS n FROM reel_likes GROUP BY reel_id) lc ON lc.reel_id = r.id
+  LEFT JOIN (SELECT reel_id, COUNT(*) AS n FROM reel_comments GROUP BY reel_id) cc ON cc.reel_id = r.id`;
 const shapeReel = (r) => ({
   id: r.id, embedUrl: r.embed_url, kind: r.provider === "file" ? "video" : "embed",
   creatorName: r.creator_name, creatorProfileUrl: r.creator_profile_url,
@@ -696,14 +790,17 @@ async function route(req, env, url, method, seg) {
     // Validate + normalize every line first; nothing is stored for bad lines.
     const failed = [], valid = [], seen = new Set();
     let skippedDuplicates = 0;
-    for (const item of items) {
+    const resolved = [];
+    for (let i = 0; i < items.length; i += 8)
+      resolved.push(...await Promise.all(items.slice(i, i + 8).map((item) => resolveReelItem(env, item || {}))));
+    items.forEach((item, i) => {
       const url = clean(item && item.url, 1000);
-      const v = validateReelItem(item || {});
-      if (v.error) { failed.push({ url, error: v.error }); continue; }
-      if (seen.has(v.norm.embedUrl)) { skippedDuplicates++; continue; }
+      const v = resolved[i];
+      if (v.error) { failed.push({ url, error: v.error }); return; }
+      if (seen.has(v.norm.embedUrl)) { skippedDuplicates++; return; }
       seen.add(v.norm.embedUrl);
       valid.push(v);
-    }
+    });
     // Skip anything already in the library (chunked: D1 bind limit).
     const existing = new Set();
     const urls = valid.map((v) => v.norm.embedUrl);
@@ -729,15 +826,17 @@ async function route(req, env, url, method, seg) {
   if (method === "POST" && seg.join("/") === "reels/preview") {
     if (!me.is_admin) return err(403, "Admin only");
     const b = await bodyJson(req);
-    const norm = normalizeReelUrl(b.url);
-    if (!norm) return err(400, "That video link is not supported. Paste a full video link (https).");
-    return json({ embedUrl: norm.embedUrl, kind: norm.provider === "file" ? "video" : "embed" });
+    const v = await resolveReelItem(env, b);
+    if (v.error) return err(400, v.error);
+    return json({ embedUrl: v.norm.embedUrl, kind: v.norm.provider === "file" ? "video" : "embed",
+      creatorName: v.creatorName, creatorProfileUrl: v.profileUrl,
+      caption: v.caption, thumbnailUrl: v.thumbnailUrl });
   }
   if (method === "POST" && seg.join("/") === "reels") {
     if (!me.is_admin) return err(403, "Admin only");
     if (!(await rateLimit(env, `reel:${me.id}`, 100000, 3600))) return err(429, "Adding too fast, try later");
     const b = await bodyJson(req);
-    const v = validateReelItem(b);
+    const v = await resolveReelItem(env, b);
     if (v.error) return err(400, v.error);
     const id = uid(), t = now();
     await db.prepare(REEL_INSERT)

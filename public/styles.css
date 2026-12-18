@@ -1144,3 +1144,73 @@ body.overlay-open{overflow:hidden}
   .bulk-preview-row{flex-direction:column;gap:1px}
   .bulk-preview-creator{max-width:100%}
 }
+
+/* ============================================================
+   Reels v2 — true full-screen FB-style stage + speed
+   ============================================================ */
+.reels-screen{position:fixed;inset:0;z-index:45;background:#000;overflow:hidden}
+.reels-screen .reels-feed{
+  height:100dvh;min-height:0;border-radius:0;background:#000;
+  scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none;
+}
+.reels-screen .reel{height:100dvh;padding:0;contain:layout style}
+.reels-screen .reel:not(.active){content-visibility:auto;contain-intrinsic-size:100dvh}
+.reels-screen .reel.active{will-change:transform}
+.reels-screen .reel-stage{
+  width:min(480px,100%);height:100dvh;max-width:480px;aspect-ratio:auto;
+  border-radius:0;box-shadow:none;background:#000;
+}
+.reels-head{
+  position:absolute;top:calc(var(--topbar-h) + 30px);left:50%;transform:translateX(-50%);
+  width:min(480px,100%);z-index:6;display:flex;align-items:center;justify-content:space-between;
+  padding:10px 16px;margin:0;pointer-events:none;color:#fff;
+  background:linear-gradient(180deg,rgba(0,0,0,.45),transparent);
+}
+.reels-head h1{font-size:26px;font-weight:850;color:#fff;text-shadow:0 2px 12px rgba(0,0,0,.6)}
+.reels-add{pointer-events:auto;display:flex;align-items:center;gap:6px;min-height:44px;
+  padding:10px 16px;border-radius:999px;color:#fff;font-weight:800;font-size:14px;
+  background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35)}
+.reels-add svg{width:18px;height:18px}
+.reels-add:active{transform:scale(.95)}
+.reel-poster{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+.reels-screen .reel-placeholder{background:#000}
+.reels-screen .reel-play-ic{position:relative;z-index:2;backdrop-filter:none;-webkit-backdrop-filter:none;
+  background:rgba(0,0,0,.35);border-color:rgba(255,255,255,.4);animation:none}
+.reel.ready .reel-placeholder{display:none}
+.reel.loaded:not(.ready) .reel-placeholder{display:flex}
+.reel-spinner{position:absolute;z-index:3;width:44px;height:44px;border-radius:50%;
+  border:4px solid rgba(255,255,255,.3);border-top-color:#fff;animation:spin .7s linear infinite}
+.reel-spinner[hidden]{display:none}
+.reels-screen .reel-player iframe,.reels-screen .reel-player video{object-fit:cover}
+.reels-screen .reel-player{opacity:0;transition:opacity .25s ease}
+.reel.ready .reel-player{opacity:1}
+.reels-screen .reel-credit{right:76px;padding:56px 14px calc(104px + env(safe-area-inset-bottom));
+  background:linear-gradient(180deg,transparent,rgba(0,0,0,.72))}
+.reels-screen .reel-caption{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.reels-screen .reel-view-profile{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(255,255,255,.2)}
+.reels-screen .reel-rail{right:8px;bottom:calc(150px + env(safe-area-inset-bottom));gap:16px}
+.reels-screen .reel-act-ic{backdrop-filter:none;-webkit-backdrop-filter:none;
+  background:rgba(0,0,0,.32);box-shadow:none}
+.reels-screen .reels-empty{height:100dvh;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;color:#fff;background:#000;border:0;border-radius:0;box-shadow:none}
+.reels-screen .reels-empty .empty-state{color:rgba(255,255,255,.85)}
+@media(min-width:901px){
+  .reels-head{top:calc(var(--topbar-h) + 34px)}
+  .reels-screen .reel-credit{padding-bottom:28px}
+  .reels-screen .reel-rail{bottom:110px}
+}
+@media(max-width:520px){
+  .reels-screen .reel-stage{width:100%}
+  .reels-head{width:100%}
+}
+@media(prefers-reduced-motion:reduce){
+  .reels-screen .reel-player{transition:none}
+  .reel-spinner{animation-duration:1.4s}
+}
+
+.reel-link-field{font-size:16px;min-height:56px}
+.reel-detected{margin:12px 0 4px;padding:12px 14px;border-radius:16px;background:var(--surface-2);
+  border:1px solid var(--border);font-size:14px;line-height:1.5;color:var(--muted)}
+.reel-detected b{color:var(--text)}
+.reel-credit-edit{margin:10px 0 4px}
+.reel-credit-edit summary{cursor:pointer;font-weight:750;font-size:14px;color:var(--muted);padding:8px 2px;min-height:44px}

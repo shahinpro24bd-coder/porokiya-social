@@ -4,6 +4,53 @@ const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
 const $app = document.getElementById("app");
 let me = null, unreadN = 0, unreadM = 0, chatTimer = null, badgeTimer = null, feedTimer = null, feedCursor = null;
+let suggPromise = null;
+
+/* ---------- theme (dark mode) ---------- */
+function currentTheme() { return document.documentElement.dataset.theme === "dark" ? "dark" : "light"; }
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem("dnjbook-theme", t); } catch {}
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = t === "dark" ? "#0b1220" : "#1877f2";
+  document.querySelectorAll("[data-theme-toggle]").forEach((b) => {
+    b.innerHTML = icon(t === "dark" ? "sun" : "moon");
+    b.setAttribute("aria-label", t === "dark" ? "Switch to light mode" : "Switch to dark mode");
+  });
+  document.querySelectorAll(".switch[data-theme-switch]").forEach((s) => s.classList.toggle("on", t === "dark"));
+}
+function toggleTheme() { applyTheme(currentTheme() === "dark" ? "light" : "dark"); }
+
+/* ---------- inline SVG icons ---------- */
+const ICONS = {
+  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 5.9M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/>',
+  chat: '<path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12Z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01" stroke-width="2.6"/>',
+  bell: '<path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 21c1-4 4-6 7.5-6s6.5 2 7.5 6"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.6-4.6"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M19.4 4.6l-1.8 1.8M6.4 17.6l-1.8 1.8"/>',
+  moon: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z"/>',
+  settings: '<circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.06-.4.1-.8.1-1.2Z"/>',
+  shield: '<path d="M12 3 5 5.8v5.4c0 4.6 3 8 7 9.8 4-1.8 7-5.2 7-9.8V5.8Z"/><path d="m9 11.5 2.2 2.2L15.5 9.5"/>',
+  logout: '<path d="M9 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3"/><path d="m16 17 5-5-5-5M21 12H9"/>',
+  image: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10" r="1.8"/><path d="m4 18 5-5 3.5 3.5L16 13l4 4"/>',
+  like: '<path d="M7 21v-9H4v9ZM7 12l4.2-8.2c1.6 0 2.6 1.1 2.4 2.7L13 10h6.4a2 2 0 0 1 2 2.4l-1.1 6A2 2 0 0 1 18.3 20H7"/>',
+  comment: '<path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12Z"/>',
+  share: '<path d="M13 5.5 20 12l-7 6.5v-4C7 14.5 4.5 17 3 20c0-6 3.5-10.5 10-11Z"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/>',
+  back: '<path d="M19 12H5m6-7-7 7 7 7"/>',
+  send: '<path d="M21 3 10.5 13.5M21 3l-6.8 18-3.7-7.5L3 9.8Z"/>',
+  edit: '<path d="M16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1 1-4Z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="m4.5 12.5 5 5 10-11"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  mail: '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="m4 7 8 6 8-6"/>',
+  spark: '<path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4Z"/><path d="M19 16.5l.8 2.2L22 19.5l-2.2.8L19 22.5l-.8-2.2L16 19.5l2.2-.8Z"/>',
+};
+const icon = (name) =>
+  `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 function toast(msg) {
@@ -35,6 +82,8 @@ function avatarHtml(user, cls = "") {
   return `<span class="avatar ${cls}" style="background:hsl(${h},55%,45%)">${esc(name.trim()[0] || "?").toUpperCase()}</span>`;
 }
 const profileLink = (u) => `#/profile/${encodeURIComponent(u.username)}`;
+const emptyState = (ic, html) => `<div class="empty"><div class="empty-ic">${icon(ic)}</div>${html}</div>`;
+const pageHead = (title, sub = "") => `<div class="page-head"><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ""}</div>`;
 
 // Client-side photo compression: resize + JPEG until ~300KB, then upload raw bytes.
 async function uploadPhoto(file, maxDim = 1600) {
@@ -57,21 +106,27 @@ async function uploadPhoto(file, maxDim = 1600) {
 function renderAuth(mode = "login") {
   stopTimers();
   const signup = mode === "signup";
-  $app.innerHTML = `<div class="authwrap">
+  $app.innerHTML = `<div class="auth-bg"></div>
+  <button class="iconbtn auth-theme" data-theme-toggle aria-label="Toggle dark mode"></button>
+  <div class="authwrap">
     <div class="authbrand"><img class="authlogo" src="/logo.svg" alt="${esc(APP_NAME)}"><p>${esc(TAGLINE)}</p></div>
     <div class="authcard">
+      <h2>${signup ? "Create your account" : "Welcome back"}</h2>
+      <p class="sub">${signup ? "Join dnjbook — it takes a minute." : "Log in to continue to dnjbook."}</p>
       <form id="authform" novalidate>
-        ${signup ? `<input class="field" name="displayName" placeholder="Full name" maxlength="60" required>
-        <input class="field" name="username" placeholder="Username (letters, numbers, dot, _)" maxlength="20" required>
-        <input class="field" name="email" type="email" placeholder="Email" required>` :
-        `<input class="field" name="identifier" placeholder="Email or username" required>`}
-        <input class="field" name="password" type="password" placeholder="Password" minlength="8" required>
+        ${signup ? `<input class="field" name="displayName" placeholder="Full name" maxlength="60" required autocomplete="name">
+        <input class="field" name="username" placeholder="Username (letters, numbers, dot, _)" maxlength="20" required autocomplete="username">
+        <input class="field" name="email" type="email" placeholder="Email" required autocomplete="email">` :
+        `<input class="field" name="identifier" placeholder="Email or username" required autocomplete="username">`}
+        <input class="field" name="password" type="password" placeholder="Password" minlength="8" required autocomplete="${signup ? "new-password" : "current-password"}">
         <div id="autherror" class="autherror" hidden></div>
         <button class="btn" type="submit">${signup ? "Create new account" : "Log in"}</button>
       </form>
       <div class="switchline">${signup ? `Already have an account? <a id="switch">Log in</a>`
         : `New here? <a id="switch">Create new account</a>`}</div>
     </div></div>`;
+  applyTheme(currentTheme());
+  document.querySelector("[data-theme-toggle]").onclick = toggleTheme;
   document.getElementById("switch").onclick = () => renderAuth(signup ? "login" : "signup");
   document.getElementById("authform").onsubmit = async (e) => {
     e.preventDefault();
@@ -81,7 +136,7 @@ function renderAuth(mode = "login") {
     const fd = Object.fromEntries(new FormData(e.target).entries());
     try {
       const data = await postJson(signup ? "/api/auth/signup" : "/api/auth/login", fd);
-      me = data.user; unreadN = 0; unreadM = 0;
+      me = data.user; unreadN = 0; unreadM = 0; suggPromise = null;
       location.hash = "#/"; await route();
       toast(signup ? `Welcome to ${APP_NAME}, ${me.displayName}!` : `Welcome back, ${me.displayName}!`);
     } catch (err) { errBox.textContent = err.message; errBox.hidden = false; toast(err.message); btn.disabled = false; btn.textContent = btnText; }
@@ -93,41 +148,50 @@ function stopTimers() {
   if (feedTimer) { clearInterval(feedTimer); feedTimer = null; }
 }
 
-/* ---------- shell ---------- */
+/* ---------- shell: 5 tabs ---------- */
+const TABS = [
+  { key: "feed", label: "Home", ic: "home", go: "#/" },
+  { key: "friends", label: "Friends", ic: "users", go: "#/friends" },
+  { key: "messages", label: "Messages", ic: "chat", go: "#/messages", badge: "messages" },
+  { key: "notifications", label: "Alerts", ic: "bell", go: "#/notifications", badge: "notifications" },
+  { key: "profile", label: "Profile", ic: "user", go: null },
+];
+function tabBadge(t) {
+  if (!t.badge) return "";
+  const n = t.badge === "messages" ? unreadM : unreadN;
+  return `<span class="badge" data-badge="${t.badge}" ${n ? "" : "hidden"}>${n > 99 ? "99+" : n}</span>`;
+}
 function shell(active) {
-  const badge = (n) => (n > 0 ? `<span class="badge">${n > 99 ? "99+" : n}</span>` : "");
+  const tabGo = (t) => t.go || profileLink(me);
   $app.innerHTML = `
   <header class="topbar">
     <a class="logo" href="#/" aria-label="${esc(APP_NAME)} home"><img src="/logo-mark.svg" alt=""><span>dnj<b>book</b></span></a>
-    <div class="searchbox"><input id="globalsearch" placeholder="Search ${esc(APP_NAME)}" aria-label="Search"></div>
-    <nav class="topnav">
-      <a class="iconbtn ${active === "feed" ? "active" : ""}" href="#/" title="Home">🏠</a>
-      <a class="iconbtn hide-m ${active === "friends" ? "active" : ""}" href="#/friends" title="Friends">👥</a>
-      <a class="iconbtn ${active === "messages" ? "active" : ""}" href="#/messages" title="Messenger">💬<span class="badge" data-badge="messages" ${unreadM?"":"hidden"}>${unreadM>99?"99+":unreadM}</span></a>
-      <a class="iconbtn ${active === "notifications" ? "active" : ""}" href="#/notifications" title="Notifications">🔔<span class="badge" data-badge="notifications" ${unreadN?"":"hidden"}>${unreadN>99?"99+":unreadN}</span></a>
-      <a href="${profileLink(me)}" title="Your profile">${avatarHtml(me)}</a>
-    </nav>
+    <div class="searchbox">${icon("search")}<input id="globalsearch" placeholder="Search people" aria-label="Search people"></div>
+    <div class="top-actions">
+      <button class="iconbtn" data-theme-toggle aria-label="Toggle dark mode"></button>
+      <a href="${profileLink(me)}" title="Your profile" aria-label="Your profile">${avatarHtml(me)}</a>
+    </div>
   </header>
   <div class="layout">
-    <aside class="rail left">
-      <div class="menuitem" data-go="${profileLink(me)}">${avatarHtml(me, "sm")} ${esc(me.displayName)}</div>
-      <div class="menuitem" data-go="#/friends"><span class="mi">👥</span> Friends</div>
-      <div class="menuitem" data-go="#/messages"><span class="mi">💬</span> Messenger</div>
-      <div class="menuitem" data-go="#/notifications"><span class="mi">🔔</span> Notifications</div>
-      <div class="menuitem" data-go="#/settings"><span class="mi">⚙️</span> Settings</div>
-      ${me.isAdmin ? `<div class="menuitem" data-go="#/admin"><span class="mi">🛡️</span> Admin panel</div>` : ""}
-      <div class="menuitem" id="logout"><span class="mi">🚪</span> Log out</div>
-    </aside>
-    <main class="feedcol" id="view"><div class="card empty">Loading…</div></main>
-    <aside class="rail right"><h3>People you may know</h3><div id="suggestions"><div class="empty">Loading…</div></div></aside>
+    <aside class="rail left"><nav aria-label="Main tabs">
+      <div class="side-profile" data-go="${profileLink(me)}">${avatarHtml(me)}
+        <div style="min-width:0"><div class="name">${esc(me.displayName)}</div>
+        <div class="meta">@${esc(me.username)}${me.isAdmin ? " · Admin" : ""}</div></div></div>
+      ${TABS.map((t) => `<button class="tab ${active === t.key ? "active" : ""}" data-go="${tabGo(t)}" aria-label="${t.label}">${icon(t.ic)}${t.label}${tabBadge(t)}</button>`).join("")}
+      <div class="side-sep"></div>
+      <button class="tab ${active === "settings" ? "active" : ""}" data-go="#/settings">${icon("settings")}Settings</button>
+      ${me.isAdmin ? `<button class="tab ${active === "admin" ? "active" : ""}" data-go="#/admin">${icon("shield")}Admin panel</button>` : ""}
+      <button class="tab" id="logout">${icon("logout")}Log out</button>
+    </nav></aside>
+    <main class="feedcol" id="view"><div class="card"><div class="skel" style="height:22px;width:45%;margin-bottom:14px"></div><div class="skel" style="height:90px"></div></div></main>
+    <aside class="rail right"><div class="rail-card"><h3>People you may know</h3>
+      <div id="suggestions">${emptyState("spark", "Loading…")}</div></div></aside>
   </div>
-  <nav class="bottomnav">
-    <button data-go="#/" class="${active === "feed" ? "active" : ""}">🏠</button>
-    <button data-go="#/friends" class="${active === "friends" ? "active" : ""}">👥</button>
-    <button data-go="#/messages" class="${active === "messages" ? "active" : ""}">💬<span class="badge" data-badge="messages" ${unreadM?"":"hidden"}>${unreadM>99?"99+":unreadM}</span></button>
-    <button data-go="#/notifications" class="${active === "notifications" ? "active" : ""}">🔔<span class="badge" data-badge="notifications" ${unreadN?"":"hidden"}>${unreadN>99?"99+":unreadN}</span></button>
-    <button data-go="${profileLink(me)}">👤</button>
+  <nav class="bottomnav" aria-label="Main tabs">
+    ${TABS.map((t) => `<button data-go="${tabGo(t)}" class="${active === t.key ? "active" : ""}" aria-label="${t.label}">${icon(t.ic)}<span>${t.label}</span>${tabBadge(t)}</button>`).join("")}
   </nav>`;
+  applyTheme(currentTheme());
+  document.querySelector("[data-theme-toggle]").onclick = toggleTheme;
   document.querySelectorAll("[data-go]").forEach((el) => (el.onclick = () => (location.hash = el.dataset.go)));
   const lo = document.getElementById("logout");
   if (lo) lo.onclick = logout;
@@ -139,7 +203,7 @@ function shell(active) {
 }
 async function logout() {
   try { await postJson("/api/auth/logout"); } catch {}
-  me = null; stopTimers(); location.hash = "#/"; renderAuth("login");
+  me = null; suggPromise = null; stopTimers(); location.hash = "#/"; renderAuth("login");
 }
 function updateBadges() {
   document.querySelectorAll("[data-badge]").forEach((b) => {
@@ -163,13 +227,17 @@ async function refreshBadges() {
     if (newN && page === "notifications") route();
   } catch {}
 }
+function fetchSuggestions() {
+  if (!suggPromise) suggPromise = api("/api/users/suggestions").then((d) => d.users).catch(() => []);
+  return suggPromise;
+}
 async function loadSuggestions() {
   const box = document.getElementById("suggestions");
   if (!box) return;
-  try {
-    const { users } = await api("/api/users/suggestions");
-    box.innerHTML = users.length ? users.map(personRow).join("") : `<div class="empty">No other people yet.<br>Invite your friends!</div>`;
-  } catch { box.innerHTML = ""; }
+  const users = await fetchSuggestions();
+  if (!document.getElementById("suggestions")) return;
+  box.innerHTML = users.length ? users.map((u) => personRow(u)).join("")
+    : emptyState("users", "No other people yet.<br>Invite your friends!");
 }
 function personRow(u, actions = "") {
   return `<div class="person">${avatarHtml(u)}<div class="who">
@@ -183,16 +251,17 @@ function postCard(p) {
   return `<article class="card" data-post="${p.id}">
     <div class="post-head">${avatarHtml(p.author)}
       <div class="who"><div class="name" onclick="location.hash='${profileLink(p.author)}'">${esc(p.author.displayName)}</div>
-      <div class="meta">${timeAgo(p.createdAt)} · 🌐</div></div>
-      ${mine || me.isAdmin ? `<button class="btn ghost" style="flex:none" data-act="delete-post" title="Delete post">🗑️</button>` : ""}
+      <div class="meta">${timeAgo(p.createdAt)} · Public</div></div>
+      ${mine || me.isAdmin ? `<button class="iconbtn" data-act="delete-post" title="Delete post" aria-label="Delete post">${icon("trash")}</button>` : ""}
     </div>
     ${p.body ? `<div class="post-body">${esc(p.body)}</div>` : ""}
     ${p.photoId ? `<img class="post-photo" src="${photoUrl(p.photoId)}" alt="Post photo" loading="lazy">` : ""}
     <div class="post-stats"><span data-likecount>${p.likeCount ? `👍 ${p.likeCount}` : ""}</span>
       <span data-commentcount>${p.commentCount ? `${p.commentCount} comment${p.commentCount > 1 ? "s" : ""}` : ""}</span></div>
     <div class="post-actions">
-      <button data-act="like" class="${p.likedByMe ? "liked" : ""}">👍 Like</button>
-      <button data-act="comments">💬 Comment</button>
+      <button data-act="like" class="${p.likedByMe ? "liked" : ""}" aria-label="Like">${icon("like")}Like</button>
+      <button data-act="comments" aria-label="Comment">${icon("comment")}Comment</button>
+      <button data-act="share" aria-label="Share">${icon("share")}Share</button>
     </div>
     <div class="comments" hidden></div>
   </article>`;
@@ -200,10 +269,10 @@ function postCard(p) {
 function composerHtml() {
   return `<div class="card composer">
     <div class="composer-top">${avatarHtml(me)}
-      <textarea id="composer-text" placeholder="What's on your mind, ${esc(me.displayName.split(" ")[0])}?" maxlength="5000"></textarea></div>
+      <textarea id="composer-text" placeholder="What's on your mind, ${esc(me.displayName.split(" ")[0])}?" maxlength="5000" aria-label="Write a post"></textarea></div>
     <img class="preview" id="composer-preview" hidden alt="">
     <div class="composer-actions">
-      <button class="btn ghost" id="composer-photo-btn">🖼️ Photo</button>
+      <button class="btn ghost" id="composer-photo-btn">${icon("image")}Photo</button>
       <input type="file" id="composer-photo" accept="image/*" hidden>
       <button class="btn" id="composer-post" style="flex:1">Post</button>
     </div></div>`;
@@ -246,6 +315,10 @@ document.addEventListener("click", async (e) => {
       if (!confirm("Delete this post?")) return;
       await api(`/api/posts/${postId}`, { method: "DELETE" });
       card.remove(); toast("Post deleted");
+    } else if (btn.dataset.act === "share") {
+      const url = location.origin + location.pathname + "#/";
+      if (navigator.share) { try { await navigator.share({ title: APP_NAME, url }); } catch {} }
+      else { await navigator.clipboard.writeText(url); toast("Link copied"); }
     } else if (btn.dataset.act === "comments") {
       const box = card.querySelector(".comments");
       box.hidden = !box.hidden;
@@ -255,12 +328,12 @@ document.addEventListener("click", async (e) => {
 });
 async function loadComments(card, postId) {
   const box = card.querySelector(".comments");
-  box.innerHTML = `<div class="empty">Loading comments…</div>`;
+  box.innerHTML = emptyState("comment", "Loading comments…");
   try {
     const { comments } = await api(`/api/posts/${postId}/comments`);
     box.innerHTML = comments.map(commentHtml).join("") + `
       <form class="comment-form">${avatarHtml(me, "sm")}
-        <input placeholder="Write a comment…" maxlength="2000" required>
+        <input placeholder="Write a comment…" maxlength="2000" required aria-label="Write a comment">
         <button class="btn small" type="submit">Send</button></form>`;
     box.querySelector("form").onsubmit = async (e) => {
       e.preventDefault();
@@ -274,7 +347,7 @@ async function loadComments(card, postId) {
         cc.textContent = `${n} comment${n > 1 ? "s" : ""}`;
       } catch (err) { toast(err.message); }
     };
-  } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  } catch (err) { box.innerHTML = emptyState("comment", esc(err.message)); }
 }
 const commentHtml = (c) => `<div class="comment">${avatarHtml(c.author, "sm")}
   <div class="bubble"><div class="cname">${esc(c.author.displayName)}</div>
@@ -283,17 +356,30 @@ const commentHtml = (c) => `<div class="comment">${avatarHtml(c.author, "sm")}
 /* ---------- views ---------- */
 async function viewFeed(view) {
   feedCursor = null;
-  view.innerHTML = composerHtml() + `<div id="feedlist"><div class="card empty">Loading feed…</div></div>
+  view.innerHTML = pageHead("Home", "See what's new from your people") +
+    `<div class="stories" id="stories" hidden></div>` + composerHtml() +
+    `<div id="feedlist"><div class="card"><div class="skel" style="height:20px;width:40%;margin-bottom:12px"></div><div class="skel" style="height:110px"></div></div></div>
     <div style="text-align:center"><button class="btn gray" id="loadmore" hidden>Load more posts</button></div>`;
   wireComposer((post) => {
     const list = document.getElementById("feedlist");
     if (list.querySelector(".empty")) list.innerHTML = "";
     list.insertAdjacentHTML("afterbegin", postCard(post));
   });
+  // Stories-style row from suggestions (same cached call as the right rail).
+  fetchSuggestions().then((users) => {
+    const row = document.getElementById("stories");
+    if (!row || !users.length) return;
+    row.innerHTML = users.slice(0, 12).map((u) => `
+      <div class="story" onclick="location.hash='${profileLink(u)}'" title="${esc(u.displayName)}">
+        <span class="ring">${avatarHtml(u)}</span>
+        <span class="sname">${esc(u.displayName.split(" ")[0])}</span></div>`).join("");
+    row.hidden = false;
+  });
   const load = async () => {
     const d = await api("/api/feed" + (feedCursor ? `?cursor=${encodeURIComponent(feedCursor)}` : ""));
     const list = document.getElementById("feedlist");
-    if (!feedCursor) list.innerHTML = d.posts.length ? "" : `<div class="card empty">No posts yet.<br>Be the first to post something!</div>`;
+    if (!feedCursor) list.innerHTML = d.posts.length ? "" :
+      `<div class="card">${emptyState("spark", "No posts yet.<br>Be the first to post something!")}</div>`;
     list.insertAdjacentHTML("beforeend", d.posts.map(postCard).join(""));
     feedCursor = d.nextCursor;
     document.getElementById("loadmore").hidden = !feedCursor;
@@ -320,141 +406,10 @@ async function viewFeed(view) {
   }, 15000);
 }
 
-async function viewProfile(view, username) {
-  const d = await api(`/api/users/${encodeURIComponent(username)}`);
-  const u = d.user, rel = d.relationship;
-  const coverStyle = u.coverPhotoId ? ` style="background-image:url(${photoUrl(u.coverPhotoId)})"` : "";
-  let actions = "";
-  if (rel.isMe) actions = `<button class="btn" onclick="location.hash='#/settings'">✏️ Edit profile</button>`;
-  else {
-    if (rel.friendStatus === "none") actions += `<button class="btn" id="p-friend">➕ Add friend</button>`;
-    if (rel.friendStatus === "outgoing") actions += `<button class="btn gray" id="p-unfriend">Request sent · Cancel</button>`;
-    if (rel.friendStatus === "incoming") actions += `<button class="btn" id="p-accept">✅ Confirm request</button>`;
-    if (rel.friendStatus === "friends") actions += `<button class="btn gray" id="p-unfriend">👥 Friends · Remove</button>`;
-    actions += `<button class="btn ${rel.following ? "gray" : ""}" id="p-follow">${rel.following ? "Following" : "Follow"}</button>
-      <button class="btn gray" onclick="location.hash='#/chat/${u.id}'">💬 Message</button>`;
-  }
-  view.innerHTML = `<div class="card">
-      <div class="cover"${coverStyle}></div>
-      <div class="profile-head">${avatarHtml(u, "lg")}
-        <div class="grow"><h1>${esc(u.displayName)}</h1>
-          <div class="meta">@${esc(u.username)} · ${d.counts.friends} friends · ${d.counts.followers} followers · ${d.counts.following} following</div>
-          ${u.bio ? `<div style="margin-top:6px">${esc(u.bio)}</div>` : ""}</div>
-      </div>
-      <div class="row" style="margin-top:14px">${actions}</div>
-    </div>
-    ${rel.isMe ? composerHtml() : ""}
-    <div id="profileposts">${d.posts.length ? d.posts.map(postCard).join("") : `<div class="card empty">No posts yet.</div>`}</div>`;
-  if (rel.isMe) wireComposer((post) => {
-    const list = document.getElementById("profileposts");
-    if (list.querySelector(".empty")) list.innerHTML = "";
-    list.insertAdjacentHTML("afterbegin", postCard(post));
-  });
-  const reload = () => viewProfile(view, username).catch((e) => toast(e.message));
-  const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = () => fn().then(reload).catch((e) => toast(e.message)); };
-  on("p-friend", () => postJson("/api/friends/request", { userId: u.id }));
-  on("p-accept", () => postJson("/api/friends/respond", { userId: u.id, action: "accept" }));
-  on("p-unfriend", () => api(`/api/friends/${u.id}`, { method: "DELETE" }));
-  on("p-follow", () => postJson(`/api/follow/${u.id}`));
-}
-
-async function viewFriends(view) {
-  const d = await api("/api/friends");
-  const section = (title, users, act) => `<div class="card"><h3 style="margin-top:0">${title} (${users.length})</h3>
-    ${users.length ? users.map((u) => personRow(u, act(u))).join("") : `<div class="empty">Nobody here yet.</div>`}</div>`;
-  view.innerHTML =
-    section("Friend requests", d.incoming, (u) => `<button class="btn small" data-fr="accept" data-id="${u.id}">Confirm</button>
-      <button class="btn small gray" data-fr="reject" data-id="${u.id}">Delete</button>`) +
-    section("Your friends", d.friends, (u) => `<button class="btn small gray" onclick="location.hash='#/chat/${u.id}'">💬 Message</button>
-      <button class="btn small gray" data-fr="remove" data-id="${u.id}">Remove</button>`) +
-    section("Requests sent", d.outgoing, (u) => `<button class="btn small gray" data-fr="remove" data-id="${u.id}">Cancel</button>`);
-  view.querySelectorAll("[data-fr]").forEach((b) => (b.onclick = async () => {
-    try {
-      if (b.dataset.fr === "remove") await api(`/api/friends/${b.dataset.id}`, { method: "DELETE" });
-      else await postJson("/api/friends/respond", { userId: b.dataset.id, action: b.dataset.fr });
-      await viewFriends(view);
-    } catch (e) { toast(e.message); }
-  }));
-}
-
-async function viewSearch(view, q) {
-  view.innerHTML = `<div class="card"><h3 style="margin-top:0">Results for “${esc(q)}”</h3><div id="sr">Searching…</div></div>`;
-  const { users } = await api(`/api/users/search?q=${encodeURIComponent(q)}`);
-  document.getElementById("sr").innerHTML = users.length ? users.map((u) => personRow(u)).join("")
-    : `<div class="empty">No people found for “${esc(q)}”.</div>`;
-}
-
-async function viewNotifications(view) {
-  const d = await api("/api/notifications");
-  const text = { like: "liked your post", comment: "commented on your post", friend_request: "sent you a friend request",
-    friend_accept: "accepted your friend request", follow: "started following you" };
-  view.innerHTML = `<div class="card"><h3 style="margin-top:0">Notifications</h3>
-    ${d.notifications.length ? d.notifications.map((n) => `
-      <div class="notif ${n.isRead ? "" : "unread"}" onclick="location.hash='${profileLink(n.actor)}'">
-        ${avatarHtml(n.actor)}<div style="flex:1"><b>${esc(n.actor.displayName)}</b> ${esc(text[n.type] || n.type)}
-        <div class="meta">${timeAgo(n.createdAt)}</div></div>${n.isRead ? "" : `<span class="dot"></span>`}</div>`).join("")
-      : `<div class="empty">No notifications yet.</div>`}</div>`;
-  if (d.unread) { try { await postJson("/api/notifications/read"); unreadN = 0; updateBadges(); } catch {} }
-}
-
-async function viewMessages(view) {
-  const d = await api("/api/messages/conversations");
-  view.innerHTML = `<div class="card"><h3 style="margin-top:0">Chats</h3>
-    ${d.conversations.length ? d.conversations.map((c) => `
-      <div class="person" onclick="location.hash='#/chat/${c.user.id}'">${avatarHtml(c.user)}
-        <div class="who"><div class="name">${esc(c.user.displayName)}</div>
-        <div class="meta">${esc((c.lastBody || "").slice(0, 60))} · ${timeAgo(c.lastAt)}</div></div>
-        ${c.unread ? `<span class="badge" style="position:static">${c.unread}</span>` : ""}</div>`).join("")
-      : `<div class="empty">No chats yet.<br>Open someone's profile and tap Message.</div>`}</div>`;
-}
-
-async function viewChat(view, userId) {
-  view.innerHTML = `<div class="card chatbox">
-    <div class="post-head" id="chat-head"><div class="empty">Loading chat…</div></div>
-    <div class="chatmsgs" id="chat-msgs"></div>
-    <form class="chat-form" id="chat-form"><input placeholder="Aa" maxlength="4000" required autocomplete="off">
-      <div id="autherror" class="autherror" hidden></div>
-        <button class="btn" type="submit">Send</button></form></div>`;
-  const box = document.getElementById("chat-msgs");
-  const seen = new Set(); let lastAt = 0, first = true;
-  const render = (msgs) => {
-    for (const m of msgs) {
-      if (seen.has(m.id)) continue;
-      seen.add(m.id); lastAt = Math.max(lastAt, m.createdAt);
-      box.insertAdjacentHTML("beforeend", `<div class="msg ${m.fromMe ? "mine" : ""}">${esc(m.body)}</div>`);
-    }
-    box.scrollTop = box.scrollHeight;
-  };
-  const poll = async () => {
-    if (document.hidden && !first) return;
-    const d = await api(`/api/messages/${userId}?after=${first ? 0 : Math.max(0, lastAt - 1)}`);
-    if (first) {
-      document.getElementById("chat-head").innerHTML =
-        `<button class="btn ghost" style="flex:none" onclick="location.hash='#/messages'">←</button>${avatarHtml(d.user)}
-         <div class="who"><div class="name" onclick="location.hash='${profileLink(d.user)}'">${esc(d.user.displayName)}</div>
-         <div class="meta">@${esc(d.user.username)}</div></div>`;
-      if (!d.messages.length) box.innerHTML = `<div class="empty">Say hello to ${esc(d.user.displayName)} 👋</div>`;
-      first = false; unreadM = Math.max(0, unreadM - 1);
-    }
-    render(d.messages);
-  };
-  await poll();
-  // Poll only while this chat is open and the tab is visible (free-tier friendly).
-  chatTimer = setInterval(() => poll().catch(() => {}), 2500);
-  document.getElementById("chat-form").onsubmit = async (e) => {
-    e.preventDefault();
-    const input = e.target.querySelector("input");
-    const body = input.value.trim(); if (!body) return;
-    input.value = "";
-    try { const { message } = await postJson(`/api/messages/${userId}`, { body }); render([message]); }
-    catch (err) { toast(err.message); input.value = body; }
-  };
-}
-
-async function viewSettings(view) {
-  view.innerHTML = `
-  <div class="card"><h3 style="margin-top:0">Account settings</h3>
-    <div class="meta">Username @${esc(me.username)}${me.email ? ` · ${esc(me.email)}` : ""} · Member since ${new Date(me.createdAt).toLocaleDateString()}${me.isAdmin ? " · 🛡️ Admin" : ""}</div>
+function settingsHtml() {
+  return `
+  <div class="card"><h3 style="margin-top:0">Profile</h3>
+    <div class="meta" style="margin-bottom:12px">Username @${esc(me.username)}${me.email ? ` · ${esc(me.email)}` : ""} · Member since ${new Date(me.createdAt).toLocaleDateString()}${me.isAdmin ? " · Admin" : ""}</div>
     <form id="profile-form">
       <label class="flabel">Display name</label>
       <input class="field" name="displayName" maxlength="60" value="${esc(me.displayName)}" required>
@@ -464,18 +419,24 @@ async function viewSettings(view) {
       <input class="field" type="file" id="avatar-file" accept="image/*">
       <label class="flabel">Cover photo</label>
       <input class="field" type="file" id="cover-file" accept="image/*">
-      <div id="autherror" class="autherror" hidden></div>
-        <button class="btn" type="submit">Save profile</button>
+      <button class="btn" type="submit">Save profile</button>
     </form></div>
+  <div class="card"><h3 style="margin-top:0">Appearance</h3>
+    <div class="theme-row"><div class="grow"><b>Dark mode</b><div class="meta">Easy on the eyes at night</div></div>
+      <button class="switch" data-theme-switch role="switch" aria-label="Dark mode"></button></div></div>
   <div class="card"><h3 style="margin-top:0">Change password</h3>
     <form id="password-form">
-      <input class="field" type="password" name="currentPassword" placeholder="Current password" required>
-      <input class="field" type="password" name="newPassword" placeholder="New password (min 8 characters)" minlength="8" required>
-      <div id="autherror" class="autherror" hidden></div>
-        <button class="btn" type="submit">Change password</button>
-      <div class="meta" style="margin-top:8px">Changing your password signs you out on other devices.</div>
+      <input class="field" type="password" name="currentPassword" placeholder="Current password" required autocomplete="current-password">
+      <input class="field" type="password" name="newPassword" placeholder="New password (min 8 characters)" minlength="8" required autocomplete="new-password">
+      <button class="btn" type="submit">Change password</button>
+      <div class="meta" style="margin-top:10px">Changing your password signs you out on other devices.</div>
     </form></div>
+  ${me.isAdmin ? `<div class="card"><button class="btn gray" style="width:100%" onclick="location.hash='#/admin'">Admin panel</button></div>` : ""}
   <div class="card"><button class="btn gray" id="settings-logout" style="width:100%">Log out</button></div>`;
+}
+function wireSettings() {
+  applyTheme(currentTheme());
+  document.querySelector("[data-theme-switch]").onclick = toggleTheme;
   document.getElementById("settings-logout").onclick = logout;
   document.getElementById("profile-form").onsubmit = async (e) => {
     e.preventDefault();
@@ -495,31 +456,242 @@ async function viewSettings(view) {
   document.getElementById("password-form").onsubmit = async (e) => {
     e.preventDefault();
     const btn = e.target.querySelector("button"); btn.disabled = true;
-    const errBox = document.getElementById("autherror"); errBox.hidden = true;
-    const btnText = btn.textContent; btn.textContent = signup ? "Creating account..." : "Logging in...";
+    const btnText = btn.textContent; btn.textContent = "Changing...";
     try {
       await postJson("/api/me/password", Object.fromEntries(new FormData(e.target).entries()));
       e.target.reset(); toast("Password changed");
     } catch (err) { toast(err.message); }
-    btn.disabled = false;
+    btn.disabled = false; btn.textContent = btnText;
   };
 }
 
+async function viewProfile(view, username) {
+  const d = await api(`/api/users/${encodeURIComponent(username)}`);
+  const u = d.user, rel = d.relationship;
+  const coverStyle = u.coverPhotoId ? ` style="background-image:url(${photoUrl(u.coverPhotoId)})"` : "";
+  let actions = "";
+  if (rel.isMe) actions = `<button class="btn" id="p-edit">${icon("edit")} Edit profile</button>`;
+  else {
+    if (rel.friendStatus === "none") actions += `<button class="btn" id="p-friend">Add friend</button>`;
+    if (rel.friendStatus === "outgoing") actions += `<button class="btn gray" id="p-unfriend">Request sent · Cancel</button>`;
+    if (rel.friendStatus === "incoming") actions += `<button class="btn" id="p-accept">Confirm request</button>`;
+    if (rel.friendStatus === "friends") actions += `<button class="btn gray" id="p-unfriend">Friends · Remove</button>`;
+    actions += `<button class="btn ${rel.following ? "gray" : ""}" id="p-follow">${rel.following ? "Following" : "Follow"}</button>
+      <button class="btn gray" onclick="location.hash='#/chat/${u.id}'">Message</button>`;
+  }
+  const subTabs = rel.isMe ? ["posts", "about", "settings"] : ["posts", "about"];
+  const subLabel = { posts: "Posts", about: "About", settings: "Settings" };
+  view.innerHTML = `<div class="card">
+      <div class="cover"${coverStyle}></div>
+      <div class="profile-head">${avatarHtml(u, "lg")}
+        <div class="grow"><h1>${esc(u.displayName)}</h1>
+          <div class="meta">@${esc(u.username)}</div>
+          <div class="stat-row">
+            <div class="stat"><b>${d.counts.friends}</b><span>Friends</span></div>
+            <div class="stat"><b>${d.counts.followers}</b><span>Followers</span></div>
+            <div class="stat"><b>${d.counts.following}</b><span>Following</span></div>
+          </div></div>
+      </div>
+      <div class="row" style="margin-top:16px">${actions}</div>
+    </div>
+    <div class="seg" role="tablist" aria-label="Profile sections">
+      ${subTabs.map((t, i) => `<button role="tab" data-sub="${t}" class="${i === 0 ? "active" : ""}">${subLabel[t]}</button>`).join("")}
+    </div>
+    <div id="profile-sub"></div>`;
+  const sub = document.getElementById("profile-sub");
+  const showSub = (t) => {
+    view.querySelectorAll("[data-sub]").forEach((b) => b.classList.toggle("active", b.dataset.sub === t));
+    if (t === "posts") {
+      sub.innerHTML = (rel.isMe ? composerHtml() : "") +
+        `<div id="profileposts">${d.posts.length ? d.posts.map(postCard).join("") :
+          `<div class="card">${emptyState("image", "No posts yet.")}</div>`}</div>`;
+      if (rel.isMe) wireComposer((post) => {
+        const list = document.getElementById("profileposts");
+        if (list.querySelector(".empty")) list.innerHTML = "";
+        list.insertAdjacentHTML("afterbegin", postCard(post));
+      });
+    } else if (t === "about") {
+      sub.innerHTML = `<div class="card"><h3 style="margin-top:0">About</h3>
+        ${u.bio ? `<div class="about-line">${icon("user")}<span>${esc(u.bio)}</span></div>` : ""}
+        <div class="about-line">${icon("globe")}<span>@${esc(u.username)} on ${esc(APP_NAME)}</span></div>
+        <div class="about-line">${icon("users")}<span>${d.counts.friends} friends · ${d.counts.followers} followers · ${d.counts.following} following</span></div>
+        ${u.createdAt ? `<div class="about-line">${icon("calendar")}<span>Joined ${new Date(u.createdAt).toLocaleDateString()}</span></div>` : ""}
+      </div>`;
+    } else {
+      sub.innerHTML = settingsHtml();
+      wireSettings();
+    }
+  };
+  view.querySelectorAll("[data-sub]").forEach((b) => (b.onclick = () => showSub(b.dataset.sub)));
+  showSub("posts");
+  const edit = document.getElementById("p-edit");
+  if (edit) edit.onclick = () => showSub("settings");
+  const reload = () => viewProfile(view, username).catch((e) => toast(e.message));
+  const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = () => fn().then(reload).catch((e) => toast(e.message)); };
+  on("p-friend", () => postJson("/api/friends/request", { userId: u.id }));
+  on("p-accept", () => postJson("/api/friends/respond", { userId: u.id, action: "accept" }));
+  on("p-unfriend", () => api(`/api/friends/${u.id}`, { method: "DELETE" }));
+  on("p-follow", () => postJson(`/api/follow/${u.id}`));
+}
+
+async function viewFriends(view) {
+  const d = await api("/api/friends");
+  const reqCount = d.incoming.length;
+  view.innerHTML = pageHead("Friends", "Requests, your people, and new faces") + `
+    <div class="seg" role="tablist" aria-label="Friends sections">
+      <button role="tab" data-sub="requests">Requests${reqCount ? `<span class="count">${reqCount}</span>` : ""}</button>
+      <button role="tab" data-sub="friends">Friends</button>
+      <button role="tab" data-sub="discover">Discover</button>
+    </div>
+    <div id="friends-sub"></div>`;
+  const sub = document.getElementById("friends-sub");
+  const listCard = (users, act, emptyHtml) => `<div class="card">
+    ${users.length ? users.map((u) => personRow(u, act(u))).join("") : emptyHtml}</div>`;
+  const wireActions = () => sub.querySelectorAll("[data-fr]").forEach((b) => (b.onclick = async () => {
+    try {
+      if (b.dataset.fr === "remove") await api(`/api/friends/${b.dataset.id}`, { method: "DELETE" });
+      else if (b.dataset.fr === "request") await postJson("/api/friends/request", { userId: b.dataset.id });
+      else await postJson("/api/friends/respond", { userId: b.dataset.id, action: b.dataset.fr });
+      suggPromise = null;
+      await viewFriends(view);
+    } catch (e) { toast(e.message); }
+  }));
+  const showSub = async (t) => {
+    view.querySelectorAll("[data-sub]").forEach((b) => b.classList.toggle("active", b.dataset.sub === t));
+    if (t === "requests") {
+      sub.innerHTML =
+        `<div class="card"><h3 style="margin-top:0">Friend requests (${d.incoming.length})</h3>
+          ${d.incoming.length ? d.incoming.map((u) => personRow(u,
+            `<button class="btn small" data-fr="accept" data-id="${u.id}">Confirm</button>
+             <button class="btn small gray" data-fr="reject" data-id="${u.id}">Delete</button>`)).join("")
+            : emptyState("users", "No new requests right now.")}</div>` +
+        (d.outgoing.length ? `<div class="card"><h3 style="margin-top:0">Requests sent (${d.outgoing.length})</h3>
+          ${d.outgoing.map((u) => personRow(u,
+            `<button class="btn small gray" data-fr="remove" data-id="${u.id}">Cancel</button>`)).join("")}</div>` : "");
+    } else if (t === "friends") {
+      sub.innerHTML = listCard(d.friends, (u) =>
+        `<button class="btn small" onclick="location.hash='#/chat/${u.id}'">Message</button>
+         <button class="btn small gray" data-fr="remove" data-id="${u.id}">Remove</button>`,
+        emptyState("users", "No friends yet.<br>Check the Discover tab to meet people."));
+    } else {
+      sub.innerHTML = `<div class="card">
+        <div class="searchbox" style="flex:none;max-width:none;margin-bottom:14px">${icon("search")}
+          <input id="discover-search" placeholder="Search people by name or username" aria-label="Search people"></div>
+        <h3 style="margin-top:0">People you may know</h3>
+        <div id="discover-list">${emptyState("spark", "Loading…")}</div></div>`;
+      const input = document.getElementById("discover-search");
+      input.onkeydown = (e) => {
+        if (e.key === "Enter" && input.value.trim()) location.hash = "#/search/" + encodeURIComponent(input.value.trim());
+      };
+      const users = await fetchSuggestions();
+      const box = document.getElementById("discover-list");
+      if (!box) return;
+      box.innerHTML = users.length ? users.map((u) => personRow(u,
+        `<button class="btn small" data-fr="request" data-id="${u.id}">Add friend</button>`)).join("")
+        : emptyState("spark", "No suggestions yet.<br>Invite your friends to join!");
+    }
+    wireActions();
+  };
+  view.querySelectorAll("[data-sub]").forEach((b) => (b.onclick = () => showSub(b.dataset.sub)));
+  await showSub(reqCount ? "requests" : "friends");
+}
+
+async function viewSearch(view, q) {
+  view.innerHTML = pageHead("Search", `Results for “${esc(q)}”`) +
+    `<div class="card"><div id="sr">${emptyState("search", "Searching…")}</div></div>`;
+  const { users } = await api(`/api/users/search?q=${encodeURIComponent(q)}`);
+  document.getElementById("sr").innerHTML = users.length ? users.map((u) => personRow(u)).join("")
+    : emptyState("search", `No people found for “${esc(q)}”.`);
+}
+
+async function viewNotifications(view) {
+  const d = await api("/api/notifications");
+  const text = { like: "liked your post", comment: "commented on your post", friend_request: "sent you a friend request",
+    friend_accept: "accepted your friend request", follow: "started following you" };
+  view.innerHTML = pageHead("Notifications", "Likes, comments and friend activity") + `<div class="card">
+    ${d.notifications.length ? d.notifications.map((n) => `
+      <div class="notif ${n.isRead ? "" : "unread"}" onclick="location.hash='${profileLink(n.actor)}'">
+        ${avatarHtml(n.actor)}<div style="flex:1;min-width:0"><b>${esc(n.actor.displayName)}</b> ${esc(text[n.type] || n.type)}
+        <div class="meta">${timeAgo(n.createdAt)}</div></div>${n.isRead ? "" : `<span class="dot"></span>`}</div>`).join("")
+      : emptyState("bell", "No notifications yet.<br>Activity on your posts will show up here.")}</div>`;
+  if (d.unread) { try { await postJson("/api/notifications/read"); unreadN = 0; updateBadges(); } catch {} }
+}
+
+async function viewMessages(view) {
+  const d = await api("/api/messages/conversations");
+  view.innerHTML = pageHead("Messages", "Your conversations") + `<div class="card">
+    ${d.conversations.length ? d.conversations.map((c) => `
+      <div class="person" onclick="location.hash='#/chat/${c.user.id}'">${avatarHtml(c.user)}
+        <div class="who"><div class="name">${esc(c.user.displayName)}</div>
+        <div class="meta" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc((c.lastBody || "").slice(0, 60))} · ${timeAgo(c.lastAt)}</div></div>
+        ${c.unread ? `<span class="badge" style="position:static;border:0">${c.unread}</span>` : ""}</div>`).join("")
+      : emptyState("chat", "No chats yet.<br>Open someone's profile and tap Message.")}</div>`;
+}
+
+async function viewChat(view, userId) {
+  view.innerHTML = `<div class="card chatbox">
+    <div class="post-head chat-head" id="chat-head"><div class="meta">Loading chat…</div></div>
+    <div class="chatmsgs" id="chat-msgs"></div>
+    <form class="chat-form" id="chat-form"><input placeholder="Message…" maxlength="4000" required autocomplete="off" aria-label="Message">
+      <button class="sendbtn" type="submit" aria-label="Send">${icon("send")}</button></form></div>`;
+  const box = document.getElementById("chat-msgs");
+  const seen = new Set(); let lastAt = 0, first = true;
+  const render = (msgs) => {
+    for (const m of msgs) {
+      if (seen.has(m.id)) continue;
+      seen.add(m.id); lastAt = Math.max(lastAt, m.createdAt);
+      const empty = box.querySelector(".empty"); if (empty) empty.remove();
+      box.insertAdjacentHTML("beforeend", `<div class="msg ${m.fromMe ? "mine" : ""}">${esc(m.body)}</div>`);
+    }
+    box.scrollTop = box.scrollHeight;
+  };
+  const poll = async () => {
+    if (document.hidden && !first) return;
+    const d = await api(`/api/messages/${userId}?after=${first ? 0 : Math.max(0, lastAt - 1)}`);
+    if (first) {
+      document.getElementById("chat-head").innerHTML =
+        `<button class="iconbtn" onclick="location.hash='#/messages'" aria-label="Back to messages">${icon("back")}</button>${avatarHtml(d.user)}
+         <div class="who"><div class="name" onclick="location.hash='${profileLink(d.user)}'">${esc(d.user.displayName)}</div>
+         <div class="meta">@${esc(d.user.username)}</div></div>`;
+      if (!d.messages.length) box.innerHTML = emptyState("chat", `Say hello to ${esc(d.user.displayName)} 👋`);
+      first = false; unreadM = Math.max(0, unreadM - 1); updateBadges();
+    }
+    render(d.messages);
+  };
+  await poll();
+  // Poll only while this chat is open and the tab is visible (free-tier friendly).
+  chatTimer = setInterval(() => poll().catch(() => {}), 2500);
+  document.getElementById("chat-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const input = e.target.querySelector("input");
+    const body = input.value.trim(); if (!body) return;
+    input.value = "";
+    try { const { message } = await postJson(`/api/messages/${userId}`, { body }); render([message]); }
+    catch (err) { toast(err.message); input.value = body; }
+  };
+}
+
+async function viewSettings(view) {
+  view.innerHTML = pageHead("Settings", "Profile, appearance and security") + settingsHtml();
+  wireSettings();
+}
+
 async function viewAdmin(view) {
-  if (!me.isAdmin) { view.innerHTML = `<div class="card empty">Admin only.</div>`; return; }
+  if (!me.isAdmin) { view.innerHTML = `<div class="card">${emptyState("shield", "Admin only.")}</div>`; return; }
   const [u, p] = await Promise.all([api("/api/admin/users"), api("/api/admin/posts")]);
-  view.innerHTML = `<div class="card"><h3 style="margin-top:0">Admin · Users (${u.users.length})</h3>
+  view.innerHTML = pageHead("Admin panel", "Users and recent posts") +
+    `<div class="card"><h3 style="margin-top:0">Users (${u.users.length})</h3>
     <div style="overflow-x:auto"><table class="admin"><tr><th>User</th><th>Email</th><th>Joined</th><th></th></tr>
     ${u.users.map((x) => `<tr><td><b>${esc(x.displayName)}</b><br><span class="meta">@${esc(x.username)}${x.isAdmin ? " · admin" : ""}</span></td>
       <td>${esc(x.email)}</td><td>${new Date(x.createdAt).toLocaleDateString()}</td>
       <td>${x.id === me.id ? "" : `<button class="btn small danger" data-del-user="${x.id}">Delete</button>`}</td></tr>`).join("")}
     </table></div></div>
-    <div class="card"><h3 style="margin-top:0">Admin · Recent posts (${p.posts.length})</h3>
+    <div class="card"><h3 style="margin-top:0">Recent posts (${p.posts.length})</h3>
     ${p.posts.length ? p.posts.map((x) => `<div class="person"><div class="who">
       <div><b>${esc(x.author.displayName)}</b> <span class="meta">${timeAgo(x.createdAt)}</span></div>
       <div class="meta">${esc((x.body || "(photo post)").slice(0, 120))}</div></div>
       <button class="btn small danger" data-del-post="${x.id}">Delete</button></div>`).join("")
-      : `<div class="empty">No posts yet.</div>`}</div>`;
+      : emptyState("image", "No posts yet.")}</div>`;
   view.querySelectorAll("[data-del-user]").forEach((b) => (b.onclick = async () => {
     if (!confirm("Delete this user and all their content?")) return;
     try { await api(`/api/admin/users/${b.dataset.delUser}`, { method: "DELETE" }); await viewAdmin(view); }
@@ -544,7 +716,10 @@ async function route() {
   }
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
   const page = parts[0] || "feed";
-  const active = { feed: "feed", friends: "friends", messages: "messages", chat: "messages", notifications: "notifications" }[page] || "";
+  let active = { feed: "feed", friends: "friends", messages: "messages", chat: "messages", notifications: "notifications" }[page] || "";
+  if (page === "profile" && parts[1] && parts[1].toLowerCase() === me.username.toLowerCase()) active = "profile";
+  if (page === "settings") active = "settings";
+  if (page === "admin") active = "admin";
   shell(active);
   const view = document.getElementById("view");
   try {
@@ -560,7 +735,7 @@ async function route() {
     else await viewFeed(view);
   } catch (e) {
     if (/log in/i.test(e.message)) { me = null; renderAuth("login"); return; }
-    view.innerHTML = `<div class="card empty">${esc(e.message)}</div>`;
+    view.innerHTML = `<div class="card">${emptyState("spark", esc(e.message))}</div>`;
   }
   window.scrollTo(0, 0);
 }

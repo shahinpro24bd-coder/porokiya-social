@@ -2651,5 +2651,12 @@ if (/iphone|ipad|ipod/i.test(navigator.userAgent) && !isStandalone()) {
     `<b>Install ${esc(APP_NAME)} app</b><div class="meta">Tap Share ⬆️, then “Add to Home Screen”.</div>`, null), 2500);
 }
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+  let swReloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (swReloaded || !navigator.serviceWorker.controller) return;
+    swReloaded = true; location.reload();
+  });
+  window.addEventListener("load", async () => {
+    try { const reg = await navigator.serviceWorker.register("/sw.js"); reg.update(); } catch {}
+  });
 }

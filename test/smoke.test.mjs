@@ -485,5 +485,14 @@ check("hidden tab / pagehide / route-away stop all reel audio",
   appJs.includes('addEventListener("pagehide", () => stopAllReels())') &&
   appJs.includes("stopAllReels();\n  if (reelsObserver)"));
 
+// --- reels autoplay params (per provider) ---
+check("FB autoplay=true documented param, no undocumented mute", appJs.includes('url.searchParams.set("autoplay", "true")') && appJs.includes('url.searchParams.delete("mute")') && appJs.includes('"allowfullscreen", "true"'));
+check("YT muted autoplay params", appJs.includes('url.searchParams.set("autoplay", "1"); url.searchParams.set("mute", muted ? "1" : "0")') && appJs.includes('"playsinline", "1"'));
+check("iframe allow autoplay", appJs.includes("clipboard-write; encrypted-media") && appJs.includes("f.allowFullscreen = true"));
+check("tap layer never covers FB/IG/TikTok player", appJs.includes("const controllable") && appJs.includes('["yt", "vm"].includes(reelPlayerKind(card.dataset.embed))'));
+check("sound-on blocked falls back to muted autoplay in 1.2s", appJs.includes("reelsSoundUnlocked = false; // back to muted-first") && appJs.includes("}, 1200);"));
+check("direct video muted playsInline autoplay", appJs.includes("v.autoplay = !!autoplay") && appJs.includes("v.playsInline = true"));
+check("first activation muted (per-session unlock)", appJs.includes("let reelsMuted = true, reelsSoundUnlocked = false"));
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

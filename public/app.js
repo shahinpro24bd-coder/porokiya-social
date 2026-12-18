@@ -1204,7 +1204,17 @@ function reelAutoplaySrc(r) {
     if (vid) { url.searchParams.set("loop", "1"); url.searchParams.set("playlist", vid); }
   }
   else if (kind === "vm") { url.searchParams.set("autoplay", "1"); url.searchParams.set("muted", muted ? "1" : "0"); url.searchParams.set("loop", "1"); }
-  else if (kind === "fb") { url.searchParams.set("autoplay", "1"); url.searchParams.set("mute", muted ? "1" : "0"); }
+  else if (kind === "fb") {
+    // Documented plugin params: autoplay=true starts MUTED (desktop;
+    // mobile ignores it — one tap on the player then plays with sound).
+    // Undocumented mute=1/0 can disable autoplay, so it is not sent.
+    url.searchParams.set("autoplay", "true");
+    url.searchParams.set("allowfullscreen", "true");
+    url.searchParams.set("show_text", "false");
+    if (!url.searchParams.get("width")) url.searchParams.set("width", "720");
+    if (!url.searchParams.get("height")) url.searchParams.set("height", "1280");
+    url.searchParams.delete("mute");
+  }
   return url.href;
 }
 function reloadReelIframe(card) {
@@ -1240,7 +1250,7 @@ function loadReelPlayer(card, autoplay) {
       const f = box.querySelector("iframe");
       // Players without a JS API only autoplay from their URL params, so a
       // preloaded (paused) embed must reload with autoplay params on activation.
-      if (f && !["yt", "vm"].includes(kind) && !/[?&]autoplay=1/.test(f.src)) reloadReelIframe(card);
+      if (f && !["yt", "vm"].includes(kind) && !/autoplay=(1|true)/.test(f.src)) reloadReelIframe(card);
       else playReel(card);
     }
     return;
@@ -1254,7 +1264,7 @@ function loadReelPlayer(card, autoplay) {
   const ready = () => { card.classList.add("ready"); if (spinner) spinner.hidden = true; };
   if (card.dataset.kind === "video") {
     const v = document.createElement("video");
-    v.src = embedUrl; v.playsInline = true; v.loop = true;
+    v.src = embedUrl; v.playsInline = true; v.loop = true; v.autoplay = !!autoplay; v.setAttribute("playsinline", "");
     v.muted = true; v.volume = 1; // preload always muted; activation sets real state
     v.preload = autoplay ? "auto" : "metadata";
     v.setAttribute("aria-label", "Reel video");
@@ -1276,8 +1286,20 @@ function loadReelPlayer(card, autoplay) {
       // Handshake so the player reports state (incl. muted) back to us.
       postToPlayer(card, JSON.stringify({ event: "listening", id: card.dataset.reel }));
       if (card.classList.contains("active")) sendPlayCommands(card);
+      // Sound-on autoplay blocked (paused poster): reload muted so it
+      // still auto-plays, and show the Sound pill. Never click-to-play
+      // when muted autoplay is possible.
+      if (!reelsEffectiveMuted() && ["yt", "vm"].includes(reelPlayerKind(embedUrl))) {
+        delete card.dataset.playing;
+        setTimeout(() => {
+          if (card.classList.contains("active") && !document.hidden && !card.dataset.playing) {
+            reelsSoundUnlocked = false; // back to muted-first
+            reloadReelIframe(card); syncReelSoundUI();
+          }
+        }, 1200);
+      }
     }, { once: true });
-    f.allow = "accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen";
+    f.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share; fullscreen";
     f.allowFullscreen = true;
     f.referrerPolicy = "strict-origin-when-cross-origin";
     box.appendChild(f);
@@ -1316,7 +1338,12 @@ window.addEventListener("message", (e) => {
   try { if (typeof d === "string") d = JSON.parse(d); } catch { return; }
   const active = document.querySelector(".reel.active");
   if (!active || !d || typeof d !== "object") return;
-  if (d.event === "infoDelivery" && d.info && d.info.muted === false) active.dataset.soundConfirmed = "1";
+  if (d.event === "infoDelivery" && d.info) {
+    if (d.info.muted === false) active.dataset.soundConfirmed = "1";
+    if (d.info.playerState === 1) active.dataset.playing = "1";
+  }
+  if (d.event === "onStateChange" && d.info === 1) active.dataset.playing = "1";
+  if (d.event === "play" || d.event === "playing") active.dataset.playing = "1";
   if (d.event === "volumechange" && d.data && d.data.volume > 0) active.dataset.soundConfirmed = "1";
 });
 function sendPlayCommands(card) {
@@ -1365,9 +1392,12 @@ function syncReelSoundUI() {
     const pill = card.querySelector("[data-reel-sound-pill]");
     if (pill) pill.hidden = !show;
     const tap = card.querySelector("[data-reel-tap]");
-    // Tap layer only until sound is unlocked (or autoplay blocked), then it
-    // removes itself so in-player controls work normally.
-    if (tap) tap.hidden = !(card.classList.contains("active") &&
+    // Tap layer only for players we control (yt/vm/direct). FB/IG/TikTok
+    // have no autoplay/sound API: a tap must reach their player directly
+    // (that tap plays with sound), so never cover them.
+    const controllable = card.dataset.kind === "video" ||
+      ["yt", "vm"].includes(reelPlayerKind(card.dataset.embed));
+    if (tap) tap.hidden = !(controllable && card.classList.contains("active") &&
       (reelsEffectiveMuted() || card.classList.contains("blocked")));
   });
 }
@@ -1383,9 +1413,11 @@ function applyReelSound(card) {
       if (card.classList.contains("active") && !card.dataset.soundConfirmed) reloadReelIframe(card);
     }, 600);
   } else if (card.querySelector("iframe")) {
-    // Facebook/Instagram/TikTok embeds have no sound API: reload with
-    // autoplay+mute params; in-player sound control remains available.
-    reloadReelIframe(card);
+    // Facebook/Instagram/TikTok: no sound/autoplay API and reload would
+    // restart muted. Just clear our overlays; the next tap reaches the
+    // player itself and plays with sound. If currently paused with
+    // autoplay params already set, leave the player untouched.
+    syncReelSoundUI();
   }
 }
 function setReelsMuted(muted) {

@@ -1,1 +1,8 @@
-[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"com.dnjbook.app","sha256_cert_fingerprints":["REPLACE_WITH_SHA256_FINGERPRINT_FROM_PWABUILDER_SIGNING_KEY"]}}]
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.dnjbook.app",
+        "sha256_cert_fingerprints": ["A3:AD:53:0F:A9:35:60:A5:E1:A7:E8:4C:2E:91:2D:E1:77:63:B0:8B:94:62:02:93:1B:11:38:BC:45:1D:A5:C4"]
+      }
+    }]

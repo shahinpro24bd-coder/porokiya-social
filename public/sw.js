@@ -1,6 +1,6 @@
 // dnjbook service worker: app-shell cache only.
 // API/auth/photo responses are NEVER cached — accounts and data always load live.
-const CACHE = "dnjbook-shell-v31";
+const CACHE = "dnjbook-shell-v32";
 const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/config.js",
   "/manifest.webmanifest", "/offline.html", "/logo.svg", "/logo-mark.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 
@@ -19,14 +19,13 @@ self.addEventListener("fetch", (e) => {
     e.respondWith(fetch(e.request).catch(() => caches.match("/offline.html")));
     return;
   }
-  e.respondWith(caches.match(e.request).then((hit) => {
-    const network = fetch(e.request).then((res) => {
-      if (res.ok && url.origin === location.origin) {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(e.request, copy));
-      }
-      return res;
-    }).catch(() => hit);
-    return hit || network;
-  }));
+  // Network-first for code so UI removals reach every account immediately;
+  // cache is only an offline fallback.
+  e.respondWith(fetch(e.request).then((res) => {
+    if (res.ok && url.origin === location.origin) {
+      const copy = res.clone();
+      caches.open(CACHE).then((c) => c.put(e.request, copy));
+    }
+    return res;
+  }).catch(() => caches.match(e.request)));
 });

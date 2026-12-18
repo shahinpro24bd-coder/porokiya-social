@@ -1,5 +1,6 @@
 // dnjbook API — Cloudflare Pages Functions, D1 (binding DB) + KV (binding PHOTOS).
 // All SQL is parameterized. No secrets in code.
+import RESTORE500 from "./restore500.js";
 const SESSION_DAYS = 30;
 const PBKDF2_ITERATIONS = 20000; // free Workers CPU budget; legacy hashes used 50000
 const LEGACY_PBKDF2_ITERATIONS = 50000;
@@ -502,6 +503,19 @@ function ensureSchema(env) {
         "ALTER TABLE posts ADD COLUMN photo_height INTEGER",
         "ALTER TABLE reels ADD COLUMN views INTEGER NOT NULL DEFAULT 0",
       ].map(async (q) => { try { await env.DB.prepare(q).run(); } catch {} }));
+      // One-time restore of the owner's 500 reels (removed by mistake).
+      try {
+        const c = await env.DB.prepare("SELECT COUNT(*) AS n FROM reels").first();
+        const admin = await env.DB.prepare("SELECT id FROM users WHERE is_admin=1 LIMIT 1").first();
+        if (c && c.n === 0 && admin) {
+          const t = Date.now();
+          for (let i = 0; i < RESTORE500.length; i += 50) {
+            await env.DB.batch(RESTORE500.slice(i, i + 50).map(([vid, name, profile, title], j) =>
+              env.DB.prepare("INSERT OR IGNORE INTO reels(id,embed_url,provider,creator_name,creator_profile_url,caption,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)")
+                .bind(crypto.randomUUID(), `https://www.youtube-nocookie.com/embed/${vid}?rel=0&modestbranding=1&playsinline=1&enablejsapi=1`, "youtube", name, profile, title, admin.id, t - i - j)));
+          }
+        }
+      } catch {}
     })()
       .catch((e) => { schemaReady = null; throw e; });
   }

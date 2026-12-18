@@ -60,7 +60,7 @@ function renderAuth(mode = "login") {
   $app.innerHTML = `<div class="authwrap">
     <div class="authbrand"><img class="authlogo" src="/logo.svg" alt="${esc(APP_NAME)}"><p>${esc(TAGLINE)}</p></div>
     <div class="authcard">
-      <form id="authform">
+      <form id="authform" novalidate>
         ${signup ? `<input class="field" name="displayName" placeholder="Full name" maxlength="60" required>
         <input class="field" name="username" placeholder="Username (letters, numbers, dot, _)" maxlength="20" required>
         <input class="field" name="email" type="email" placeholder="Email" required>` :

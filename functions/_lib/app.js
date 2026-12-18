@@ -155,7 +155,7 @@ async function route(req, env, url, method, seg) {
     const b = await bodyJson(req);
     const username = clean(b.username, 20), email = clean(b.email, 120).toLowerCase();
     const displayName = clean(b.displayName, 60) || username, password = typeof b.password === "string" ? b.password : "";
-    if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) return err(400, "Username must be 3-20 letters, numbers or _");
+    if (!/^[a-zA-Z0-9_.]{3,20}$/.test(username) || username.startsWith(".") || username.endsWith(".")) return err(400, "Username must be 3-20 letters, numbers, dot or _");
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err(400, "Enter a valid email");
     if (password.length < 8 || password.length > 200) return err(400, "Password must be at least 8 characters");
     const dupeName = await db.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE").bind(username).first();

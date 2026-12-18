@@ -62,10 +62,11 @@ function renderAuth(mode = "login") {
     <div class="authcard">
       <form id="authform">
         ${signup ? `<input class="field" name="displayName" placeholder="Full name" maxlength="60" required>
-        <input class="field" name="username" placeholder="Username (letters, numbers, _)" maxlength="20" required>
+        <input class="field" name="username" placeholder="Username (letters, numbers, dot, _)" maxlength="20" required>
         <input class="field" name="email" type="email" placeholder="Email" required>` :
         `<input class="field" name="identifier" placeholder="Email or username" required>`}
         <input class="field" name="password" type="password" placeholder="Password" minlength="8" required>
+        <div id="autherror" class="autherror" hidden></div>
         <button class="btn" type="submit">${signup ? "Create new account" : "Log in"}</button>
       </form>
       <div class="switchline">${signup ? `Already have an account? <a id="switch">Log in</a>`
@@ -75,13 +76,15 @@ function renderAuth(mode = "login") {
   document.getElementById("authform").onsubmit = async (e) => {
     e.preventDefault();
     const btn = e.target.querySelector("button"); btn.disabled = true;
+    const errBox = document.getElementById("autherror"); errBox.hidden = true;
+    const btnText = btn.textContent; btn.textContent = signup ? "Creating account..." : "Logging in...";
     const fd = Object.fromEntries(new FormData(e.target).entries());
     try {
       const data = await postJson(signup ? "/api/auth/signup" : "/api/auth/login", fd);
       me = data.user; unreadN = 0; unreadM = 0;
       location.hash = "#/"; await route();
       toast(signup ? `Welcome to ${APP_NAME}, ${me.displayName}!` : `Welcome back, ${me.displayName}!`);
-    } catch (err) { toast(err.message); btn.disabled = false; }
+    } catch (err) { errBox.textContent = err.message; errBox.hidden = false; toast(err.message); btn.disabled = false; btn.textContent = btnText; }
   };
 }
 function stopTimers() {
@@ -410,7 +413,8 @@ async function viewChat(view, userId) {
     <div class="post-head" id="chat-head"><div class="empty">Loading chat…</div></div>
     <div class="chatmsgs" id="chat-msgs"></div>
     <form class="chat-form" id="chat-form"><input placeholder="Aa" maxlength="4000" required autocomplete="off">
-      <button class="btn" type="submit">Send</button></form></div>`;
+      <div id="autherror" class="autherror" hidden></div>
+        <button class="btn" type="submit">Send</button></form></div>`;
   const box = document.getElementById("chat-msgs");
   const seen = new Set(); let lastAt = 0, first = true;
   const render = (msgs) => {
@@ -460,13 +464,15 @@ async function viewSettings(view) {
       <input class="field" type="file" id="avatar-file" accept="image/*">
       <label class="flabel">Cover photo</label>
       <input class="field" type="file" id="cover-file" accept="image/*">
-      <button class="btn" type="submit">Save profile</button>
+      <div id="autherror" class="autherror" hidden></div>
+        <button class="btn" type="submit">Save profile</button>
     </form></div>
   <div class="card"><h3 style="margin-top:0">Change password</h3>
     <form id="password-form">
       <input class="field" type="password" name="currentPassword" placeholder="Current password" required>
       <input class="field" type="password" name="newPassword" placeholder="New password (min 8 characters)" minlength="8" required>
-      <button class="btn" type="submit">Change password</button>
+      <div id="autherror" class="autherror" hidden></div>
+        <button class="btn" type="submit">Change password</button>
       <div class="meta" style="margin-top:8px">Changing your password signs you out on other devices.</div>
     </form></div>
   <div class="card"><button class="btn gray" id="settings-logout" style="width:100%">Log out</button></div>`;
@@ -489,6 +495,8 @@ async function viewSettings(view) {
   document.getElementById("password-form").onsubmit = async (e) => {
     e.preventDefault();
     const btn = e.target.querySelector("button"); btn.disabled = true;
+    const errBox = document.getElementById("autherror"); errBox.hidden = true;
+    const btnText = btn.textContent; btn.textContent = signup ? "Creating account..." : "Logging in...";
     try {
       await postJson("/api/me/password", Object.fromEntries(new FormData(e.target).entries()));
       e.target.reset(); toast("Password changed");

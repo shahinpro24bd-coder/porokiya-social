@@ -96,3 +96,5 @@ table.admin td,table.admin th{padding:8px 6px;border-bottom:1px solid #e4e6eb;te
   .chatbox{height:calc(100vh - 230px)}
   .cover{height:150px}
 }
+
+.autherror{background:#fee2e2;color:#b91c1c;border:1px solid #fecaca;border-radius:10px;padding:10px 12px;margin:4px 0 10px;font-size:14px;font-weight:600;text-align:center}

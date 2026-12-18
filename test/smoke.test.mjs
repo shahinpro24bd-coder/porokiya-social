@@ -768,11 +768,11 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: _headers no-cache shell/code + SW v42/assets v42",
+check("cache: _headers no-cache shell/code + SW v43/assets v43",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v42") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=42"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v43") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=43"));
 check("sw update: check on load/visible + guarded controllerchange reload",
   appJs.includes("hadController") && appJs.includes("dnjbook-sw-reload") &&
   appJs.includes("visibilitychange") && appJs.includes("reg.update()"));
@@ -845,6 +845,23 @@ check("upload UI: member Upload button + sheet + progress",
   appJs.includes("/api/reels/upload") && appJs.includes("xhr.upload.onprogress") &&
   appJs.includes('accept="video/mp4,video/webm,.mp4,.webm"') &&
   cssText.includes(".upload-progress span{"));
+
+// --- user video posting: profile + newsfeed composer ---
+r = await call("GET", `/api/users/${rinaId}/reels`);
+check("user reels public (guest) incl. upload", r.status === 200 &&
+  r.data.reels.some((x) => x.embedUrl.includes("abc123.mp4")) && r.data.total >= 1, JSON.stringify(r.data));
+r = await call("GET", "/api/users/rina/reels", { cookie: shahinC });
+check("user reels by username for other member", r.status === 200 && r.data.total >= 1);
+r = await call("GET", "/api/users/nope123/reels");
+check("user reels unknown user 404", r.status === 404);
+r = await call("GET", "/api/users/rina", { cookie: shahinC });
+check("profile payload videoCount", r.data.videoCount >= 1 && r.data.counts.videos >= 1, JSON.stringify(r.data.counts));
+check("UI: composer Video + profile Videos tab/grid/upload",
+  appJs.includes('id="composer-video-btn"') && appJs.includes("composer-video-btn\").onclick = () => openUploadReel()") &&
+  appJs.includes('"posts", "videos", "about", "settings"') && appJs.includes('"posts", "videos", "about"') &&
+  appJs.includes('id="p-upload-video"') && appJs.includes('id="profile-upload-video"') &&
+  appJs.includes("profile-video-grid") && appJs.includes("/reels`)") &&
+  appJs.includes('data-stat="videos"') && cssText.includes(".profile-video-grid{"));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

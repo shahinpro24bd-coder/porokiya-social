@@ -899,6 +899,7 @@ function composerHtml() {
     </div>
     <div class="composer-actions">
       <button type="button" class="btn ghost composer-photo-btn" id="composer-photo-btn">${icon("image")}<span>Photo</span></button>
+      <button type="button" class="btn ghost composer-video-btn" id="composer-video-btn">${icon("play")}<span>Video</span></button>
       <input type="file" id="composer-photo" accept="image/*" hidden>
       <span class="composer-count" id="composer-count" aria-hidden="true"></span>
       <button type="button" class="btn composer-post-btn" id="composer-post" disabled>Post</button>
@@ -922,6 +923,7 @@ function wireComposer(onPosted) {
   };
   text.addEventListener("input", sync); sync();
   document.getElementById("composer-photo-btn").onclick = () => fileInput.click();
+  document.getElementById("composer-video-btn").onclick = () => openUploadReel();
   const clearPhoto = () => {
     photoId = null; photoDims = null; fileInput.value = "";
     previewWrap.hidden = true;
@@ -1649,12 +1651,12 @@ function parseBulkReels(text, defaults) {
 /* Member video upload — zero our-storage: the file is forwarded by the
    server to an external host; only the direct URL row is saved. Plays
    natively (kind "video"): autoplay muted, sound tap, one-sound. */
-function openUploadReel() {
+function openUploadReel(onDone) {
   const bd = openOverlay(`
     <div class="fb-sheet add-reel-sheet upload-reel-sheet">
       <div class="sheet-grab" aria-hidden="true"></div>
       <div class="sheet-head"><span class="sheet-ic grad">${icon("upload")}</span>
-        <div><h3>Upload video</h3><p>MP4 or WebM, up to 50MB. Everyone will see it in Reels.</p></div>
+        <div><h3>Upload video</h3><p>MP4 or WebM, up to 50MB. It will show on your profile, home and Reels.</p></div>
         <button type="button" class="iconbtn sheet-close" aria-label="Close">${icon("x")}</button></div>
       <form id="upload-reel-form" novalidate>
         <label class="upload-drop" id="upload-drop">
@@ -1733,7 +1735,7 @@ function openUploadReel() {
         closeOverlay();
         toast("Video uploaded ✓");
         knownReelsTotal = null;
-        openReel(d.reel.id);
+        if (typeof onDone === "function") onDone(d.reel); else openReel(d.reel.id);
       } else {
         prog.hidden = true; status.hidden = true; saveBtn.disabled = false;
         showErr(d.error || "Upload failed. Please try again.");
@@ -2382,6 +2384,7 @@ async function viewProfile(view, username) {
   const joined = u.createdAt ? new Date(u.createdAt).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : "";
   let actions = "";
   if (rel.isMe) actions = `<button class="btn profile-main-btn" id="p-edit">${icon("edit")} Edit profile</button>
+    <button class="btn" id="p-upload-video">${icon("upload")} Upload video</button>
     <button class="btn gray" onclick="location.hash='#/'">${icon("home")} Feed</button>`;
   else {
     if (rel.friendStatus === "none") actions += `<button class="btn profile-main-btn" id="p-friend">${icon("users")} Add friend</button>`;
@@ -2398,8 +2401,8 @@ async function viewProfile(view, username) {
         `<span class="stack-ava" title="${esc(f.displayName)}" onclick="location.hash='${profileLink(f)}'">${avatarHtml(f, "sm")}</span>`).join("")}</span>
       <span class="friends-strip-text"><b>${d.counts.friends}</b> friend${d.counts.friends === 1 ? "" : "s"}${friends[0] ? ` · ${esc(friends[0].displayName.split(" ")[0])}${d.counts.friends > 1 ? ` &amp; ${d.counts.friends - 1} more` : ""}` : ""}</span>
     </div>` : "";
-  const subTabs = rel.isMe ? ["posts", "about", "settings"] : ["posts", "about"];
-  const subLabel = { posts: "Posts", about: "About", settings: "Settings" };
+  const subTabs = rel.isMe ? ["posts", "videos", "about", "settings"] : ["posts", "videos", "about"];
+  const subLabel = { posts: "Posts", videos: "Videos", about: "About", settings: "Settings" };
   view.innerHTML = `<div class="profile-hero">
       <div class="cover${u.coverPhotoId ? " has-photo" : ""}"${coverStyle} ${u.coverPhotoId ? `data-cover-view role="button" aria-label="See cover photo"` : ""}><span class="cover-shade"></span>
         ${rel.isMe ? `<button type="button" class="edit-cover-btn" data-edit-cover aria-label="Edit cover photo">${icon("camera")}<span>Edit cover photo</span></button>` : ""}
@@ -2427,6 +2430,7 @@ async function viewProfile(view, username) {
           <button type="button" class="stat" data-stat="followers"><b>${d.counts.followers}</b><span>Followers</span></button>
           <button type="button" class="stat" data-stat="following"><b>${d.counts.following}</b><span>Following</span></button>
           <button type="button" class="stat" data-stat="posts"><b>${d.counts.posts ?? d.posts.length}</b><span>Posts</span></button>
+          <button type="button" class="stat" data-stat="videos"><b>${d.videoCount ?? d.counts.videos ?? 0}</b><span>Videos</span></button>
         </div>
         ${friendsStrip}
         <div class="row profile-actions">${actions}</div>
@@ -2464,6 +2468,26 @@ async function viewProfile(view, username) {
         if (list.querySelector(".empty")) list.innerHTML = "";
         list.insertAdjacentHTML("afterbegin", postCard(post));
       });
+    } else if (t === "videos") {
+      sub.innerHTML = `<section class="card profile-videos-card">
+        <div class="photo-grid-head"><h3>Videos</h3><span class="meta" id="profile-video-count"></span>
+        ${rel.isMe ? `<button type="button" class="btn small" id="profile-upload-video">${icon("upload")} Upload video</button>` : ""}</div>
+        <div id="profile-videos"><p class="meta">Loading videos…</p></div></section>`;
+      const up = document.getElementById("profile-upload-video");
+      if (up) up.onclick = () => openUploadReel(() => showSub("videos"));
+      api(`/api/users/${encodeURIComponent(u.id)}/reels`).then((vd) => {
+        const box = document.getElementById("profile-videos");
+        if (!box) return;
+        const reels = vd.reels || [];
+        document.getElementById("profile-video-count").textContent =
+          `${vd.total} video${vd.total === 1 ? "" : "s"}`;
+        box.innerHTML = reels.length
+          ? `<div class="profile-video-grid">${reels.map(homeShelfCard).join("")}</div>`
+          : emptyState("play", rel.isMe ? "No videos yet.<br>Upload your first video ✨" : "No videos yet.");
+        box.querySelectorAll("[data-open-reel]").forEach((b) =>
+          b.onclick = () => openReel(b.dataset.openReel));
+      }).catch((e) => { const box = document.getElementById("profile-videos");
+        if (box) box.innerHTML = `<p class="meta">${esc(e.message)}</p>`; });
     } else if (t === "about") {
       const row = (ic, label, value) => value ? `<div class="about-row"><span class="about-ic">${icon(ic)}</span>
         <div><span class="about-label">${label}</span><span class="about-value">${value}</span></div></div>` : "";
@@ -2484,6 +2508,7 @@ async function viewProfile(view, username) {
   view.querySelectorAll("[data-sub]").forEach((b) => (b.onclick = () => showSub(b.dataset.sub)));
   view.querySelectorAll("[data-stat]").forEach((b) => (b.onclick = () => {
     if (b.dataset.stat === "posts") showSub("posts");
+    else if (b.dataset.stat === "videos") showSub("videos");
     else if (rel.isMe) location.hash = "#/friends";
     else showSub("about");
   }));
@@ -2501,6 +2526,8 @@ async function viewProfile(view, username) {
     if (e.target.closest("[data-edit-cover]")) return;
     openPhotoViewer((rel.isMe ? me.coverPhotoId : u.coverPhotoId), u.displayName + " — cover photo");
   };
+  const pUp = document.getElementById("p-upload-video");
+  if (pUp) pUp.onclick = () => openUploadReel(() => showSub("videos"));
   const edit = document.getElementById("p-edit");
   if (edit) edit.onclick = () => showSub("settings");
   const reload = () => viewProfile(view, username).catch((e) => toast(e.message));

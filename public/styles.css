@@ -1708,3 +1708,11 @@ body::before,[data-theme="dark"] body::before{background:var(--bg)}
   overflow:hidden;margin-top:16px}
 .upload-progress span{display:block;height:100%;width:0;border-radius:999px;
   background:linear-gradient(90deg,#0084ff,#00c2ff);transition:width .2s ease}
+
+/* Profile videos + composer video button (v43) */
+.composer-video-btn{color:#e41e3f}
+.profile-videos-card .photo-grid-head{display:flex;align-items:center;gap:10px}
+.profile-videos-card .photo-grid-head .btn{margin-left:auto}
+.profile-video-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.profile-video-grid .home-reel-card{width:100%;aspect-ratio:9/16}
+@media(max-width:560px){.profile-video-grid{gap:5px}}

@@ -647,6 +647,7 @@ async function route(req, env, url, method, seg) {
   // Videos are open for everyone: guest may list reels + count a view.
   // Like/comment/add/delete and everything else still require login.
   const guestVideo = (method === "GET" && seg.join("/") === "reels") ||
+    (method === "GET" && seg[0] === "users" && seg[1] && seg[2] === "reels") ||
     (method === "POST" && seg[0] === "reels" && seg[1] && seg[2] === "view");
   if (!me && !guestVideo) return err(401, "Please log in");
   if (method === "GET" && seg.join("/") === "me") {
@@ -807,6 +808,15 @@ async function route(req, env, url, method, seg) {
     const rows = (await db.prepare("SELECT * FROM users WHERE id != ? ORDER BY created_at DESC LIMIT 8").bind(me.id).all()).results;
     return json({ users: rows.map(publicUser) });
   }
+  if (method === "GET" && seg[0] === "users" && seg[1] && seg[2] === "reels") {
+    // Public: videos this user uploaded/added (created_by), newest first.
+    const u = await db.prepare("SELECT id FROM users WHERE id=? OR username = ? COLLATE NOCASE").bind(seg[1], seg[1]).first();
+    if (!u) return err(404, "User not found");
+    const rows = (await db.prepare(`${REEL_SELECT} WHERE r.created_by=?
+      ORDER BY r.created_at DESC, r.id DESC LIMIT 60`).bind(me ? me.id : "", u.id).all()).results;
+    const total = await db.prepare("SELECT COUNT(*) AS n FROM reels WHERE created_by=?").bind(u.id).first();
+    return json({ reels: rows.map(shapeReel), total: total ? total.n : rows.length });
+  }
   if (method === "GET" && seg[0] === "users" && seg[1]) {
     const u = await db.prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE").bind(seg[1]).first();
     if (!u) return err(404, "User not found");
@@ -819,13 +829,15 @@ async function route(req, env, url, method, seg) {
       `SELECT (SELECT COUNT(*) FROM friendships WHERE status='accepted' AND (requester_id=? OR addressee_id=?)) AS friends,
               (SELECT COUNT(*) FROM follows WHERE followee_id=?) AS followers,
               (SELECT COUNT(*) FROM follows WHERE follower_id=?) AS following,
-              (SELECT COUNT(*) FROM posts WHERE user_id=?) AS posts`).bind(u.id, u.id, u.id, u.id, u.id).first();
+              (SELECT COUNT(*) FROM posts WHERE user_id=?) AS posts,
+              (SELECT COUNT(*) FROM reels WHERE created_by=?) AS videos`).bind(u.id, u.id, u.id, u.id, u.id, u.id).first();
     const friendRows = (await db.prepare(
       `SELECT u.* FROM friendships f JOIN users u
          ON u.id = CASE WHEN f.requester_id=? THEN f.addressee_id ELSE f.requester_id END
        WHERE f.status='accepted' AND (f.requester_id=? OR f.addressee_id=?)
        ORDER BY u.display_name ASC LIMIT 8`).bind(u.id, u.id, u.id).all()).results;
     return json({ user: publicUser(u), posts: posts.map(shapePost), counts,
+      videoCount: counts.videos || 0,
       friendsPreview: friendRows.map(publicUser),
       relationship: { isMe: u.id === me.id, following: !!following,
         friendStatus: !friendRow ? "none" : friendRow.status === "accepted" ? "friends"

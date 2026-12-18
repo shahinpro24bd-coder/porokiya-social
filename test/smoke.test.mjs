@@ -606,5 +606,50 @@ check("guest UI: Watch videos entry + login prompt on actions",
     appJs.includes("startReelsFreshness") && appJs.includes("30000"));
 }
 
+
+// --- PeerTube + Archive.org embeds (minimal-branding sources) ---
+for (const [name, url, expect] of [
+  ["peertube /w/", "https://peertube.example.org/w/abc123XYZ_9", "https://peertube.example.org/videos/embed/abc123XYZ_9"],
+  ["peertube /videos/watch/uuid", "https://video.example.net/videos/watch/123e4567-e89b-12d3-a456-426614174000", "https://video.example.net/videos/embed/123e4567-e89b-12d3-a456-426614174000"],
+  ["peertube embed link", "https://peertube.example.org/videos/embed/abc123XYZ_9", "https://peertube.example.org/videos/embed/abc123XYZ_9"],
+  ["archive details", "https://archive.org/details/funny-cat-video", "https://archive.org/embed/funny-cat-video"],
+  ["archive embed link", "https://archive.org/embed/funny-cat-video", "https://archive.org/embed/funny-cat-video"],
+]) {
+  r = await call("POST", "/api/reels/preview", { cookie: shahinCookie, body: { url, creatorName: "C", creatorProfileUrl: "https://example.com/c", caption: "x" } });
+  check(`normalize ${name}`, r.status === 200 && r.data.embedUrl === expect, JSON.stringify(r.data));
+}
+for (const [name, url] of [
+  ["peertube localhost", "https://localhost/w/abc123XYZ_9"],
+  ["peertube private IP", "https://192.168.1.5/w/abc123XYZ_9"],
+  ["archive no id", "https://archive.org/details/"],
+  ["random site watch path", "https://evil.example.com/watch?v=abc123"],
+]) {
+  r = await call("POST", "/api/reels", { cookie: shahinCookie, body: reelBody(url) });
+  check(`reject ${name}`, r.status === 400, JSON.stringify(r.data));
+}
+// auto-detect mocked: PeerTube oEmbed + Archive metadata
+env.__fetch = async (url) => {
+  const u = String(url);
+  if (u.includes("/services/oembed")) return { ok: true, json: async () => ({ title: "PT Title", author_name: "PT Creator", author_url: "https://peertube.example.org/a/ptcreator", thumbnail_url: "https://peertube.example.org/thumb.jpg" }) };
+  if (u.includes("archive.org/metadata/")) return { ok: true, json: async () => ({ metadata: { title: "Archive Title", creator: ["Archive Creator"] } }) };
+  return { ok: false };
+};
+r = await call("POST", "/api/reels/preview", { cookie: shahinCookie, body: { url: "https://peertube.example.org/w/ptDetect123" } });
+check("peertube oEmbed auto-detects creator + caption", r.status === 200 && r.data.creatorName === "PT Creator" && r.data.caption === "PT Title", JSON.stringify(r.data));
+r = await call("POST", "/api/reels/preview", { cookie: shahinCookie, body: { url: "https://archive.org/details/archive-detect" } });
+check("archive metadata auto-detects creator + caption", r.status === 200 && r.data.creatorName === "Archive Creator" && r.data.caption === "Archive Title" && (r.data.thumbnailUrl || "").includes("archive.org/services/img/"), JSON.stringify(r.data));
+r = await call("POST", "/api/reels/bulk", { cookie: shahinCookie, body: { items: [
+  { url: "https://peertube.example.org/w/ptBulk12345" },
+  { url: "https://archive.org/details/archive-bulk" },
+] } });
+check("bulk link-only peertube + archive added", r.status === 201 && r.data.added === 2 && r.data.failed.length === 0, JSON.stringify(r.data));
+env.__fetch = async () => { throw new Error("offline in tests"); };
+r = await call("POST", "/api/reels", { cookie: shahinCookie, body: { url: "https://archive.org/details/offline-fallback" } });
+check("archive link-only fallback still posts", r.status === 201 && !!r.data.reel.creatorName, JSON.stringify(r.data));
+check("client pt/arc player params + sound reload",
+  appJs.includes('return "pt"') && appJs.includes('return "arc"') &&
+  appJs.includes('kind === "pt"') && appJs.includes('kind === "arc"') &&
+  appJs.includes('["pt", "arc"].includes(kind)'));
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

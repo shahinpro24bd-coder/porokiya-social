@@ -263,6 +263,29 @@ function normalizeReelUrl(raw) {
     if (!/^\d{10,25}$/.test(id)) return null;
     return { provider: "tiktok", embedUrl: `https://www.tiktok.com/embed/v2/${id}` };
   }
+  if (host === "archive.org") {
+    // Minimal-branding source chosen by owner. details/<id> page or an
+    // existing embed/<id> link both normalize to the official embed.
+    const id = ["details", "embed"].includes(seg[0]) ? seg[1] || "" : "";
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(id)) return null;
+    return { provider: "archive", sourceUrl: `https://archive.org/details/${id}`,
+      embedUrl: `https://archive.org/embed/${id}` };
+  }
+  // PeerTube (federated, minimal branding): instances live on arbitrary
+  // public domains, so any public https host with a /w/<id> or
+  // /videos/watch/<uuid> path is accepted. Risk: a non-PeerTube site with
+  // a matching path would embed its own page in the player frame; mitigated
+  // by admin-only adding, https + public-host validation, and the browser
+  // cross-origin iframe sandbox. Private/local hosts are rejected.
+  if (!isPrivateHost(host) && host.includes(".")) {
+    let id = "";
+    if (seg[0] === "w") id = seg[1] || "";
+    else if (seg[0] === "videos" && ["watch", "embed"].includes(seg[1])) id = seg[2] || "";
+    if (/^[A-Za-z0-9_-]{6,64}$/.test(id)) {
+      return { provider: "peertube", sourceUrl: `https://${u.host}/w/${id}`,
+        embedUrl: `https://${u.host}/videos/embed/${id}` };
+    }
+  }
   return null;
 }
 
@@ -341,6 +364,9 @@ async function detectReelMeta(env, rawUrl, norm) {
       oembed = `https://vimeo.com/api/oembed.json?url=${encodeURIComponent("https://vimeo.com/" + id)}`;
     } else if (norm.provider === "tiktok" && u) {
       oembed = `https://www.tiktok.com/oembed?url=${encodeURIComponent(u.href)}`;
+    } else if (norm.provider === "peertube") {
+      const inst = new URL(norm.embedUrl);
+      oembed = `https://${inst.host}/services/oembed?url=${encodeURIComponent(norm.sourceUrl || u.href)}&format=json`;
     }
     if (oembed) {
       const res = await fetchWithTimeout(env, oembed);
@@ -352,6 +378,23 @@ async function detectReelMeta(env, rawUrl, norm) {
           caption: clean(decodeEntities(d.title), 500) || fallback.caption,
           avatarUrl: null,
           thumbnailUrl: (parseHttpsUrl(d.thumbnail_url) || {}).href || null,
+        };
+      }
+      return fallback;
+    }
+    if (norm.provider === "archive") {
+      const id = new URL(norm.embedUrl).pathname.split("/").pop();
+      const res = await fetchWithTimeout(env, `https://archive.org/metadata/${encodeURIComponent(id)}`);
+      if (res && res.ok) {
+        const d = await res.json();
+        const m = (d && d.metadata) || {};
+        const creator = Array.isArray(m.creator) ? m.creator[0] : m.creator;
+        return {
+          creatorName: clean(decodeEntities(creator), 80) || fallback.creatorName,
+          profileUrl: fallback.profileUrl,
+          caption: clean(decodeEntities(m.title), 500) || fallback.caption,
+          avatarUrl: null,
+          thumbnailUrl: `https://archive.org/services/img/${encodeURIComponent(id)}`,
         };
       }
       return fallback;

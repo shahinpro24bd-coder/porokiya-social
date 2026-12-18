@@ -1183,6 +1183,10 @@ function reelPosterUrl(embedUrl) {
       const id = u.pathname.split("/").filter(Boolean).pop();
       if (id) return `https://i.ytimg.com/vi/${encodeURIComponent(id)}/maxresdefault.jpg`;
     }
+    if (u.hostname === "archive.org") {
+      const id = u.pathname.split("/").filter(Boolean).pop();
+      if (id) return `https://archive.org/services/img/${encodeURIComponent(id)}`;
+    }
   } catch {}
   return "";
 }
@@ -1230,10 +1234,13 @@ function reelSkeleton() {
 // Player control without naming any platform in the UI.
 function reelPlayerKind(embedUrl) {
   try {
-    const h = new URL(embedUrl).hostname;
+    const u = new URL(embedUrl);
+    const h = u.hostname;
     if (h.includes("youtube")) return "yt";
     if (h.includes("vimeo")) return "vm";
     if (h.includes("facebook")) return "fb";
+    if (h === "archive.org" || h.endsWith(".archive.org")) return "arc";
+    if (/^\/videos\/embed\//.test(u.pathname)) return "pt"; // federated instance player
   } catch {}
   return "embed";
 }
@@ -1250,6 +1257,8 @@ function reelAutoplaySrc(r) {
     if (vid) { url.searchParams.set("loop", "1"); url.searchParams.set("playlist", vid); }
   }
   else if (kind === "vm") { url.searchParams.set("autoplay", "1"); url.searchParams.set("muted", muted ? "1" : "0"); url.searchParams.set("loop", "1"); }
+  else if (kind === "pt") { url.searchParams.set("autoplay", "1"); url.searchParams.set("muted", muted ? "1" : "0"); }
+  else if (kind === "arc") { url.searchParams.set("autoplay", "1"); url.searchParams.set("muted", muted ? "1" : "0"); }
   else if (kind === "fb") {
     // Documented plugin params: autoplay=true starts MUTED (desktop;
     // mobile ignores it — one tap on the player then plays with sound).
@@ -1460,6 +1469,10 @@ function applyReelSound(card) {
       // No confirmation the unmute landed -> reload with sound-on params.
       if (card.classList.contains("active") && !card.dataset.soundConfirmed) reloadReelIframe(card);
     }, 600);
+  } else if (["pt", "arc"].includes(kind) && card.querySelector("iframe")) {
+    // No sound API: reload the player with the new muted param so the
+    // sound tap actually unmutes (restarts that reel, like FB unmute).
+    reloadReelIframe(card);
   } else if (card.querySelector("iframe")) {
     // Facebook/Instagram/TikTok: no sound/autoplay API and reload would
     // restart muted. Just clear our overlays; the next tap reaches the
@@ -1918,6 +1931,8 @@ function homeMutedSrc(r) {
     if (vid) { url.searchParams.set("loop", "1"); url.searchParams.set("playlist", vid); }
   } else if (kind === "vm") {
     url.searchParams.set("autoplay", "1"); url.searchParams.set("muted", "1"); url.searchParams.set("loop", "1");
+  } else if (kind === "pt") {
+    url.searchParams.set("autoplay", "1"); url.searchParams.set("muted", "1");
   }
   return url.href;
 }
@@ -1940,7 +1955,7 @@ function activateHomeReel(card) {
   const kind = reelPlayerKind(card.dataset.embed);
   // Only players we can guarantee muted autoplay inline; others keep the
   // poster + tap-to-open-Reels (their tap plays with sound there).
-  if (card.dataset.kind !== "video" && !["yt", "vm"].includes(kind)) return;
+  if (card.dataset.kind !== "video" && !["yt", "vm", "pt"].includes(kind)) return;
   stopHomeReels(card);
   const box = card.querySelector(".home-video-player");
   if (!box.firstElementChild) {

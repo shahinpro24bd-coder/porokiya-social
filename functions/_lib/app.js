@@ -83,7 +83,7 @@ async function notify(env, userId, actorId, type, entityId) {
 async function bodyJson(req) { try { return await req.json(); } catch { return {}; } }
 
 const POST_SELECT = `
-  SELECT p.id, p.body, p.photo_id, p.created_at, p.user_id,
+  SELECT p.id, p.body, p.photo_id, p.photo_width, p.photo_height, p.created_at, p.user_id,
     u.username, u.display_name, u.avatar_photo_id,
     (SELECT COUNT(*) FROM reactions r WHERE r.post_id = p.id) AS reaction_count,
     (SELECT COUNT(*) FROM reactions r WHERE r.post_id = p.id AND r.type = 'like') AS like_count,
@@ -96,7 +96,8 @@ const POST_SELECT = `
     (SELECT r.type FROM reactions r WHERE r.post_id = p.id AND r.user_id = ?) AS my_reaction
   FROM posts p JOIN users u ON u.id = p.user_id`;
 const shapePost = (p) => ({
-  id: p.id, body: p.body, photoId: p.photo_id || null, createdAt: p.created_at,
+  id: p.id, body: p.body, photoId: p.photo_id || null,
+  photoWidth: p.photo_width || null, photoHeight: p.photo_height || null, createdAt: p.created_at,
   likeCount: p.like_count, commentCount: p.comment_count,
   likedByMe: p.my_reaction === "like",
   reactionCount: p.reaction_count,
@@ -136,7 +137,7 @@ const SCHEMA = [
  "CREATE TABLE IF NOT EXISTS users (\n  id TEXT PRIMARY KEY,\n  username TEXT NOT NULL UNIQUE COLLATE NOCASE,\n  email TEXT NOT NULL UNIQUE COLLATE NOCASE,\n  display_name TEXT NOT NULL,\n  password_hash TEXT NOT NULL,\n  salt TEXT NOT NULL,\n  bio TEXT NOT NULL DEFAULT '',\n  avatar_photo_id TEXT,\n  cover_photo_id TEXT,\n  is_admin INTEGER NOT NULL DEFAULT 0,\n  created_at INTEGER NOT NULL\n)",
  "CREATE TABLE IF NOT EXISTS sessions (\n  token_hash TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  expires_at INTEGER NOT NULL,\n  created_at INTEGER NOT NULL\n)",
  "CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)",
- "CREATE TABLE IF NOT EXISTS posts (\n  id TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  body TEXT NOT NULL DEFAULT '',\n  photo_id TEXT,\n  created_at INTEGER NOT NULL\n)",
+ "CREATE TABLE IF NOT EXISTS posts (\n  id TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  body TEXT NOT NULL DEFAULT '',\n  photo_id TEXT,\n  photo_width INTEGER,\n  photo_height INTEGER,\n  created_at INTEGER NOT NULL\n)",
  "CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at DESC, id DESC)",
  "CREATE INDEX IF NOT EXISTS idx_posts_user_created ON posts(user_id, created_at DESC)",
  "CREATE TABLE IF NOT EXISTS likes (\n  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  created_at INTEGER NOT NULL,\n  PRIMARY KEY (post_id, user_id)\n)",
@@ -161,6 +162,8 @@ function ensureSchema(env) {
     schemaReady = (async () => {
       await env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)));
       try { await env.DB.prepare("ALTER TABLE users ADD COLUMN last_seen_at INTEGER").run(); } catch {}
+      try { await env.DB.prepare("ALTER TABLE posts ADD COLUMN photo_width INTEGER").run(); } catch {}
+      try { await env.DB.prepare("ALTER TABLE posts ADD COLUMN photo_height INTEGER").run(); } catch {}
     })()
       .catch((e) => { schemaReady = null; throw e; });
   }
@@ -292,9 +295,11 @@ async function route(req, env, url, method, seg) {
     else if (head[0] === 0x89 && head[1] === 0x50) type = "image/png";
     else if (String.fromCharCode(...head.slice(0, 4)) === "RIFF" && String.fromCharCode(...head.slice(8, 12)) === "WEBP") type = "image/webp";
     if (!type) return err(400, "Only JPEG, PNG or WebP photos are allowed");
+    const dim = (v) => { const n = parseInt(v || "", 10); return Number.isInteger(n) && n > 0 && n <= 12000 ? n : null; };
+    const width = dim(req.headers.get("x-photo-width")), height = dim(req.headers.get("x-photo-height"));
     const id = uid();
-    await env.PHOTOS.put(`photo:${id}`, buf, { metadata: { type, owner: me.id } });
-    return json({ id, url: `/api/photo/${id}` }, 201);
+    await env.PHOTOS.put(`photo:${id}`, buf, { metadata: { type, owner: me.id, width, height } });
+    return json({ id, url: `/api/photo/${id}`, width, height }, 201);
   }
   // ---- feed + posts ----
   if (method === "GET" && seg.join("/") === "feed") {
@@ -317,9 +322,18 @@ async function route(req, env, url, method, seg) {
     const b = await bodyJson(req);
     const body = clean(b.body, 5000), photoId = clean(b.photoId, 64) || null;
     if (!body && !photoId) return err(400, "Write something or add a photo");
-    if (photoId && !(await env.PHOTOS.get(`photo:${photoId}`))) return err(400, "Photo not found");
+    let photoWidth = null, photoHeight = null;
+    if (photoId) {
+      const got = await env.PHOTOS.getWithMetadata(`photo:${photoId}`);
+      if (!got.value) return err(400, "Photo not found");
+      const dim = (v) => { const n = parseInt(v, 10); return Number.isInteger(n) && n > 0 && n <= 12000 ? n : null; };
+      photoWidth = dim(got.metadata && got.metadata.width) || dim(b.photoWidth);
+      photoHeight = dim(got.metadata && got.metadata.height) || dim(b.photoHeight);
+      if (!photoWidth || !photoHeight) { photoWidth = null; photoHeight = null; }
+    }
     const id = uid(), t = now();
-    await db.prepare("INSERT INTO posts(id,user_id,body,photo_id,created_at) VALUES(?,?,?,?,?)").bind(id, me.id, body, photoId, t).run();
+    await db.prepare("INSERT INTO posts(id,user_id,body,photo_id,photo_width,photo_height,created_at) VALUES(?,?,?,?,?,?,?)")
+      .bind(id, me.id, body, photoId, photoWidth, photoHeight, t).run();
     const row = await db.prepare(`${POST_SELECT} WHERE p.id = ?`).bind(me.id, id).first();
     return json({ post: shapePost(row) }, 201);
   }

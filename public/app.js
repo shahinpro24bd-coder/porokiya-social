@@ -176,21 +176,33 @@ function profileSkeleton() {
 }
 
 
-// Client-side photo compression: resize + JPEG until ~300KB, then upload raw bytes.
-async function uploadPhoto(file, maxDim = 1600) {
-  const bmp = await createImageBitmap(file);
-  const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bmp.width * scale); canvas.height = Math.round(bmp.height * scale);
-  canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
-  let blob = null;
-  for (const q of [0.85, 0.75, 0.65, 0.5, 0.4]) {
-    blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", q));
-    if (blob && blob.size <= 300 * 1024) break;
+// Client-side photo compression: keep sharp (max 1920px), JPEG until <=350KB,
+// preserve exact aspect ratio, report final dimensions for perfect layout.
+async function uploadPhoto(file, maxDim = 1920) {
+  let bmp;
+  try { bmp = await createImageBitmap(file, { imageOrientation: "from-image" }); }
+  catch { bmp = await createImageBitmap(file); }
+  let scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
+  let blob = null, width = 0, height = 0;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    width = Math.max(1, Math.round(bmp.width * scale));
+    height = Math.max(1, Math.round(bmp.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width; canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bmp, 0, 0, width, height);
+    for (const q of [0.9, 0.85, 0.8, 0.72, 0.62, 0.5, 0.4]) {
+      blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", q));
+      if (blob && blob.size <= 350 * 1024) break;
+    }
+    if (blob && blob.size <= 350 * 1024) break;
+    scale *= 0.85; // still too big: shrink a little, never distort
   }
-  if (!blob) throw new Error("Could not process that photo");
-  const data = await api("/api/photos", { method: "POST", body: blob, headers: { "content-type": "image/jpeg" } });
-  return data.id;
+  if (!blob || blob.size > 400 * 1024) throw new Error("Could not process that photo");
+  const data = await api("/api/photos", { method: "POST", body: blob,
+    headers: { "content-type": "image/jpeg", "x-photo-width": String(width), "x-photo-height": String(height) } });
+  return { id: data.id, width: data.width || width, height: data.height || height };
 }
 
 
@@ -260,11 +272,55 @@ function openPhotoViewer(photoId, caption = "") {
   const bd = openOverlay(`
     <figure class="photo-viewer">
       <button type="button" class="viewer-close" aria-label="Close">${icon("x")}</button>
-      <img src="${photoUrl(photoId)}" alt="${esc(caption)}">
+      <div class="viewer-stage"><img src="${photoUrl(photoId)}" alt="${esc(caption)}" draggable="false"></div>
       ${caption ? `<figcaption>${esc(caption)}</figcaption>` : ""}
+      <div class="viewer-hint">Double-tap or pinch to zoom</div>
     </figure>`, "viewer-backdrop");
+  const img = bd.querySelector("img"), stage = bd.querySelector(".viewer-stage");
   bd.querySelector(".viewer-close").onclick = closeOverlay;
-  bd.querySelector("img").onclick = (e) => e.stopPropagation();
+  // Pinch / wheel / double-tap zoom with pan, clamped.
+  let scale = 1, tx = 0, ty = 0;
+  const pointers = new Map(); let pinchDist = 0, lastTap = 0, moved = false;
+  const apply = () => {
+    scale = Math.min(4, Math.max(1, scale));
+    if (scale === 1) { tx = 0; ty = 0; }
+    img.style.transform = `translate(${tx}px,${ty}px) scale(${scale})`;
+    stage.classList.toggle("zoomed", scale > 1);
+  };
+  stage.addEventListener("pointerdown", (e) => {
+    stage.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = false;
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+    }
+  });
+  stage.addEventListener("pointermove", (e) => {
+    const prev = pointers.get(e.pointerId); if (!prev) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinchDist) { scale *= d / pinchDist; moved = true; apply(); }
+      pinchDist = d;
+    } else if (scale > 1) {
+      tx += e.clientX - prev.x; ty += e.clientY - prev.y; moved = true; apply();
+    }
+  });
+  const release = (e) => {
+    pointers.delete(e.pointerId); pinchDist = 0;
+    if (!moved && e.type === "pointerup") {
+      const t = Date.now();
+      if (t - lastTap < 320) { scale = scale > 1 ? 1 : 2; apply(); lastTap = 0; }
+      else lastTap = t;
+    }
+  };
+  stage.addEventListener("pointerup", release);
+  stage.addEventListener("pointercancel", release);
+  stage.addEventListener("wheel", (e) => {
+    e.preventDefault(); scale *= e.deltaY < 0 ? 1.12 : 0.89; apply();
+  }, { passive: false });
+  img.onclick = (e) => e.stopPropagation();
 }
 
 /* ---------- confirm dialog ---------- */
@@ -649,6 +705,31 @@ function personRow(u, actions = "") {
 }
 
 /* ---------- posts ---------- */
+// Perfect post-photo framing: exact aspect-ratio box (no layout shift, no crop,
+// no distortion). Tall portraits cap height and sit on a blurred fill.
+function postPhotoHtml(p) {
+  const w = p.photoWidth, h = p.photoHeight, hasDims = !!(w && h);
+  const ratio = hasDims ? w / h : 4 / 3;
+  const kind = ratio < 0.85 ? "portrait" : ratio > 1.9 ? "panorama" : ratio > 1.15 ? "landscape" : "square";
+  const style = `--ar:${hasDims ? `${w} / ${h}` : "4 / 3"};--photo:url('${photoUrl(p.photoId)}')`;
+  return `<div class="post-photo-wrap ${kind}" style="${style}" data-has-dims="${hasDims ? 1 : 0}"
+      data-act="photo-view" data-photo-id="${p.photoId}" role="button" tabindex="0" aria-label="View photo full screen">
+    <img class="post-photo" src="${photoUrl(p.photoId)}" alt="Post photo" loading="lazy"
+      ${hasDims ? `width="${w}" height="${h}"` : ""}></div>`;
+}
+document.addEventListener("load", (e) => {
+  const img = e.target;
+  if (!img.classList || !img.classList.contains("post-photo")) return;
+  img.classList.add("loaded");
+  const wrap = img.closest(".post-photo-wrap");
+  // Old posts without stored dimensions: adopt the real ratio on load.
+  if (wrap && wrap.dataset.hasDims !== "1" && img.naturalWidth && img.naturalHeight) {
+    wrap.style.setProperty("--ar", `${img.naturalWidth} / ${img.naturalHeight}`);
+    const r = img.naturalWidth / img.naturalHeight;
+    wrap.className = "post-photo-wrap " + (r < 0.85 ? "portrait" : r > 1.9 ? "panorama" : r > 1.15 ? "landscape" : "square");
+  }
+}, true);
+
 function postCard(p) {
   const mine = me && p.author.id === me.id;
   const counts = p.reactions || { like: p.likeCount || 0, love: 0, haha: 0, wow: 0, sad: 0, angry: 0 };
@@ -676,7 +757,7 @@ function postCard(p) {
     ${body ? (gradPost
       ? `<div class="post-grad ${gradVariant(p.id)} ${gradSize}"><p>${linkify(body)}</p></div>`
       : `<div class="post-body">${linkify(body)}</div>`) : ""}
-    ${p.photoId ? `<div class="post-photo-wrap"><img class="post-photo" src="${photoUrl(p.photoId)}" alt="Post photo" loading="lazy" onload="this.classList.add('loaded')"></div>` : ""}
+    ${p.photoId ? postPhotoHtml(p) : ""}
     <div class="post-stats">
       <span class="stats-left" data-reactstats>${reactionStatsHtml(counts, total)}</span>
       <button type="button" class="stats-comments" data-act="comments" data-commentcount>${p.commentCount ? `${p.commentCount} comment${p.commentCount > 1 ? "s" : ""}` : ""}</button>
@@ -795,15 +876,21 @@ document.addEventListener("pointerdown", (e) => {
 ["pointerup", "pointercancel", "pointermove"].forEach((ev) =>
   document.addEventListener(ev, () => clearTimeout(pressTimer), { passive: true }));
 document.addEventListener("scroll", () => { closePickers(); closePostMenus(); }, { passive: true, capture: true });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closePickers(); closePostMenus(); } });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { closePickers(); closePostMenus(); }
+  if ((e.key === "Enter" || e.key === " ") && e.target.classList?.contains("post-photo-wrap")) {
+    e.preventDefault(); openPhotoViewer(e.target.dataset.photoId, "Post photo");
+  }
+});
 
 function composerHtml() {
   return `<div class="card composer">
     <div class="composer-label">${icon("edit")}<span>Create post</span></div>
     <div class="composer-top"><span class="post-ava">${avatarHtml(me)}</span>
       <textarea id="composer-text" placeholder="What's on your mind, ${esc(me.displayName.split(" ")[0])}?" maxlength="5000" rows="1" aria-label="Write a post"></textarea></div>
-    <div class="composer-preview-wrap" id="composer-preview-wrap" hidden>
-      <img class="preview" id="composer-preview" alt="Selected photo preview">
+    <div class="composer-preview-wrap post-photo-wrap" id="composer-preview-wrap" hidden>
+      <img class="preview post-photo loaded" id="composer-preview" alt="Selected photo preview">
+      <button type="button" class="preview-change" id="composer-preview-change">Change</button>
       <button type="button" class="preview-remove" id="composer-preview-remove" aria-label="Remove photo">✕</button>
     </div>
     <div class="composer-actions">
@@ -814,7 +901,7 @@ function composerHtml() {
     </div></div>`;
 }
 function wireComposer(onPosted) {
-  let photoId = null;
+  let photoId = null, photoDims = null, previewUrl = null;
   const text = document.getElementById("composer-text");
   const postBtn = document.getElementById("composer-post");
   const count = document.getElementById("composer-count");
@@ -831,15 +918,36 @@ function wireComposer(onPosted) {
   };
   text.addEventListener("input", sync); sync();
   document.getElementById("composer-photo-btn").onclick = () => fileInput.click();
-  document.getElementById("composer-preview-remove").onclick = () => {
-    photoId = null; fileInput.value = ""; previewWrap.hidden = true; sync();
+  const clearPhoto = () => {
+    photoId = null; photoDims = null; fileInput.value = "";
+    previewWrap.hidden = true;
+    if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
+    sync();
   };
+  document.getElementById("composer-preview-remove").onclick = clearPhoto;
+  document.getElementById("composer-preview-change").onclick = () => fileInput.click();
   fileInput.onchange = async () => {
     const file = fileInput.files[0]; if (!file) return;
-    preview.src = URL.createObjectURL(file); previewWrap.hidden = false;
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = URL.createObjectURL(file);
+    preview.onload = () => {
+      // Preview uses the exact final post framing (same aspect box + cap).
+      if (preview.naturalWidth && preview.naturalHeight) {
+        previewWrap.style.setProperty("--ar", `${preview.naturalWidth} / ${preview.naturalHeight}`);
+        previewWrap.style.setProperty("--photo", `url('${previewUrl}')`);
+        const r = preview.naturalWidth / preview.naturalHeight;
+        previewWrap.className = "composer-preview-wrap post-photo-wrap " +
+          (r < 0.85 ? "portrait" : r > 1.9 ? "panorama" : r > 1.15 ? "landscape" : "square");
+      }
+    };
+    preview.src = previewUrl; previewWrap.hidden = false;
     const done = setBusy(document.getElementById("composer-photo-btn"), "Uploading");
-    try { photoId = await uploadPhoto(file); toast("Photo ready"); }
-    catch (e) { toast(e.message); previewWrap.hidden = true; }
+    try {
+      const up = await uploadPhoto(file);
+      photoId = up.id; photoDims = { width: up.width, height: up.height };
+      previewWrap.style.setProperty("--ar", `${up.width} / ${up.height}`);
+      toast("Photo ready");
+    } catch (e) { toast(e.message); clearPhoto(); }
     finally { done && done(); sync(); }
   };
   postBtn.onclick = async () => {
@@ -848,8 +956,9 @@ function wireComposer(onPosted) {
     const done = setBusy(postBtn, "Posting");
     if (!done) return;
     try {
-      const { post } = await postJson("/api/posts", { body, photoId });
-      text.value = ""; previewWrap.hidden = true; photoId = null; fileInput.value = "";
+      const { post } = await postJson("/api/posts", { body, photoId,
+        photoWidth: photoDims?.width, photoHeight: photoDims?.height });
+      text.value = ""; clearPhoto();
       onPosted(post);
     } catch (err) { toast(err.message); }
     done(); sync();
@@ -908,6 +1017,8 @@ document.addEventListener("click", async (e) => {
       const url = postUrl(postId);
       if (navigator.share) { try { await navigator.share({ title: APP_NAME, url }); } catch {} }
       else { await navigator.clipboard.writeText(url); toast("Post link copied"); }
+    } else if (act === "photo-view") {
+      openPhotoViewer(btn.dataset.photoId, "Post photo");
     } else if (act === "comments") {
       const list = card.querySelector(".comment-list");
       if (list.hidden) await openComments(card, postId);

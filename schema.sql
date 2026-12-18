@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS posts (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   body TEXT NOT NULL DEFAULT '',
   photo_id TEXT,
+  photo_width INTEGER,
+  photo_height INTEGER,
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at DESC, id DESC);

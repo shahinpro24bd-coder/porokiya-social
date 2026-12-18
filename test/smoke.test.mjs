@@ -100,6 +100,18 @@ check("each account has its own dynamic profile", r.data.user.username === "rina
 r = await call("POST", "/api/posts", { cookie: shahinCookie, body: { body: "Hello from Shahin <script>alert(1)</script>", photoId } });
 check("create photo post", r.status === 201 && r.data.post.author.username === "shahin");
 const postId = r.data.post.id;
+check("old photo post without dims stays null (back-compat)", r.data.post.photoWidth === null && r.data.post.photoHeight === null);
+r = await call("POST", "/api/photos", { cookie: shahinCookie, raw: jpeg,
+  headers: { "content-type": "image/jpeg", "x-photo-width": "1080", "x-photo-height": "1920" } });
+check("photo upload stores dimensions", r.status === 201 && r.data.width === 1080 && r.data.height === 1920, JSON.stringify(r.data));
+const portraitId = r.data.id;
+r = await call("POST", "/api/posts", { cookie: shahinCookie, body: { body: "portrait", photoId: portraitId, photoWidth: 1, photoHeight: 1 } });
+check("post keeps true photo dimensions (KV metadata wins)", r.status === 201 && r.data.post.photoWidth === 1080 && r.data.post.photoHeight === 1920, JSON.stringify(r.data.post));
+const portraitPostId = r.data.post.id;
+r = await call("GET", `/api/posts/${portraitPostId}`, { cookie: rinaCookie });
+check("single post returns photo dimensions", r.status === 200 && r.data.post.photoWidth === 1080 && r.data.post.photoHeight === 1920);
+r = await call("GET", "/api/feed", { cookie: rinaCookie });
+check("feed returns photo dimensions", r.data.posts.some((p) => p.id === portraitPostId && p.photoWidth === 1080 && p.photoHeight === 1920));
 r = await call("GET", "/api/feed", { cookie: rinaCookie });
 check("feed loads dynamically for other account", r.status === 200 && r.data.posts.some((p) => p.id === postId));
 r = await call("POST", `/api/posts/${postId}/like`, { cookie: rinaCookie });

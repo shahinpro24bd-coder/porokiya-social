@@ -890,7 +890,6 @@ document.addEventListener("keydown", (e) => {
 
 function composerHtml() {
   return `<div class="card composer">
-    <div class="composer-label">${icon("edit")}<span>Create post</span></div>
     <div class="composer-top"><span class="post-ava">${avatarHtml(me)}</span>
       <textarea id="composer-text" placeholder="What's on your mind, ${esc(me.displayName.split(" ")[0])}?" maxlength="5000" rows="1" aria-label="Write a post"></textarea></div>
     <div class="composer-preview-wrap post-photo-wrap" id="composer-preview-wrap" hidden>
@@ -2124,11 +2123,7 @@ async function viewSinglePost(view, postId) {
 }
 async function viewFeed(view) {
   feedCursor = null; homeReels = []; homeInlineIdx = 0;
-  const hr = new Date().getHours();
-  const greet = hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
-  view.innerHTML = `<div class="page-head feed-head"><span class="eyebrow">${esc(APP_NAME)} · Home</span>
-      <h1>${greet}, ${esc(me.displayName.split(" ")[0])} 👋</h1><p>See what's new from your people</p></div>` +
-    `<div class="stories" id="stories" hidden></div>` + composerHtml() +
+  view.innerHTML =     `<div class="stories" id="stories" hidden></div>` + composerHtml() +
     `<div id="home-reels">${homeShelfSkeleton()}</div>` +
     `<div id="feedlist">${postSkeleton()}${postSkeleton()}</div>
     <div style="text-align:center"><button class="btn gray" id="loadmore" hidden>Load more posts</button></div>`;
@@ -2140,7 +2135,7 @@ async function viewFeed(view) {
   // Stories-style row from suggestions (same cached call as the right rail).
   fetchSuggestions().then((users) => {
     const row = document.getElementById("stories");
-    if (!row || !users.length) return;
+    if (!row) return;
     row.innerHTML = `<div class="story create" onclick="location.hash='${profileLink(me)}'" title="Your profile">
         <span class="story-media">${avatarHtml(me, "story-ava")}</span>
         <span class="story-plus">${icon("plus")}</span>

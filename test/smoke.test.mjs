@@ -651,5 +651,12 @@ check("client pt/arc player params + sound reload",
   appJs.includes('kind === "pt"') && appJs.includes('kind === "arc"') &&
   appJs.includes('["pt", "arc"].includes(kind)'));
 
+// Newsfeed v3 FB-like guards
+check("feed fb gray canvas + white cards", cssText.includes("--bg:#f0f2f5") && cssText.includes("Newsfeed v3"));
+check("feed no greeting headline", !appJs.includes("See what's new from your people"));
+check("composer pill no label", !appJs.includes("composer-label") && appJs.includes("What's on your mind"));
+check("stories create always", appJs.includes("Create story") && !appJs.includes("if (!row || !users.length) return;"));
+check("feed actions like/comment no share", appJs.includes('data-act="react"') && !appJs.includes("data-post-share"));
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

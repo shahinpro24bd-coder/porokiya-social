@@ -1313,3 +1313,110 @@ body.overlay-open{overflow:hidden}
   animation:pop .45s var(--spring);white-space:nowrap;cursor:pointer}
 .new-videos-pill[hidden]{display:none}
 .new-videos-pill:active{transform:translateX(-50%) scale(.94)}
+
+/* ============================================================
+   Newsfeed v3 — Facebook-like feed (dnjbook identity kept)
+   Gray canvas, white cards, small radius, clean rows.
+   ============================================================ */
+:root{--bg:#f0f2f5;--surface:#fff;--surface-glass:#fff;--surface-2:#f0f2f5;--surface-3:#e4e6eb;
+  --text:#050505;--muted:#65676b;--border:#dddfe2;--hairline:transparent;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.12);--shadow:0 1px 2px rgba(0,0,0,.14);--shadow-lg:0 8px 24px rgba(0,0,0,.18);
+  --radius:8px;--topbar-h:56px;--glass:#fff}
+[data-theme="dark"]{--bg:#18191a;--surface:#242526;--surface-glass:#242526;--surface-2:#3a3b3c;--surface-3:#4e4f50;
+  --text:#e4e6eb;--muted:#b0b3b8;--border:#3e4042;--glass:#242526;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.4);--shadow:0 1px 2px rgba(0,0,0,.45);--shadow-lg:0 8px 24px rgba(0,0,0,.55)}
+body::before,[data-theme="dark"] body::before{background:var(--bg)}
+/* top bar: full-width white strip like FB */
+.topbar{top:0;margin:0;border-radius:0;border:0;border-bottom:1px solid var(--border);
+  box-shadow:0 1px 4px rgba(0,0,0,.08);padding:0 16px;backdrop-filter:none;-webkit-backdrop-filter:none}
+.logo{font-size:24px;letter-spacing:-.8px}
+.logo img{width:40px;height:40px;border-radius:50%;box-shadow:none}
+.searchbox{height:40px;background:var(--surface-2);max-width:300px}
+.iconbtn{width:40px;height:40px;background:var(--surface-2)}
+/* layout: shortcuts | feed | contacts */
+.layout{max-width:1460px;grid-template-columns:300px minmax(0,1fr);gap:32px;padding:18px 16px 72px}
+@media(min-width:1180px){.layout{grid-template-columns:300px minmax(0,1fr) 320px}}
+.rail{top:74px}
+.side-panel,.rail-card{background:transparent;border:0;border-radius:0;box-shadow:none;padding:4px;
+  backdrop-filter:none;-webkit-backdrop-filter:none}
+.rail-card h3{color:var(--muted);font-size:16px;font-weight:650}
+.side-profile{padding:8px;border-radius:8px;margin-bottom:4px}
+.side-profile .avatar{width:36px;height:36px;font-size:15px}
+.tab{padding:9px 8px;border-radius:8px;font-weight:550;font-size:15px;color:var(--text);min-height:48px;gap:12px}
+.tab svg{width:28px;height:28px;color:var(--blue)}
+.tab:hover{background:var(--surface-3);transform:none}
+.tab.active{background:var(--surface-3);color:var(--text);box-shadow:none}
+.side-sep{margin:10px 8px}
+.feedcol{max-width:590px}
+.person{padding:8px;border-radius:8px}
+.person .avatar{width:36px;height:36px;font-size:15px}
+/* cards */
+.card{border:0;border-radius:8px;box-shadow:var(--shadow);padding:12px 16px;margin-bottom:16px}
+.feedcol .card{animation:none}
+.post{padding:12px 0 6px;border-radius:8px;transition:none}
+.post:hover{transform:none;box-shadow:var(--shadow)}
+.post-head{padding:0 16px;gap:10px}
+.post-ava{padding:0;background:none}
+.post-ava:hover{transform:none}
+.post-ava .avatar{border:0;width:40px;height:40px;font-size:16px}
+.post-head .name{font-size:15px;font-weight:650}
+.post-head .name:hover{color:var(--text);text-decoration:underline}
+.post-head .meta{font-size:13px}
+.post-body{padding:6px 16px 0;margin:4px 0 0;font-size:15px;line-height:1.45}
+.post-grad{margin:10px 0 0;border-radius:0;min-height:210px}
+.post-photo-wrap{margin:10px 0 0;width:100%}
+.post-stats{padding:10px 16px 8px;min-height:0;border-bottom:0;font-size:15px}
+.stats-left{font-weight:500}
+.react-badge{width:18px;height:18px;font-size:11px;border-width:1.5px;margin-left:-4px;box-shadow:none}
+.post-actions{margin:0 12px;padding:4px 0;border-top:1px solid var(--border)}
+.post-actions>button,.react-btn{min-height:42px;border-radius:6px;font-size:15px;font-weight:650;color:var(--muted)}
+.post-actions>button:hover,.react-btn:hover{background:var(--surface-2);color:var(--muted)}
+.post-comments{border-top:0;margin-top:2px;padding:6px 16px 10px}
+.comment .bubble{background:var(--surface-2);border-radius:18px;padding:8px 12px;box-shadow:none}
+.comment-form input{background:var(--surface-2);min-height:40px;padding:9px 48px 9px 14px}
+.comment-form .avatar.sm{width:32px;height:32px}
+/* composer FB style */
+.composer{padding:12px 16px 8px;border-radius:8px;backdrop-filter:none;-webkit-backdrop-filter:none}
+.composer-top{align-items:center;gap:10px}
+.composer .post-ava .avatar{width:40px;height:40px}
+.composer textarea{background:var(--surface-2);border-radius:999px;padding:11px 16px;min-height:44px;font-size:16px}
+.composer textarea::placeholder{color:var(--muted)}
+.composer textarea:focus{background:var(--surface-2);border-color:transparent;border-radius:18px;min-height:76px;box-shadow:none}
+.composer-actions{margin-top:12px;padding-top:8px;border-top:1px solid var(--border)}
+.composer-photo-btn{flex:1;border-radius:6px;min-height:42px;font-weight:650;color:var(--muted)}
+.composer-photo-btn:hover{background:var(--surface-2)}
+.composer-post-btn{min-width:96px;border-radius:6px;min-height:42px;box-shadow:none}
+/* stories FB style */
+.stories{gap:8px;padding:2px 0 16px}
+.story{width:112px;height:198px;border-radius:10px;box-shadow:var(--shadow-sm)}
+.story:hover{transform:none}
+.story .ring{padding:0;background:none;box-shadow:none;top:12px;left:12px}
+.story .ring .avatar{border:4px solid var(--blue);width:40px;height:40px}
+.story .sname{font-size:13px;font-weight:600;left:10px;right:10px;bottom:10px}
+.story.create .story-ava{height:150px}
+.story-plus{top:128px;width:40px;height:40px;background:var(--blue);border:4px solid var(--surface);box-shadow:none}
+.story.create .sname{bottom:8px}
+/* home reels shelf matches card system */
+.home-reels{border-radius:8px;margin-bottom:16px}
+.home-reels-head{padding:12px 16px 8px}
+.home-reels-head h2{font-size:17px;font-weight:700}
+.home-video-post{border-radius:8px}
+.home-video-head{padding:12px 16px 6px}
+.home-video-caption{padding:0 16px 10px;font-size:15px}
+.home-video-actions{margin:4px 12px 6px}
+/* mobile: single column, cards edge-to-edge-ish, FB top bar */
+@media(max-width:900px){
+  .layout{padding:12px 0 110px}
+  .feedcol{max-width:100%}
+  .topbar{margin:0;padding:0 12px;border-radius:0;top:0}
+  .logo{font-size:23px;gap:8px}
+  .logo img{width:38px;height:38px}
+  .searchbox{max-width:none;height:40px}
+  .card{border-radius:0;box-shadow:0 1px 2px rgba(0,0,0,.10)}
+  .composer,.post,.home-reels,.home-video-post{border-radius:0}
+  .stories{padding-left:12px;padding-right:12px}
+  .story{width:104px;height:184px}
+  .story.create .story-ava{height:138px}
+  .story-plus{top:116px}
+  .bottomnav{background:var(--surface);border:1px solid var(--border);backdrop-filter:none;-webkit-backdrop-filter:none}
+}

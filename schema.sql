@@ -12,7 +12,8 @@ CREATE TABLE IF NOT EXISTS users (
   avatar_photo_id TEXT,
   cover_photo_id TEXT,
   is_admin INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  last_seen_at INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS sessions (

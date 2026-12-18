@@ -157,7 +157,10 @@ const SCHEMA = [
 let schemaReady = null;
 function ensureSchema(env) {
   if (!schemaReady) {
-    schemaReady = env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)))
+    schemaReady = (async () => {
+      await env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)));
+      try { await env.DB.prepare("ALTER TABLE users ADD COLUMN last_seen_at INTEGER").run(); } catch {}
+    })()
       .catch((e) => { schemaReady = null; throw e; });
   }
   return schemaReady;
@@ -241,6 +244,9 @@ async function route(req, env, url, method, seg) {
   }
   if (!me) return err(401, "Please log in");
   if (method === "GET" && seg.join("/") === "me") {
+    if (!me.last_seen_at || now() - me.last_seen_at > 60000) {
+      await db.prepare("UPDATE users SET last_seen_at=? WHERE id=?").bind(now(), me.id).run();
+    }
     const unread = await db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND is_read=0").bind(me.id).first();
     const unreadMsg = await db.prepare("SELECT COUNT(*) AS n FROM messages WHERE receiver_id=? AND is_read=0").bind(me.id).first();
     return json({ user: { ...publicUser(me), email: me.email }, unreadNotifications: unread.n, unreadMessages: unreadMsg.n });
@@ -469,7 +475,7 @@ async function route(req, env, url, method, seg) {
   // ---- messenger ----
   if (method === "GET" && seg.join("/") === "messages/conversations") {
     const rows = (await db.prepare(
-      `SELECT u.id, u.username, u.display_name, u.avatar_photo_id,
+      `SELECT u.id, u.username, u.display_name, u.avatar_photo_id, u.last_seen_at,
          (SELECT body FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)
           ORDER BY m.created_at DESC LIMIT 1) AS last_body,
          (SELECT MAX(created_at) FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)) AS last_at,
@@ -478,7 +484,7 @@ async function route(req, env, url, method, seg) {
          SELECT 1 FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id))
        ORDER BY last_at DESC LIMIT 50`)
       .bind(me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id).all()).results;
-    return json({ conversations: rows.map((r) => ({ user: { id: r.id, username: r.username, displayName: r.display_name, avatarPhotoId: r.avatar_photo_id || null },
+    return json({ conversations: rows.map((r) => ({ user: { id: r.id, username: r.username, displayName: r.display_name, avatarPhotoId: r.avatar_photo_id || null, online: !!(r.last_seen_at && now() - r.last_seen_at < 120000) },
       lastBody: r.last_body, lastAt: r.last_at, unread: r.unread })) });
   }
   if (seg[0] === "messages" && seg[1]) {

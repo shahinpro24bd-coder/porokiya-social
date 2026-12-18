@@ -123,7 +123,16 @@ function avatarHtml(user, cls = "") {
 }
 const profileLink = (u) => `#/profile/${encodeURIComponent(u.username)}`;
 const emptyState = (ic, html) => `<div class="empty"><div class="empty-ic">${icon(ic)}</div>${html}</div>`;
-const pageHead = (title, sub = "") => `<div class="page-head"><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ""}</div>`;
+const pageHead = (title, sub = "") => `<div class="page-head"><span class="eyebrow">${esc(APP_NAME)}</span><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ""}</div>`;
+// Segmented control sliding indicator: position the pill under the active button.
+function paintSeg(scope) {
+  const seg = scope.querySelector(".seg"); if (!seg) return;
+  const btns = [...seg.querySelectorAll("button")];
+  const i = Math.max(0, btns.findIndex((b) => b.classList.contains("active")));
+  seg.style.setProperty("--seg-n", btns.length);
+  seg.style.setProperty("--seg-i", i);
+}
+const hueOf = (u) => { let h = 0; for (const c of (u.username || u.displayName || "?")) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
 
 // Client-side photo compression: resize + JPEG until ~300KB, then upload raw bytes.
 async function uploadPhoto(file, maxDim = 1600) {
@@ -149,7 +158,15 @@ function renderAuth(mode = "login") {
   $app.innerHTML = `<div class="auth-bg"></div>
   <button class="iconbtn auth-theme" data-theme-toggle aria-label="Toggle dark mode"></button>
   <div class="authwrap">
-    <div class="authbrand"><img class="authlogo" src="/logo.svg" alt="${esc(APP_NAME)}"><p>${esc(TAGLINE)}</p></div>
+    <div class="authbrand">
+      <div class="auth-hero-glow"></div>
+      <img class="authlogo" src="/logo.svg" alt="${esc(APP_NAME)}">
+      <h1 class="auth-headline">Your people.<br>Your moments.<br><span>One beautiful place.</span></h1>
+      <p>${esc(TAGLINE)}</p>
+      <div class="auth-points">
+        <span>👍 ❤️ 😆 Six reactions</span><span>💬 Real-time chat</span><span>🌙 Dark mode</span>
+      </div>
+    </div>
     <div class="authcard">
       <h2>${signup ? "Create your account" : "Welcome back"}</h2>
       <p class="sub">${signup ? "Join dnjbook — it takes a minute." : "Log in to continue to dnjbook."}</p>
@@ -214,7 +231,7 @@ function shell(active) {
     </div>
   </header>
   <div class="layout">
-    <aside class="rail left"><nav aria-label="Main tabs">
+    <aside class="rail left"><nav class="side-panel" aria-label="Main tabs">
       <div class="side-profile" data-go="${profileLink(me)}">${avatarHtml(me)}
         <div style="min-width:0"><div class="name">${esc(me.displayName)}</div>
         <div class="meta">@${esc(me.username)}${me.isAdmin ? " · Admin" : ""}</div></div></div>
@@ -279,6 +296,14 @@ async function loadSuggestions() {
   if (!document.getElementById("suggestions")) return;
   box.innerHTML = users.length ? users.map((u) => personRow(u)).join("")
     : emptyState("users", "No other people yet.<br>Invite your friends!");
+}
+function personCard(u, actions = "") {
+  return `<div class="person-card">
+    <div class="person-cover" style="background:linear-gradient(120deg,hsl(${hueOf(u)},72%,52%),hsl(${(hueOf(u) + 70) % 360},78%,48%))"></div>
+    <div class="person-card-body">${avatarHtml(u, "card-ava")}
+      <div class="name" onclick="location.hash='${profileLink(u)}'">${esc(u.displayName)}</div>
+      <div class="meta">@${esc(u.username)}</div>
+      <div class="person-actions">${actions}</div></div></div>`;
 }
 function personRow(u, actions = "") {
   return `<div class="person">${avatarHtml(u)}<div class="who">
@@ -501,7 +526,10 @@ const commentHtml = (c) => `<div class="comment">${avatarHtml(c.author, "sm")}
 /* ---------- views ---------- */
 async function viewFeed(view) {
   feedCursor = null;
-  view.innerHTML = pageHead("Home", "See what's new from your people") +
+  const hr = new Date().getHours();
+  const greet = hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
+  view.innerHTML = `<div class="page-head feed-head"><span class="eyebrow">${esc(APP_NAME)} · Home</span>
+      <h1>${greet}, ${esc(me.displayName.split(" ")[0])} 👋</h1><p>See what's new from your people</p></div>` +
     `<div class="stories" id="stories" hidden></div>` + composerHtml() +
     `<div id="feedlist"><div class="card"><div class="skel" style="height:20px;width:40%;margin-bottom:12px"></div><div class="skel" style="height:110px"></div></div></div>
     <div style="text-align:center"><button class="btn gray" id="loadmore" hidden>Load more posts</button></div>`;
@@ -514,9 +542,15 @@ async function viewFeed(view) {
   fetchSuggestions().then((users) => {
     const row = document.getElementById("stories");
     if (!row || !users.length) return;
-    row.innerHTML = users.slice(0, 12).map((u) => `
-      <div class="story" onclick="location.hash='${profileLink(u)}'" title="${esc(u.displayName)}">
-        <span class="ring">${avatarHtml(u)}</span>
+    row.innerHTML = `<div class="story create" onclick="location.hash='${profileLink(me)}'" title="Your profile">
+        <span class="story-media">${avatarHtml(me, "story-ava")}</span>
+        <span class="story-plus">${icon("plus")}</span>
+        <span class="sname">Create story</span></div>` +
+      users.slice(0, 12).map((u) => `
+      <div class="story" onclick="location.hash='${profileLink(u)}'" title="${esc(u.displayName)}"
+        style="--sh:${hueOf(u)}">
+        <span class="story-media">${u.avatarPhotoId ? `<img src="${photoUrl(u.avatarPhotoId)}" alt="">` : `<span class="story-initial">${esc(u.displayName.trim()[0] || "?").toUpperCase()}</span>`}</span>
+        <span class="ring">${avatarHtml(u, "sm")}</span>
         <span class="sname">${esc(u.displayName.split(" ")[0])}</span></div>`).join("");
     row.hidden = false;
   });
@@ -627,18 +661,20 @@ async function viewProfile(view, username) {
   }
   const subTabs = rel.isMe ? ["posts", "about", "settings"] : ["posts", "about"];
   const subLabel = { posts: "Posts", about: "About", settings: "Settings" };
-  view.innerHTML = `<div class="card">
+  view.innerHTML = `<div class="profile-hero">
       <div class="cover"${coverStyle}></div>
-      <div class="profile-head">${avatarHtml(u, "lg")}
-        <div class="grow"><h1>${esc(u.displayName)}</h1>
-          <div class="meta">@${esc(u.username)}</div>
-          <div class="stat-row">
-            <div class="stat"><b>${d.counts.friends}</b><span>Friends</span></div>
-            <div class="stat"><b>${d.counts.followers}</b><span>Followers</span></div>
-            <div class="stat"><b>${d.counts.following}</b><span>Following</span></div>
-          </div></div>
+      <div class="profile-card">
+        <div class="profile-head">${avatarHtml(u, "lg")}
+          <div class="grow"><h1>${esc(u.displayName)}</h1>
+            <div class="meta">@${esc(u.username)}${u.bio ? ` · ${esc(u.bio.slice(0, 60))}` : ""}</div>
+            <div class="stat-row">
+              <div class="stat"><b>${d.counts.friends}</b><span>Friends</span></div>
+              <div class="stat"><b>${d.counts.followers}</b><span>Followers</span></div>
+              <div class="stat"><b>${d.counts.following}</b><span>Following</span></div>
+            </div></div>
+        </div>
+        <div class="row profile-actions">${actions}</div>
       </div>
-      <div class="row" style="margin-top:16px">${actions}</div>
     </div>
     <div class="seg" role="tablist" aria-label="Profile sections">
       ${subTabs.map((t, i) => `<button role="tab" data-sub="${t}" class="${i === 0 ? "active" : ""}">${subLabel[t]}</button>`).join("")}
@@ -647,6 +683,7 @@ async function viewProfile(view, username) {
   const sub = document.getElementById("profile-sub");
   const showSub = (t) => {
     view.querySelectorAll("[data-sub]").forEach((b) => b.classList.toggle("active", b.dataset.sub === t));
+    paintSeg(view);
     if (t === "posts") {
       sub.innerHTML = (rel.isMe ? composerHtml() : "") +
         `<div id="profileposts">${d.posts.length ? d.posts.map(postCard).join("") :
@@ -694,8 +731,9 @@ async function viewFriends(view) {
     </div>
     <div id="friends-sub"></div>`;
   const sub = document.getElementById("friends-sub");
-  const listCard = (users, act, emptyHtml) => `<div class="card">
-    ${users.length ? `<div class="people-grid">${users.map((u) => personRow(u, act(u))).join("")}</div>` : emptyHtml}</div>`;
+  const listCard = (users, act, emptyHtml) => users.length
+    ? `<div class="people-grid">${users.map((u) => personCard(u, act(u))).join("")}</div>`
+    : `<div class="card">${emptyHtml}</div>`;
   const wireActions = () => sub.querySelectorAll("[data-fr]").forEach((b) => (b.onclick = async () => {
     const done = setBusy(b, "");
     if (!done) return;
@@ -709,6 +747,7 @@ async function viewFriends(view) {
   }));
   const showSub = async (t) => {
     view.querySelectorAll("[data-sub]").forEach((b) => b.classList.toggle("active", b.dataset.sub === t));
+    paintSeg(view);
     if (t === "requests") {
       sub.innerHTML =
         `<div class="card"><h3 style="margin-top:0">Friend requests (${d.incoming.length})</h3>
@@ -725,11 +764,11 @@ async function viewFriends(view) {
          <button class="btn small gray" data-fr="remove" data-id="${u.id}">Remove</button>`,
         emptyState("users", "No friends yet.<br>Check the Discover tab to meet people."));
     } else {
-      sub.innerHTML = `<div class="card">
-        <div class="searchbox" style="flex:none;max-width:none;margin-bottom:14px">${icon("search")}
-          <input id="discover-search" placeholder="Search people by name or username" aria-label="Search people"></div>
-        <h3 style="margin-top:0">People you may know</h3>
-        <div id="discover-list">${emptyState("spark", "Loading…")}</div></div>`;
+      sub.innerHTML = `<div class="card" style="padding:16px">
+        <div class="searchbox" style="flex:none;max-width:none">${icon("search")}
+          <input id="discover-search" placeholder="Search people by name or username" aria-label="Search people"></div></div>
+        <div class="group-label">People you may know</div>
+        <div id="discover-list"><div class="card">${emptyState("spark", "Loading…")}</div></div>`;
       const input = document.getElementById("discover-search");
       input.onkeydown = (e) => {
         if (e.key === "Enter" && input.value.trim()) location.hash = "#/search/" + encodeURIComponent(input.value.trim());
@@ -737,9 +776,9 @@ async function viewFriends(view) {
       const users = await fetchSuggestions();
       const box = document.getElementById("discover-list");
       if (!box) return;
-      box.innerHTML = users.length ? `<div class="people-grid">${users.map((u) => personRow(u,
+      box.innerHTML = users.length ? `<div class="people-grid">${users.map((u) => personCard(u,
         `<button class="btn small" data-fr="request" data-id="${u.id}">Add friend</button>`)).join("")}</div>`
-        : emptyState("spark", "No suggestions yet.<br>Invite your friends to join!");
+        : `<div class="card">${emptyState("spark", "No suggestions yet.<br>Invite your friends to join!")}</div>`;
     }
     wireActions();
   };
@@ -760,23 +799,31 @@ async function viewNotifications(view) {
   const text = { like: "liked your post", reaction: "reacted to your post", comment: "commented on your post", friend_request: "sent you a friend request",
     friend_accept: "accepted your friend request", follow: "started following you" };
   const nEmoji = { like: "👍", reaction: "❤️", comment: "💬", friend_request: "👥", friend_accept: "🎉", follow: "➕" };
-  view.innerHTML = pageHead("Notifications", "Likes, comments and friend activity") + `<div class="card">
-    ${d.notifications.length ? d.notifications.map((n) => `
+  const notifRow = (n) => `
       <div class="notif ${n.isRead ? "" : "unread"}" onclick="location.hash='${profileLink(n.actor)}'">
         <span class="notif-ava">${avatarHtml(n.actor)}<span class="notif-emoji">${nEmoji[n.type] || "🔔"}</span></span><div style="flex:1;min-width:0"><b>${esc(n.actor.displayName)}</b> ${esc(text[n.type] || n.type)}
-        <div class="meta">${timeAgo(n.createdAt)}</div></div>${n.isRead ? "" : `<span class="dot"></span>`}</div>`).join("")
-      : emptyState("bell", "No notifications yet.<br>Activity on your posts will show up here.")}</div>`;
+        <div class="meta">${timeAgo(n.createdAt)} ago</div></div>${n.isRead ? "" : `<span class="dot"></span>`}</div>`;
+  const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+  const today = d.notifications.filter((n) => n.createdAt >= dayStart.getTime());
+  const earlier = d.notifications.filter((n) => n.createdAt < dayStart.getTime());
+  view.innerHTML = pageHead("Notifications", "Likes, comments and friend activity") +
+    (d.notifications.length
+      ? (today.length ? `<div class="group-label">Today</div><div class="card list-card">${today.map(notifRow).join("")}</div>` : "") +
+        (earlier.length ? `<div class="group-label">Earlier</div><div class="card list-card">${earlier.map(notifRow).join("")}</div>` : "")
+      : `<div class="card">${emptyState("bell", "No notifications yet.<br>Activity on your posts will show up here.")}</div>`);
   if (d.unread) { try { await postJson("/api/notifications/read"); unreadN = 0; updateBadges(); } catch {} }
 }
 
 async function viewMessages(view) {
   const d = await api("/api/messages/conversations");
-  view.innerHTML = pageHead("Messages", "Your conversations") + `<div class="card">
+  view.innerHTML = pageHead("Messages", "Your conversations") + `<div class="card list-card">
     ${d.conversations.length ? d.conversations.map((c) => `
-      <div class="person" onclick="location.hash='#/chat/${c.user.id}'">${avatarHtml(c.user)}
+      <div class="person convo ${c.unread ? "unread" : ""}" onclick="location.hash='#/chat/${c.user.id}'">
+        <span class="ava-wrap">${avatarHtml(c.user)}${c.user.online ? '<span class="online-dot" aria-label="Online"></span>' : ""}</span>
         <div class="who"><div class="name">${esc(c.user.displayName)}</div>
-        <div class="meta" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc((c.lastBody || "").slice(0, 60))} · ${timeAgo(c.lastAt)}</div></div>
-        ${c.unread ? `<span class="badge" style="position:static;border:0">${c.unread}</span>` : ""}</div>`).join("")
+        <div class="meta convo-preview">${esc((c.lastBody || "").slice(0, 60))}</div></div>
+        <div class="convo-side"><span class="meta">${timeAgo(c.lastAt)}</span>
+        ${c.unread ? `<span class="badge" style="position:static;border:0">${c.unread}</span>` : ""}</div></div>`).join("")
       : emptyState("chat", "No chats yet.<br>Open someone's profile and tap Message.")}</div>`;
 }
 

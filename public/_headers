@@ -1,0 +1,14 @@
+# App shell + code must always revalidate so UI updates reach every
+# account/device immediately (no stale inbox/UI from HTTP cache).
+/
+  Cache-Control: no-cache, must-revalidate
+/index.html
+  Cache-Control: no-cache, must-revalidate
+/sw.js
+  Cache-Control: no-cache, must-revalidate
+/app.js
+  Cache-Control: no-cache, must-revalidate
+/styles.css
+  Cache-Control: no-cache, must-revalidate
+/config.js
+  Cache-Control: no-cache, must-revalidate

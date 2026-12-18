@@ -2512,17 +2512,22 @@ function convoPreview(c) {
 }
 
 async function viewMessages(view) {
-  const d = await api("/api/messages/conversations");
-  let filter = "all", query = "";
+  let filter = "all", query = "", d = { conversations: [] }, loaded = false;
+  // Shell first: search, chips and New message are visible immediately,
+  // even while loading or with zero conversations (never a blank inbox).
   view.innerHTML = `<div class="inbox">
-    <div class="inbox-head"><h1>Chats</h1></div>
+    <div class="inbox-head"><h1>Chats</h1>
+      <button type="button" class="inbox-new-btn" id="inbox-new" aria-label="New message">${icon("edit")}<span>New message</span></button></div>
     <div class="inbox-search">${icon("search")}<input id="inbox-q" placeholder="Search Messenger" autocomplete="off" aria-label="Search chats"></div>
     <div class="inbox-chips" role="tablist">
       ${[["all","All"],["unread","Unread"],["archived","Archived"]].map(([k,l]) =>
         `<button type="button" class="inbox-chip ${k==="all"?"active":""}" data-filter="${k}">${l}</button>`).join("")}
     </div>
-    <div class="inbox-list" id="inbox-list"></div></div>`;
+    <div class="inbox-list" id="inbox-list" aria-live="polite">
+      <div class="inbox-loading"><span class="spinner inbox-spinner"></span>Loading chats…</div>
+    </div></div>`;
   const list = document.getElementById("inbox-list");
+  document.getElementById("inbox-new").onclick = openNewMessageSheet;
   const renderList = () => {
     const rows = d.conversations.filter((c) =>
       (filter === "archived" ? c.archived : !c.archived) &&
@@ -2536,10 +2541,11 @@ async function viewMessages(view) {
         ${c.unread ? `<span class="convo-unread-dot" aria-label="${c.unread} unread"></span>` : ""}
         <button type="button" class="iconbtn convo-menu-btn" data-menu="${c.user.id}" aria-label="Chat options">${icon("dots")}</button>
       </div>`).join("")
-      : emptyState("chat", filter === "archived" ? "No archived chats."
+      : `<div class="inbox-empty">${emptyState("chat", filter === "archived" ? "No archived chats."
         : filter === "unread" ? "No unread chats. 🎉"
         : query ? "No chats match your search."
-        : "No chats yet.<br>Open someone's profile and tap Message.");
+        : "No chats yet.<br>Start a conversation with someone.")}
+        ${!query && filter === "all" ? `<button type="button" class="btn inbox-empty-btn" data-new-msg>New message</button>` : ""}</div>`;
     list.querySelectorAll("[data-chat]").forEach((el) => {
       el.onclick = (e) => { if (!e.target.closest("[data-menu]")) location.hash = "#/chat/" + el.dataset.chat; };
       el.onkeydown = (e) => { if (e.key === "Enter") location.hash = "#/chat/" + el.dataset.chat; };
@@ -2558,14 +2564,69 @@ async function viewMessages(view) {
         : (patch.blocked ? "Blocked" : "Unblocked"));
       if (prefs) { Object.assign(c, prefs); renderList(); }
     });
+    list.querySelector("[data-new-msg]")?.addEventListener("click", openNewMessageSheet);
   };
-  renderList();
-  document.getElementById("inbox-q").oninput = (e) => { query = e.target.value.trim().toLowerCase(); renderList(); };
+  document.getElementById("inbox-q").oninput = (e) => { query = e.target.value.trim().toLowerCase(); if (loaded) renderList(); };
   view.querySelectorAll("[data-filter]").forEach((b) => b.onclick = () => {
     filter = b.dataset.filter;
     view.querySelectorAll("[data-filter]").forEach((x) => x.classList.toggle("active", x === b));
-    renderList();
+    if (loaded) renderList();
   });
+  try {
+    d = await api("/api/messages/conversations");
+    loaded = true;
+    if (document.getElementById("inbox-list") === list) renderList();
+  } catch (e) {
+    if (/log in/i.test(e.message)) throw e;
+    if (document.getElementById("inbox-list") === list) {
+      list.innerHTML = `<div class="inbox-empty">${emptyState("chat", "Couldn't load chats.<br>Check your connection and try again.")}
+        <button type="button" class="btn inbox-empty-btn" id="inbox-retry">Try again</button></div>`;
+      document.getElementById("inbox-retry").onclick = () => viewMessages(view);
+    }
+  }
+}
+
+// New message: search people (suggestions by default), tap to open chat.
+function openNewMessageSheet() {
+  const root = overlayRoot();
+  root.innerHTML = `<div class="fb-backdrop"><div class="fb-sheet chat-sheet new-msg-sheet" role="dialog" aria-label="New message">
+    <div class="sheet-head"><div><b>New message</b><div class="meta">Choose someone to chat with</div></div></div>
+    <div class="inbox-search new-msg-search">${icon("search")}
+      <input id="new-msg-q" placeholder="Search people" autocomplete="off" aria-label="Search people"></div>
+    <div class="new-msg-list" id="new-msg-list">
+      <div class="inbox-loading"><span class="spinner inbox-spinner"></span>Loading people…</div></div>
+    <button type="button" class="sheet-item" data-act="cancel">Cancel</button>
+  </div></div>`;
+  document.body.classList.add("overlay-open");
+  const listEl = document.getElementById("new-msg-list");
+  const paint = (users) => {
+    listEl.innerHTML = users.length ? users.map((u) => `
+      <div class="convo-row" data-new-chat="${u.id}" role="button" tabindex="0">
+        <span class="ava-wrap convo-ava">${avatarHtml(u)}${u.online ? '<span class="online-dot"></span>' : ""}</span>
+        <div class="who"><div class="name">${esc(u.displayName)}</div>
+        <div class="convo-preview">${u.online ? "Active now" : "@" + esc(u.username)}</div></div>
+      </div>`).join("")
+      : `<div class="inbox-empty">${emptyState("users", "No people found.<br>Invite your friends to join!")}</div>`;
+    listEl.querySelectorAll("[data-new-chat]").forEach((el) => {
+      const go = () => { closeOverlay(); location.hash = "#/chat/" + el.dataset.newChat; };
+      el.onclick = go;
+      el.onkeydown = (e) => { if (e.key === "Enter") go(); };
+    });
+  };
+  fetchSuggestions().then(paint).catch(() => paint([]));
+  let deb = null;
+  document.getElementById("new-msg-q").oninput = (e) => {
+    clearTimeout(deb);
+    const q = e.target.value.trim();
+    deb = setTimeout(async () => {
+      if (!q) { paint(await fetchSuggestions().catch(() => [])); return; }
+      try { paint((await api(`/api/users/search?q=${encodeURIComponent(q)}`)).users); }
+      catch { paint([]); }
+    }, 250);
+  };
+  root.querySelector(".fb-backdrop").onclick = (e) => { if (e.target === e.currentTarget) closeOverlay(); };
+  root.querySelector("[data-act=cancel]").onclick = closeOverlay;
+  setTimeout(() => document.getElementById("new-msg-q")?.focus(), 60);
 }
 
 // Bottom sheet: mute / archive / block for one conversation.
@@ -2925,12 +2986,26 @@ if (/iphone|ipad|ipod/i.test(navigator.userAgent) && !isStandalone()) {
     `<b>Install ${esc(APP_NAME)} app</b><div class="meta">Tap Share ⬆️, then “Add to Home Screen”.</div>`, null), 2500);
 }
 if ("serviceWorker" in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
   let swReloaded = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (swReloaded || !navigator.serviceWorker.controller) return;
+    // Only reload for an UPDATE (not first install), once, with a
+    // sessionStorage timestamp guard so it can never loop.
+    if (!hadController || swReloaded) return;
+    try {
+      const last = Number(sessionStorage.getItem("dnjbook-sw-reload") || 0);
+      if (Date.now() - last < 15000) return;
+      sessionStorage.setItem("dnjbook-sw-reload", String(Date.now()));
+    } catch {}
     swReloaded = true; location.reload();
   });
-  window.addEventListener("load", async () => {
-    try { const reg = await navigator.serviceWorker.register("/sw.js"); reg.update(); } catch {}
-  });
+  (async () => {
+    try {
+      const reg = await navigator.serviceWorker.register("/sw.js");
+      const check = () => { reg.update().catch(() => {}); };
+      check(); // update check on load, don't wait for window load event
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+      setInterval(check, 5 * 60 * 1000);
+    } catch {}
+  })();
 }

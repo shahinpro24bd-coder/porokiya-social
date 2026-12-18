@@ -768,5 +768,22 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
+check("cache: _headers no-cache shell/code + SW v39/assets v39",
+  readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
+  readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v39") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=39"));
+check("sw update: check on load/visible + guarded controllerchange reload",
+  appJs.includes("hadController") && appJs.includes("dnjbook-sw-reload") &&
+  appJs.includes("visibilitychange") && appJs.includes("reg.update()"));
+check("inbox shell instant: search/chips/new-message/loading before fetch",
+  appJs.indexOf("Loading chats…") < appJs.indexOf('api("/api/messages/conversations")') &&
+  appJs.includes('id="inbox-new"') && appJs.includes("openNewMessageSheet") &&
+  appJs.includes("inbox-empty") && appJs.includes("inbox-retry"));
+check("inbox/chat CSS: loading spinner, empty contrast, header/send no clip",
+  cssText.includes(".inbox-loading{") && cssText.includes(".inbox-empty .empty{opacity:1") &&
+  cssText.includes(".chatbox.messenger .chat-head .iconbtn{width:38px") &&
+  cssText.includes(".chat-send{padding:0;line-height:1;overflow:visible}"));
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

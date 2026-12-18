@@ -3,7 +3,7 @@ const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
 const $app = document.getElementById("app");
-let me = null, unreadN = 0, unreadM = 0, chatTimer = null, badgeTimer = null, feedCursor = null;
+let me = null, unreadN = 0, unreadM = 0, chatTimer = null, badgeTimer = null, feedTimer = null, feedCursor = null;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 function toast(msg) {
@@ -58,7 +58,7 @@ function renderAuth(mode = "login") {
   stopTimers();
   const signup = mode === "signup";
   $app.innerHTML = `<div class="authwrap">
-    <div><h1>${esc(APP_NAME)}</h1><p>${esc(TAGLINE)}</p></div>
+    <div class="authbrand"><img class="authlogo" src="/logo.svg" alt="${esc(APP_NAME)}"><p>${esc(TAGLINE)}</p></div>
     <div class="authcard">
       <form id="authform">
         ${signup ? `<input class="field" name="displayName" placeholder="Full name" maxlength="60" required>
@@ -87,6 +87,7 @@ function renderAuth(mode = "login") {
 function stopTimers() {
   if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
   if (badgeTimer) { clearInterval(badgeTimer); badgeTimer = null; }
+  if (feedTimer) { clearInterval(feedTimer); feedTimer = null; }
 }
 
 /* ---------- shell ---------- */
@@ -94,13 +95,13 @@ function shell(active) {
   const badge = (n) => (n > 0 ? `<span class="badge">${n > 99 ? "99+" : n}</span>` : "");
   $app.innerHTML = `
   <header class="topbar">
-    <a class="logo" href="#/">${esc(APP_NAME)}</a>
+    <a class="logo" href="#/" aria-label="${esc(APP_NAME)} home"><img src="/logo-mark.svg" alt=""><span>dnj<b>book</b></span></a>
     <div class="searchbox"><input id="globalsearch" placeholder="Search ${esc(APP_NAME)}" aria-label="Search"></div>
     <nav class="topnav">
       <a class="iconbtn ${active === "feed" ? "active" : ""}" href="#/" title="Home">🏠</a>
       <a class="iconbtn hide-m ${active === "friends" ? "active" : ""}" href="#/friends" title="Friends">👥</a>
-      <a class="iconbtn ${active === "messages" ? "active" : ""}" href="#/messages" title="Messenger">💬${badge(unreadM)}</a>
-      <a class="iconbtn ${active === "notifications" ? "active" : ""}" href="#/notifications" title="Notifications">🔔${badge(unreadN)}</a>
+      <a class="iconbtn ${active === "messages" ? "active" : ""}" href="#/messages" title="Messenger">💬<span class="badge" data-badge="messages" ${unreadM?"":"hidden"}>${unreadM>99?"99+":unreadM}</span></a>
+      <a class="iconbtn ${active === "notifications" ? "active" : ""}" href="#/notifications" title="Notifications">🔔<span class="badge" data-badge="notifications" ${unreadN?"":"hidden"}>${unreadN>99?"99+":unreadN}</span></a>
       <a href="${profileLink(me)}" title="Your profile">${avatarHtml(me)}</a>
     </nav>
   </header>
@@ -120,8 +121,8 @@ function shell(active) {
   <nav class="bottomnav">
     <button data-go="#/" class="${active === "feed" ? "active" : ""}">🏠</button>
     <button data-go="#/friends" class="${active === "friends" ? "active" : ""}">👥</button>
-    <button data-go="#/messages" class="${active === "messages" ? "active" : ""}">💬${badge(unreadM)}</button>
-    <button data-go="#/notifications" class="${active === "notifications" ? "active" : ""}">🔔${badge(unreadN)}</button>
+    <button data-go="#/messages" class="${active === "messages" ? "active" : ""}">💬<span class="badge" data-badge="messages" ${unreadM?"":"hidden"}>${unreadM>99?"99+":unreadM}</span></button>
+    <button data-go="#/notifications" class="${active === "notifications" ? "active" : ""}">🔔<span class="badge" data-badge="notifications" ${unreadN?"":"hidden"}>${unreadN>99?"99+":unreadN}</span></button>
     <button data-go="${profileLink(me)}">👤</button>
   </nav>`;
   document.querySelectorAll("[data-go]").forEach((el) => (el.onclick = () => (location.hash = el.dataset.go)));
@@ -131,22 +132,32 @@ function shell(active) {
     if (e.key === "Enter" && e.target.value.trim()) location.hash = "#/search/" + encodeURIComponent(e.target.value.trim());
   };
   loadSuggestions();
-  if (!badgeTimer) badgeTimer = setInterval(refreshBadges, 60000);
+  if (!badgeTimer) badgeTimer = setInterval(refreshBadges, 10000);
 }
 async function logout() {
   try { await postJson("/api/auth/logout"); } catch {}
   me = null; stopTimers(); location.hash = "#/"; renderAuth("login");
 }
+function updateBadges() {
+  document.querySelectorAll("[data-badge]").forEach((b) => {
+    const n = b.dataset.badge === "messages" ? unreadM : unreadN;
+    b.textContent = n > 99 ? "99+" : n;
+    b.hidden = !n;
+  });
+  document.title = (unreadN + unreadM > 0 ? `(${unreadN + unreadM}) ` : "") + APP_NAME;
+}
 async function refreshBadges() {
   if (!me || document.hidden) return;
   try {
     const d = await api("/api/me");
-    if (d.unreadNotifications !== unreadN || d.unreadMessages !== unreadM) {
-      unreadN = d.unreadNotifications; unreadM = d.unreadMessages;
-      document.querySelectorAll(".badge").forEach((b) => b.remove());
-      // simplest correct refresh: re-render shell only on next navigation; update title now
-      document.title = (unreadN + unreadM > 0 ? `(${unreadN + unreadM}) ` : "") + APP_NAME;
-    }
+    const newN = d.unreadNotifications > unreadN, newM = d.unreadMessages > unreadM;
+    unreadN = d.unreadNotifications; unreadM = d.unreadMessages;
+    updateBadges();
+    const page = location.hash.replace(/^#\/?/, "").split("/")[0];
+    if (newM && page !== "chat" && page !== "messages") toast("💬 New message");
+    else if (newN && page !== "notifications") toast("🔔 New notification");
+    if (newM && page === "messages") route();
+    if (newN && page === "notifications") route();
   } catch {}
 }
 async function loadSuggestions() {
@@ -286,6 +297,24 @@ async function viewFeed(view) {
   };
   document.getElementById("loadmore").onclick = () => load().catch((e) => toast(e.message));
   await load();
+  // Real-time feed: check for new posts every 15s while on the feed and visible.
+  if (feedTimer) clearInterval(feedTimer);
+  feedTimer = setInterval(async () => {
+    if (document.hidden || !me) return;
+    const page = location.hash.replace(/^#\/?/, "").split("/")[0];
+    if (page && page !== "feed") return;
+    try {
+      const d = await api("/api/feed");
+      const list = document.getElementById("feedlist");
+      if (!list) return;
+      const fresh = d.posts.filter((p) => !list.querySelector(`[data-post="${p.id}"]`));
+      if (fresh.length) {
+        if (list.querySelector(".empty")) list.innerHTML = "";
+        list.insertAdjacentHTML("afterbegin", fresh.map(postCard).join(""));
+        toast(fresh.length === 1 ? "🆕 New post" : `🆕 ${fresh.length} new posts`);
+      }
+    } catch {}
+  }, 15000);
 }
 
 async function viewProfile(view, username) {
@@ -362,7 +391,7 @@ async function viewNotifications(view) {
         ${avatarHtml(n.actor)}<div style="flex:1"><b>${esc(n.actor.displayName)}</b> ${esc(text[n.type] || n.type)}
         <div class="meta">${timeAgo(n.createdAt)}</div></div>${n.isRead ? "" : `<span class="dot"></span>`}</div>`).join("")
       : `<div class="empty">No notifications yet.</div>`}</div>`;
-  if (d.unread) { try { await postJson("/api/notifications/read"); unreadN = 0; document.title = APP_NAME; } catch {} }
+  if (d.unread) { try { await postJson("/api/notifications/read"); unreadN = 0; updateBadges(); } catch {} }
 }
 
 async function viewMessages(view) {
@@ -407,7 +436,7 @@ async function viewChat(view, userId) {
   };
   await poll();
   // Poll only while this chat is open and the tab is visible (free-tier friendly).
-  chatTimer = setInterval(() => poll().catch(() => {}), 4000);
+  chatTimer = setInterval(() => poll().catch(() => {}), 2500);
   document.getElementById("chat-form").onsubmit = async (e) => {
     e.preventDefault();
     const input = e.target.querySelector("input");
@@ -498,6 +527,7 @@ async function viewAdmin(view) {
 /* ---------- router ---------- */
 async function route() {
   if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
+  if (feedTimer) { clearInterval(feedTimer); feedTimer = null; }
   if (!me) {
     try {
       const d = await api("/api/me");

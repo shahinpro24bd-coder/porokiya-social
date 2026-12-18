@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 180">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#1877f2"/><stop offset="1" stop-color="#00a2ff"/>
+</linearGradient></defs>
+<g transform="scale(.3515625)">
+<rect width="512" height="512" rx="112" fill="url(#g)"/>
+<circle cx="402" cy="104" r="34" fill="#42b883"/>
+<path d="M330 118v252c0 14-10 24-24 24-11 0-20-6-24-16-22 20-52 30-84 30-76 0-132-56-132-140S122 128 198 128c32 0 62 10 84 30V142c0-13 11-24 24-24s24 11 24 24z" fill="#fff"/>
+<path d="M198 196c-40 0-68 30-68 72s28 72 68 72c36 0 62-24 68-58v-28c-6-34-32-58-68-58z" fill="#0b5ed7"/>
+<path d="M118 392c44-22 92-22 138 0 46-22 94-22 138 0v34c-44-22-92-22-138 0-46-22-94-22-138 0z" fill="#fff" opacity=".92"/>
+</g>
+<text x="205" y="122" font-family="Arial,Helvetica,sans-serif" font-size="92" font-weight="800" letter-spacing="-4"><tspan fill="#0b1f3a">dnj</tspan><tspan fill="#1877f2">book</tspan></text>
+</svg>

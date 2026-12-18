@@ -104,7 +104,7 @@ async function api(path, opts = {}) {
   const res = await fetch(path, { credentials: "same-origin", ...opts,
     headers: { ...(opts.body && typeof opts.body === "string" ? { "content-type": "application/json" } : {}), ...(opts.headers || {}) } });
   let data = {}; try { data = await res.json(); } catch {}
-  if (!res.ok) throw new Error(data.error || "Something went wrong");
+  if (!res.ok) throw new Error((data.error || "Something went wrong") + (data.detail ? " (" + data.detail + ")" : ""));
   return data;
 }
 const postJson = async (path, body, method = "POST") => {

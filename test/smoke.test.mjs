@@ -275,6 +275,61 @@ check("old password no longer works", r.status === 401);
 r = await call("POST", "/api/auth/login", { body: { identifier: "rina", password: "new-pass-99" } });
 check("login with new password works", r.status === 200 && r.data.user.username === "rina");
 
+
+// --- password iterations: legacy login must be a single derive, no rehash ---
+async function pbkdf2(password, saltB64, iterations) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const salt = Uint8Array.from(atob(saltB64.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, 256);
+  return btoa(String.fromCharCode(...new Uint8Array(bits))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+const rowOf = (username) => sqlite.prepare("SELECT password_hash, salt, pw_iterations FROM users WHERE username=?").get(username);
+check("new signup stores pw_iterations=20000", rowOf("shahin").pw_iterations === 20000);
+check("password change stores pw_iterations=20000", rowOf("rina").pw_iterations === 20000);
+
+// Legacy account exactly like the owner's: 50000-iteration hash, column NULL.
+const legacySalt = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))))
+  .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const legacyHash = await pbkdf2("legacy-pass-1", legacySalt, 50000);
+sqlite.prepare(`INSERT INTO users(id,username,email,display_name,password_hash,salt,pw_iterations,bio,is_admin,created_at)
+  VALUES(?,?,?,?,?,?,NULL,'',0,?)`)
+  .run(crypto.randomUUID(), "legacyowner", "legacy@test.com", "Legacy Owner", legacyHash, legacySalt, Date.now());
+r = await call("POST", "/api/auth/login", { body: { identifier: "legacyowner", password: "wrong-password" } });
+check("legacy wrong password rejected", r.status === 401);
+check("legacy wrong password does not stamp iterations", rowOf("legacyowner").pw_iterations === null);
+r = await call("POST", "/api/auth/login", { body: { identifier: "legacyowner", password: "legacy-pass-1" } });
+check("legacy (50000, NULL column) login works", r.status === 200 && r.data.user.username === "legacyowner", JSON.stringify(r.data));
+const legacyCookie = r.cookie;
+check("legacy login stamps pw_iterations=50000", rowOf("legacyowner").pw_iterations === 50000);
+check("legacy login does NOT rehash (hash+salt unchanged)",
+  rowOf("legacyowner").password_hash === legacyHash && rowOf("legacyowner").salt === legacySalt);
+r = await call("POST", "/api/auth/login", { body: { identifier: "legacyowner", password: "legacy-pass-1" } });
+check("stamped legacy login works again (single 50000 derive)", r.status === 200);
+r = await call("POST", "/api/me/password", { cookie: legacyCookie, body: { currentPassword: "legacy-pass-1", newPassword: "legacy-new-99" } });
+check("legacy change password works (stored iterations verify)", r.status === 200, JSON.stringify(r.data));
+check("legacy change password stores pw_iterations=20000", rowOf("legacyowner").pw_iterations === 20000);
+r = await call("POST", "/api/auth/login", { body: { identifier: "legacyowner", password: "legacy-new-99" } });
+check("login after legacy password change works", r.status === 200);
+
+// Account created after the 20000 change but before the column: NULL + 20000 hash.
+const midSalt = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))))
+  .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+sqlite.prepare(`INSERT INTO users(id,username,email,display_name,password_hash,salt,pw_iterations,bio,is_admin,created_at)
+  VALUES(?,?,?,?,?,?,NULL,'',0,?)`)
+  .run(crypto.randomUUID(), "miduser", "mid@test.com", "Mid User",
+    await pbkdf2("mid-pass-123", midSalt, 20000), midSalt, Date.now());
+r = await call("POST", "/api/auth/login", { body: { identifier: "miduser", password: "mid-pass-123" } });
+check("NULL-column 20000 account login works (fallback)", r.status === 200, JSON.stringify(r.data));
+check("NULL-column 20000 account stamped 20000", rowOf("miduser").pw_iterations === 20000);
+
+// Migration idempotent: schema ensure already ran on every call above
+// (ALTER ... pw_iterations against a table that already has it is swallowed).
+r = await call("GET", "/api/health");
+check("health ok after repeated schema-ensure (migration idempotent)", r.status === 200 && r.data.ok === true);
+const appJsText2 = readFileSync(root + "functions/_lib/app.js", "utf8");
+check("no rehash-on-login path remains", !appJsText2.includes("UPDATE users SET password_hash=?, salt=? WHERE id=?") &&
+  appJsText2.includes("ALTER TABLE users ADD COLUMN pw_iterations INTEGER"));
+
 // --- PWA checks ---
 const manifest = JSON.parse(readFileSync(root + "public/manifest.webmanifest", "utf8"));
 check("manifest valid + standalone", manifest.name === "dnjbook" && manifest.display === "standalone" && !!manifest.theme_color);

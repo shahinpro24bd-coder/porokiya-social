@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS users (
   display_name TEXT NOT NULL,
   password_hash TEXT NOT NULL,
   salt TEXT NOT NULL,
+  pw_iterations INTEGER,
   bio TEXT NOT NULL DEFAULT '',
   avatar_photo_id TEXT,
   cover_photo_id TEXT,

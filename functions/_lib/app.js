@@ -36,6 +36,26 @@ function timingSafeEqual(a, b) {
   let diff = 0; for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 }
+// Verify a password with ONE derive at the account's stored iteration count.
+// Legacy rows (pw_iterations NULL, created before the column existed) are
+// tried at 50000 first -- the owner/early accounts -- and only if that fails
+// at the current 20000, then stamped so every later login is a single derive.
+// No rehash-on-login: rehashing was what pushed one request to 90k iterations
+// (20k miss + 50k hit + 20k rehash) and blew the free Workers CPU limit.
+async function verifyPassword(user, password) {
+  const stored = Number(user.pw_iterations);
+  if (Number.isInteger(stored) && stored >= 1000 && stored <= 200000) {
+    const hash = await hashPassword(password, user.salt, stored);
+    return { ok: timingSafeEqual(hash, user.password_hash), iterations: stored, stamp: false };
+  }
+  const legacy = await hashPassword(password, user.salt, LEGACY_PBKDF2_ITERATIONS);
+  if (timingSafeEqual(legacy, user.password_hash))
+    return { ok: true, iterations: LEGACY_PBKDF2_ITERATIONS, stamp: true };
+  const current = await hashPassword(password, user.salt, PBKDF2_ITERATIONS);
+  if (timingSafeEqual(current, user.password_hash))
+    return { ok: true, iterations: PBKDF2_ITERATIONS, stamp: true };
+  return { ok: false, iterations: null, stamp: false };
+}
 const publicUser = (u) => u && ({
   id: u.id, username: u.username, displayName: u.display_name, bio: u.bio || "",
   avatarPhotoId: u.avatar_photo_id || null, coverPhotoId: u.cover_photo_id || null,
@@ -220,7 +240,7 @@ const shapeReel = (r) => ({
 
 // Auto-create tables on first request (idempotent) so deploy needs no manual schema step.
 const SCHEMA = [
- "CREATE TABLE IF NOT EXISTS users (\n  id TEXT PRIMARY KEY,\n  username TEXT NOT NULL UNIQUE COLLATE NOCASE,\n  email TEXT NOT NULL UNIQUE COLLATE NOCASE,\n  display_name TEXT NOT NULL,\n  password_hash TEXT NOT NULL,\n  salt TEXT NOT NULL,\n  bio TEXT NOT NULL DEFAULT '',\n  avatar_photo_id TEXT,\n  cover_photo_id TEXT,\n  is_admin INTEGER NOT NULL DEFAULT 0,\n  created_at INTEGER NOT NULL\n)",
+ "CREATE TABLE IF NOT EXISTS users (\n  id TEXT PRIMARY KEY,\n  username TEXT NOT NULL UNIQUE COLLATE NOCASE,\n  email TEXT NOT NULL UNIQUE COLLATE NOCASE,\n  display_name TEXT NOT NULL,\n  password_hash TEXT NOT NULL,\n  salt TEXT NOT NULL,\n  pw_iterations INTEGER,\n  bio TEXT NOT NULL DEFAULT '',\n  avatar_photo_id TEXT,\n  cover_photo_id TEXT,\n  is_admin INTEGER NOT NULL DEFAULT 0,\n  created_at INTEGER NOT NULL\n)",
  "CREATE TABLE IF NOT EXISTS sessions (\n  token_hash TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  expires_at INTEGER NOT NULL,\n  created_at INTEGER NOT NULL\n)",
  "CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)",
  "CREATE TABLE IF NOT EXISTS posts (\n  id TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  body TEXT NOT NULL DEFAULT '',\n  photo_id TEXT,\n  photo_width INTEGER,\n  photo_height INTEGER,\n  created_at INTEGER NOT NULL\n)",
@@ -252,9 +272,15 @@ function ensureSchema(env) {
   if (!schemaReady) {
     schemaReady = (async () => {
       await env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)));
-      try { await env.DB.prepare("ALTER TABLE users ADD COLUMN last_seen_at INTEGER").run(); } catch {}
-      try { await env.DB.prepare("ALTER TABLE posts ADD COLUMN photo_width INTEGER").run(); } catch {}
-      try { await env.DB.prepare("ALTER TABLE posts ADD COLUMN photo_height INTEGER").run(); } catch {}
+      // Idempotent column migrations for pre-existing production tables,
+      // run in parallel (one round-trip window on cold isolate, then the
+      // module-scope schemaReady cache skips all of this per isolate).
+      await Promise.all([
+        "ALTER TABLE users ADD COLUMN last_seen_at INTEGER",
+        "ALTER TABLE users ADD COLUMN pw_iterations INTEGER",
+        "ALTER TABLE posts ADD COLUMN photo_width INTEGER",
+        "ALTER TABLE posts ADD COLUMN photo_height INTEGER",
+      ].map(async (q) => { try { await env.DB.prepare(q).run(); } catch {} }));
     })()
       .catch((e) => { schemaReady = null; throw e; });
   }
@@ -310,8 +336,8 @@ async function route(req, env, url, method, seg) {
     const count = await db.prepare("SELECT COUNT(*) AS n FROM users").first();
     const user = { id: uid(), username, email, display_name: displayName, bio: "", avatar_photo_id: null, cover_photo_id: null, is_admin: count.n === 0 ? 1 : 0, created_at: now() };
     try {
-      await db.prepare("INSERT INTO users(id,username,email,display_name,password_hash,salt,bio,is_admin,created_at) VALUES(?,?,?,?,?,?,?, ?,?)")
-        .bind(user.id, username, email, displayName, hash, salt, "", user.is_admin, user.created_at).run();
+      await db.prepare("INSERT INTO users(id,username,email,display_name,password_hash,salt,pw_iterations,bio,is_admin,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
+        .bind(user.id, username, email, displayName, hash, salt, PBKDF2_ITERATIONS, "", user.is_admin, user.created_at).run();
     } catch { return err(409, "Username or email is already taken"); }
     return json({ user: publicUser(user) }, 201, { "set-cookie": await createSession(env, user.id) });
   }
@@ -321,14 +347,10 @@ async function route(req, env, url, method, seg) {
     const idf = clean(b.identifier, 120).replace(/\s+/g, ""), password = typeof b.password === "string" ? b.password.trim() : "";
     const user = await db.prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE").bind(idf, idf.toLowerCase()).first();
     if (!user) { await hashPassword(password || "x", b64url(new Uint8Array(16))); return err(401, "Account not found. Check username or email."); }
-    let hash = await hashPassword(password, user.salt);
-    if (!timingSafeEqual(hash, user.password_hash)) {
-      const legacy = await hashPassword(password, user.salt, LEGACY_PBKDF2_ITERATIONS);
-      if (!timingSafeEqual(legacy, user.password_hash)) return err(401, "Wrong password. Try again or reset password.");
-      const salt = b64url(crypto.getRandomValues(new Uint8Array(16)));
-      await db.prepare("UPDATE users SET password_hash=?, salt=? WHERE id=?")
-        .bind(await hashPassword(password, salt), salt, user.id).run();
-    }
+    const verdict = await verifyPassword(user, password);
+    if (!verdict.ok) return err(401, "Wrong password. Try again or reset password.");
+    if (verdict.stamp) // record the count only; hash/salt untouched, no rehash
+      await db.prepare("UPDATE users SET pw_iterations=? WHERE id=?").bind(verdict.iterations, user.id).run();
     return json({ user: publicUser(user) }, 200, { "set-cookie": await createSession(env, user.id) });
   }
   const me = await currentUser(req, env);
@@ -366,11 +388,12 @@ async function route(req, env, url, method, seg) {
     const current = typeof b.currentPassword === "string" ? b.currentPassword : "";
     const next = typeof b.newPassword === "string" ? b.newPassword : "";
     if (next.length < 8 || next.length > 200) return err(400, "New password must be at least 8 characters");
-    const check = await hashPassword(current, me.salt);
-    if (!timingSafeEqual(check, me.password_hash)) return err(401, "Current password is incorrect");
+    const verdict = await verifyPassword(me, current);
+    if (!verdict.ok) return err(401, "Current password is incorrect");
     const salt = b64url(crypto.getRandomValues(new Uint8Array(16)));
     const hash = await hashPassword(next, salt);
-    await db.prepare("UPDATE users SET password_hash=?, salt=? WHERE id=?").bind(hash, salt, me.id).run();
+    await db.prepare("UPDATE users SET password_hash=?, salt=?, pw_iterations=? WHERE id=?")
+      .bind(hash, salt, PBKDF2_ITERATIONS, me.id).run();
     // Sign out every other device; issue a fresh session for this one.
     await db.prepare("DELETE FROM sessions WHERE user_id=?").bind(me.id).run();
     return json({ ok: true }, 200, { "set-cookie": await createSession(env, me.id) });

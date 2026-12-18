@@ -393,5 +393,15 @@ check("install prompt + SW registration present", appJs.includes("beforeinstallp
 const indexHtml = readFileSync(root + "public/index.html", "utf8");
 check("index links manifest + apple touch icon + theme", indexHtml.includes("manifest.webmanifest") && indexHtml.includes("apple-touch-icon") && indexHtml.includes("theme-color"));
 
+// --- reels sound + autoplay guards ---
+check("reels sound preference persists", appJs.includes('localStorage.getItem("dnjbook-reels-muted")') &&
+  appJs.includes('localStorage.setItem("dnjbook-reels-muted"'));
+check("tap-for-sound pill present", appJs.includes("Sound chalaw") && appJs.includes("data-reel-sound-pill"));
+check("autoplay muted until first sound tap", appJs.includes("reelsSoundUnlocked") && appJs.includes("reelsEffectiveMuted"));
+check("youtube loop params", appJs.includes('"loop", "1"') && appJs.includes('"playlist", vid'));
+check("unmute reload fallback", appJs.includes("soundConfirmed") && appJs.includes("reloadReelIframe"));
+check("visibility pause/resume", appJs.includes('addEventListener("visibilitychange"'));
+check("observer active threshold 0.6", appJs.includes("intersectionRatio >= 0.6"));
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

@@ -1101,7 +1101,12 @@ const commentHtml = (c, sending = false) => `<div class="comment${sending ? " se
    player is shown intact (no overlay/crop over its own branding).
    Only the active/nearby reel loads its player; others unload.
    ============================================================ */
-let reelsObserver = null, reelsMuted = true, reelsCursor = null, reelsLoadingMore = false, reelsPreloadTimer = null;
+let reelsObserver = null, reelsCursor = null, reelsLoadingMore = false, reelsPreloadTimer = null;
+// Sound: preference persists; autoplay always starts muted until the first
+// sound tap in this session (browser policy), then sound stays on.
+let reelsMuted = true, reelsSoundUnlocked = false;
+try { reelsMuted = localStorage.getItem("dnjbook-reels-muted") !== "0"; } catch {}
+const reelsEffectiveMuted = () => reelsMuted || !reelsSoundUnlocked;
 const reelUrl = () => location.origin + location.pathname + "#/reels";
 function creatorHandle(profileUrl) {
   try {
@@ -1142,6 +1147,8 @@ function reelCard(r) {
         <span class="reel-play-ic">${icon("play")}</span>
       </div>
       <div class="reel-player"></div>
+      <button type="button" class="reel-tap" data-reel-tap aria-label="Play with sound"></button>
+      <button type="button" class="reel-sound-pill" data-reel-sound-pill hidden>🔊 Sound chalaw</button>
       <div class="reel-progress" hidden><span></span></div>
       <div class="reel-credit">
         <div class="reel-creator">
@@ -1188,15 +1195,41 @@ function reelPlayerKind(embedUrl) {
 function reelAutoplaySrc(r) {
   const url = new URL(r.embedUrl);
   const kind = reelPlayerKind(r.embedUrl);
-  if (kind === "yt") { url.searchParams.set("autoplay", "1"); url.searchParams.set("mute", reelsMuted ? "1" : "0"); }
-  else if (kind === "vm") { url.searchParams.set("autoplay", "1"); url.searchParams.set("muted", reelsMuted ? "1" : "0"); }
-  else if (kind === "fb") { url.searchParams.set("autoplay", "1"); url.searchParams.set("mute", reelsMuted ? "1" : "0"); }
+  const muted = reelsEffectiveMuted();
+  if (kind === "yt") {
+    url.searchParams.set("autoplay", "1"); url.searchParams.set("mute", muted ? "1" : "0");
+    url.searchParams.set("playsinline", "1"); url.searchParams.set("enablejsapi", "1");
+    url.searchParams.set("origin", location.origin);
+    const vid = url.pathname.split("/").filter(Boolean).pop();
+    if (vid) { url.searchParams.set("loop", "1"); url.searchParams.set("playlist", vid); }
+  }
+  else if (kind === "vm") { url.searchParams.set("autoplay", "1"); url.searchParams.set("muted", muted ? "1" : "0"); url.searchParams.set("loop", "1"); }
+  else if (kind === "fb") { url.searchParams.set("autoplay", "1"); url.searchParams.set("mute", muted ? "1" : "0"); }
   return url.href;
+}
+function reloadReelIframe(card) {
+  const f = card.querySelector("iframe");
+  if (!f) { loadReelPlayer(card, true); return; }
+  const spinner = card.querySelector(".reel-spinner");
+  card.classList.remove("ready");
+  if (spinner) spinner.hidden = false;
+  f.addEventListener("load", () => {
+    card.classList.add("ready"); if (spinner) spinner.hidden = true;
+    sendPlayCommands(card);
+  }, { once: true });
+  f.src = reelAutoplaySrc({ embedUrl: card.dataset.embed });
 }
 function loadReelPlayer(card, autoplay) {
   const box = card.querySelector(".reel-player");
   if (box.firstElementChild) {
-    if (autoplay) playReel(card);
+    if (autoplay) {
+      const kind = reelPlayerKind(card.dataset.embed);
+      const f = box.querySelector("iframe");
+      // Players without a JS API only autoplay from their URL params, so a
+      // preloaded (paused) embed must reload with autoplay params on activation.
+      if (f && !["yt", "vm"].includes(kind) && !/[?&]autoplay=1/.test(f.src)) reloadReelIframe(card);
+      else playReel(card);
+    }
     return;
   }
   const spinner = card.querySelector(".reel-spinner");
@@ -1206,7 +1239,7 @@ function loadReelPlayer(card, autoplay) {
   if (card.dataset.kind === "video") {
     const v = document.createElement("video");
     v.src = embedUrl; v.playsInline = true; v.loop = true;
-    v.muted = reelsMuted; v.preload = "metadata";
+    v.muted = reelsEffectiveMuted(); v.volume = 1; v.preload = "auto";
     v.setAttribute("aria-label", "Reel video");
     v.addEventListener("timeupdate", () => {
       const bar = card.querySelector(".reel-progress");
@@ -1215,13 +1248,18 @@ function loadReelPlayer(card, autoplay) {
     v.addEventListener("click", () => { v.paused ? v.play().catch(() => {}) : v.pause(); });
     v.addEventListener("loadeddata", ready, { once: true });
     box.appendChild(v);
-    if (autoplay) v.play().catch(() => {});
+    if (autoplay) playReel(card);
   } else {
     const f = document.createElement("iframe");
     f.src = autoplay ? reelAutoplaySrc({ embedUrl }) : embedUrl;
     f.title = "Reel video";
     f.loading = autoplay ? "eager" : "lazy";
-    f.addEventListener("load", ready, { once: true });
+    f.addEventListener("load", () => {
+      ready();
+      // Handshake so the player reports state (incl. muted) back to us.
+      postToPlayer(card, JSON.stringify({ event: "listening", id: card.dataset.reel }));
+      if (card.classList.contains("active")) sendPlayCommands(card);
+    }, { once: true });
     f.allow = "accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen";
     f.allowFullscreen = true;
     f.referrerPolicy = "strict-origin-when-cross-origin";
@@ -1234,7 +1272,7 @@ function unloadReelPlayer(card) {
   const v = box.querySelector("video");
   if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
   box.innerHTML = "";
-  card.classList.remove("loaded", "active", "ready");
+  card.classList.remove("loaded", "active", "ready", "blocked");
   const spinner = card.querySelector(".reel-spinner");
   if (spinner) spinner.hidden = true;
 }
@@ -1242,14 +1280,44 @@ function postToPlayer(card, msg) {
   const f = card.querySelector("iframe");
   if (f && f.contentWindow) f.contentWindow.postMessage(msg, "*");
 }
+// Player state reports (YouTube/Vimeo) confirm unmute actually took effect.
+window.addEventListener("message", (e) => {
+  let d = e.data;
+  try { if (typeof d === "string") d = JSON.parse(d); } catch { return; }
+  const active = document.querySelector(".reel.active");
+  if (!active || !d || typeof d !== "object") return;
+  if (d.event === "infoDelivery" && d.info && d.info.muted === false) active.dataset.soundConfirmed = "1";
+  if (d.event === "volumechange" && d.data && d.data.volume > 0) active.dataset.soundConfirmed = "1";
+});
+function sendPlayCommands(card) {
+  const kind = reelPlayerKind(card.dataset.embed);
+  const muted = reelsEffectiveMuted();
+  if (kind === "yt") {
+    postToPlayer(card, JSON.stringify({ event: "command", func: muted ? "mute" : "unMute", args: [] }));
+    if (!muted) postToPlayer(card, JSON.stringify({ event: "command", func: "setVolume", args: [100] }));
+    postToPlayer(card, JSON.stringify({ event: "command", func: "playVideo", args: [] }));
+  } else if (kind === "vm") {
+    postToPlayer(card, JSON.stringify({ method: "setVolume", value: muted ? 0 : 1 }));
+    postToPlayer(card, JSON.stringify({ method: "play" }));
+  }
+}
 function playReel(card) {
   const v = card.querySelector("video");
-  if (v) { v.muted = reelsMuted; v.play().catch(() => {}); return; }
-  const kind = reelPlayerKind(card.dataset.embed);
-  if (kind === "yt") postToPlayer(card, JSON.stringify({ event: "command", func: reelsMuted ? "mute" : "unMute", args: [] })),
-    postToPlayer(card, JSON.stringify({ event: "command", func: "playVideo", args: [] }));
-  else if (kind === "vm") postToPlayer(card, JSON.stringify({ method: "setVolume", value: reelsMuted ? 0 : 1 })),
-    postToPlayer(card, JSON.stringify({ method: "play" }));
+  if (v) {
+    v.muted = reelsEffectiveMuted(); v.volume = 1;
+    v.play().then(() => card.classList.remove("blocked")).catch(() => {
+      // Sound-on autoplay blocked: fall back to muted play + tap-for-sound.
+      if (!v.muted) { v.muted = true; v.play().catch(() => card.classList.add("blocked")); }
+      else card.classList.add("blocked");
+      syncReelSoundUI();
+    });
+    return;
+  }
+  sendPlayCommands(card);
+  // Commands sent before the player is ready get lost; retry while active.
+  [350, 1000].forEach((ms) => setTimeout(() => {
+    if (card.classList.contains("active") && !document.hidden) sendPlayCommands(card);
+  }, ms));
 }
 function pauseReel(card) {
   const v = card.querySelector("video");
@@ -1257,6 +1325,53 @@ function pauseReel(card) {
   const kind = reelPlayerKind(card.dataset.embed);
   if (kind === "yt") postToPlayer(card, JSON.stringify({ event: "command", func: "pauseVideo", args: [] }));
   else if (kind === "vm") postToPlayer(card, JSON.stringify({ method: "pause" }));
+  // No-API embeds keep playing in background if merely paused-by-scroll;
+  // previous/next are kept loaded, so mute them via reload only if unmuted.
+  else if (!reelsEffectiveMuted() && card.querySelector("iframe")) {
+    const f = card.querySelector("iframe");
+    f.src = card.dataset.embed; // stops playback; reloads with autoplay on return
+    card.classList.remove("ready");
+  }
+}
+function syncReelSoundUI() {
+  document.querySelectorAll("[data-reel-mute-ic]").forEach((el) =>
+    el.innerHTML = icon(reelsEffectiveMuted() ? "mute" : "sound"));
+  document.querySelectorAll(".reel[data-reel]").forEach((card) => {
+    const show = card.classList.contains("active") && reelsEffectiveMuted();
+    const pill = card.querySelector("[data-reel-sound-pill]");
+    if (pill) pill.hidden = !show;
+    const tap = card.querySelector("[data-reel-tap]");
+    // Tap layer only until sound is unlocked (or autoplay blocked), then it
+    // removes itself so in-player controls work normally.
+    if (tap) tap.hidden = !(card.classList.contains("active") &&
+      (reelsEffectiveMuted() || card.classList.contains("blocked")));
+  });
+}
+function applyReelSound(card) {
+  const v = card.querySelector("video");
+  if (v) { playReel(card); return; }
+  const kind = reelPlayerKind(card.dataset.embed);
+  if (kind === "yt" || kind === "vm") {
+    delete card.dataset.soundConfirmed;
+    sendPlayCommands(card);
+    if (!reelsEffectiveMuted()) setTimeout(() => {
+      // No confirmation the unmute landed -> reload with sound-on params.
+      if (card.classList.contains("active") && !card.dataset.soundConfirmed) reloadReelIframe(card);
+    }, 600);
+  } else if (card.querySelector("iframe")) {
+    // Facebook/Instagram/TikTok embeds have no sound API: reload with
+    // autoplay+mute params; in-player sound control remains available.
+    reloadReelIframe(card);
+  }
+}
+function setReelsMuted(muted) {
+  reelsMuted = muted;
+  if (!muted) reelsSoundUnlocked = true;
+  try { localStorage.setItem("dnjbook-reels-muted", muted ? "1" : "0"); } catch {}
+  syncReelSoundUI();
+  const active = document.querySelector(".reel.active");
+  if (active) applyReelSound(active);
+  toast(muted ? "Sound off" : "Sound on 🔊");
 }
 function setActiveReel(card) {
   const cards = [...document.querySelectorAll(".reel[data-reel]")];
@@ -1274,7 +1389,15 @@ function setActiveReel(card) {
   if (next) reelsPreloadTimer = setTimeout(() => {
     if (card.classList.contains("active")) loadReelPlayer(next, false);
   }, 800);
+  syncReelSoundUI();
 }
+// Pause when tab/app hidden, resume active reel on return.
+document.addEventListener("visibilitychange", () => {
+  const active = document.querySelector(".reel.active");
+  if (!active) return;
+  if (document.hidden) pauseReel(active);
+  else if (location.hash.startsWith("#/reels")) playReel(active);
+});
 async function loadMoreReels() {
   if (!reelsCursor || reelsLoadingMore) return;
   reelsLoadingMore = true;
@@ -1298,9 +1421,9 @@ function observeReels(feed) {
     reelsObserver = new IntersectionObserver((entries) => {
       for (const en of entries) {
         if (en.target.id === "reels-sentinel" && en.isIntersecting) loadMoreReels();
-        else if (en.isIntersecting && en.intersectionRatio >= 0.55) setActiveReel(en.target);
+        else if (en.isIntersecting && en.intersectionRatio >= 0.6) setActiveReel(en.target);
       }
-    }, { root: feed, threshold: [0.55] });
+    }, { root: feed, threshold: [0.6] });
   }
   feed.querySelectorAll(".reel[data-reel]:not([data-observed])").forEach((c) => {
     c.dataset.observed = "1"; reelsObserver.observe(c);
@@ -1328,13 +1451,10 @@ function wireReelCards(scope) {
       if (navigator.share) { try { await navigator.share({ title: APP_NAME + " Reels", url: reelUrl() }); } catch {} }
       else { try { await navigator.clipboard.writeText(reelUrl()); toast("Reels link copied"); } catch { toast(reelUrl()); } }
     };
-    card.querySelector("[data-reel-mute]").onclick = () => {
-      reelsMuted = !reelsMuted;
-      document.querySelectorAll("[data-reel-mute-ic]").forEach((el) => el.innerHTML = icon(reelsMuted ? "mute" : "sound"));
-      const active = document.querySelector(".reel.active");
-      if (active) playReel(active);
-      toast(reelsMuted ? "Sound off" : "Sound on");
-    };
+    card.querySelector("[data-reel-mute]").onclick = () => setReelsMuted(!reelsMuted || !reelsSoundUnlocked ? false : true);
+    const soundOn = () => { if (reelsEffectiveMuted()) setReelsMuted(false); else playReel(card); };
+    card.querySelector("[data-reel-sound-pill]").onclick = soundOn;
+    card.querySelector("[data-reel-tap]").onclick = soundOn;
     card.querySelector("[data-reel-comments]").onclick = () => openReelComments(card, id);
     const del = card.querySelector("[data-reel-delete]");
     if (del) del.onclick = () => confirmSheet("Remove this reel?",
@@ -2096,6 +2216,8 @@ async function viewAdmin(view) {
 
 /* ---------- router ---------- */
 async function route() {
+  const activeReel = document.querySelector(".reel.active");
+  if (activeReel && !location.hash.startsWith("#/reels")) pauseReel(activeReel);
   if (reelsObserver) { reelsObserver.disconnect(); reelsObserver = null; }
   if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
   if (feedTimer) { clearInterval(feedTimer); feedTimer = null; }

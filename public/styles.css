@@ -1214,3 +1214,17 @@ body.overlay-open{overflow:hidden}
 .reel-detected b{color:var(--text)}
 .reel-credit-edit{margin:10px 0 4px}
 .reel-credit-edit summary{cursor:pointer;font-weight:750;font-size:14px;color:var(--muted);padding:8px 2px;min-height:44px}
+
+/* Reels sound: tap layer (until unlocked) + tap-for-sound pill */
+.reel-tap{position:absolute;inset:0;z-index:3;background:transparent;border:0;padding:0;cursor:pointer}
+.reel-tap[hidden]{display:none}
+.reel-sound-pill{position:absolute;z-index:5;left:50%;transform:translateX(-50%);
+  top:calc(var(--topbar-h) + 92px);min-height:48px;padding:12px 22px;border-radius:999px;
+  background:rgba(7,17,34,.78);color:#fff;font-size:16px;font-weight:850;
+  border:1.5px solid rgba(255,255,255,.55);box-shadow:0 10px 30px rgba(0,0,0,.45);
+  animation:pop .45s var(--spring);white-space:nowrap}
+.reel-sound-pill[hidden]{display:none}
+.reel-sound-pill:active{transform:translateX(-50%) scale(.94)}
+.reel.blocked .reel-placeholder{display:flex}
+@media(min-width:901px){.reel-sound-pill{top:calc(var(--topbar-h) + 96px)}}
+@media(prefers-reduced-motion:reduce){.reel-sound-pill{animation:none}}

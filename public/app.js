@@ -1244,6 +1244,7 @@ function reelAutoplaySrc(r) {
   if (kind === "yt") {
     url.searchParams.set("autoplay", "1"); url.searchParams.set("mute", muted ? "1" : "0");
     url.searchParams.set("playsinline", "1"); url.searchParams.set("enablejsapi", "1"); url.searchParams.set("vq", "hd1080");
+    url.searchParams.set("controls", "0"); url.searchParams.set("modestbranding", "1"); url.searchParams.set("rel", "0"); url.searchParams.set("iv_load_policy", "3"); url.searchParams.set("fs", "0"); url.searchParams.set("disablekb", "1");
     url.searchParams.set("origin", location.origin);
     const vid = url.pathname.split("/").filter(Boolean).pop();
     if (vid) { url.searchParams.set("loop", "1"); url.searchParams.set("playlist", vid); }

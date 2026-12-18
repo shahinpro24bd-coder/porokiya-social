@@ -470,7 +470,7 @@ const REEL_SELECT = `
   LEFT JOIN (SELECT reel_id, COUNT(*) AS n FROM reel_likes GROUP BY reel_id) lc ON lc.reel_id = r.id
   LEFT JOIN (SELECT reel_id, COUNT(*) AS n FROM reel_comments GROUP BY reel_id) cc ON cc.reel_id = r.id`;
 const shapeReel = (r) => ({
-  id: r.id, embedUrl: r.embed_url, kind: r.provider === "file" ? "video" : "embed",
+  id: r.id, embedUrl: r.embed_url, kind: ["file","direct"].includes(r.provider) ? "video" : "embed",
   creatorName: r.creator_name, creatorProfileUrl: r.creator_profile_url,
   creatorAvatarUrl: r.creator_avatar_url || null, caption: r.caption || "",
   createdAt: r.created_at, likeCount: r.like_count, commentCount: r.comment_count,
@@ -1105,6 +1105,61 @@ async function route(req, env, url, method, seg) {
     const totalRow = await db.prepare("SELECT COUNT(*) AS n FROM reels").first();
     return json({ reels: page.map(shapeReel), total: totalRow ? totalRow.n : page.length,
       nextCursor: rows.length > limit && last ? `${last.created_at}_${last.id}` : null });
+  }
+
+  if (method === "POST" && seg.join("/") === "reels/upload") {
+    // Member video upload with ZERO our-storage: bytes are forwarded to an
+    // anonymous external file host; only the returned direct URL + caption
+    // text row is stored in D1. Nothing is written to KV.
+    if (!(await rateLimit(env, `reelupload:${me.id}`, 10, 3600)))
+      return err(429, "Upload limit reached (10 per hour). Try later.");
+    const MAX_VIDEO = 50 * 1024 * 1024;
+    const declared = Number(req.headers.get("content-length") || 0);
+    if (declared > MAX_VIDEO + 1024 * 1024)
+      return err(413, "Video is too large. Maximum 50MB — please compress or trim it.");
+    let form;
+    try { form = await req.formData(); } catch { return err(400, "Upload failed. Choose an MP4 or WebM video and try again."); }
+    const file = form.get("video") || form.get("file");
+    const caption = clean(form.get("caption"), 500);
+    if (!file || typeof file === "string" || typeof file.size !== "number")
+      return err(400, "Choose a video file first.");
+    if (!file.size) return err(400, "That video file is empty.");
+    if (file.size > MAX_VIDEO)
+      return err(413, "Video is too large. Maximum 50MB — please compress or trim it.");
+    const name = String(file.name || "video.mp4").toLowerCase();
+    const ext = name.endsWith(".webm") ? "webm" : name.endsWith(".mp4") ? "mp4" : "";
+    const mimeOk = ["video/mp4", "video/webm", ""].includes(String(file.type || "").toLowerCase());
+    if (!ext || !mimeOk)
+      return err(400, "Only MP4 or WebM videos can be uploaded. MOV and other formats may not play — convert to MP4 first.");
+    // Magic-byte check so renamed files cannot slip through.
+    try {
+      const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+      const isWebm = head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3;
+      const isMp4 = head.length >= 8 && String.fromCharCode(...head.slice(4, 8)) === "ftyp";
+      if ((ext === "webm" && !isWebm) || (ext === "mp4" && !isMp4))
+        return err(400, "That file does not look like a real MP4/WebM video.");
+    } catch { return err(400, "Could not read that video file. Try another one."); }
+    const out = new FormData();
+    out.append("reqtype", "fileupload");
+    out.append("fileToUpload", file, `dnjbook-${uid()}.${ext}`);
+    const fn = (env && env.__fetch) || globalThis.fetch;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 120000);
+    let hostUrl = "";
+    try {
+      const res = await fn("https://catbox.moe/user/api.php", { method: "POST", body: out, signal: ctrl.signal });
+      const text = (await res.text()).trim();
+      if (res.ok && /^https:\/\/files\.catbox\.moe\/[A-Za-z0-9._-]+\.(mp4|webm)$/.test(text)) hostUrl = text;
+    } catch { /* handled below */ } finally { clearTimeout(timer); }
+    if (!hostUrl)
+      return err(502, "Upload server is busy right now. Your video was not saved — please try again in a bit.");
+    const id = uid(), t = now();
+    const profileUrl = `${url.origin}/#/profile/${encodeURIComponent(me.username)}`;
+    const avatarUrl = me.avatar_photo_id ? `${url.origin}/api/photo/${me.avatar_photo_id}` : null;
+    await db.prepare(REEL_INSERT)
+      .bind(id, hostUrl, "direct", me.display_name || me.username, profileUrl, avatarUrl, caption, me.id, t).run();
+    const row = await db.prepare(`${REEL_SELECT} WHERE r.id = ?`).bind(me.id, id).first();
+    return json({ reel: shapeReel(row) }, 201);
   }
   if (method === "POST" && seg.join("/") === "reels/bulk") {
     if (!me.is_admin) return err(403, "Admin only");

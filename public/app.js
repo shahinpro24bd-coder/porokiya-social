@@ -1645,6 +1645,108 @@ function parseBulkReels(text, defaults) {
   }
   return items;
 }
+
+/* Member video upload — zero our-storage: the file is forwarded by the
+   server to an external host; only the direct URL row is saved. Plays
+   natively (kind "video"): autoplay muted, sound tap, one-sound. */
+function openUploadReel() {
+  const bd = openOverlay(`
+    <div class="fb-sheet add-reel-sheet upload-reel-sheet">
+      <div class="sheet-grab" aria-hidden="true"></div>
+      <div class="sheet-head"><span class="sheet-ic grad">${icon("upload")}</span>
+        <div><h3>Upload video</h3><p>MP4 or WebM, up to 50MB. Everyone will see it in Reels.</p></div>
+        <button type="button" class="iconbtn sheet-close" aria-label="Close">${icon("x")}</button></div>
+      <form id="upload-reel-form" novalidate>
+        <label class="upload-drop" id="upload-drop">
+          <input type="file" id="upload-file" accept="video/mp4,video/webm,.mp4,.webm" hidden>
+          <span class="upload-drop-ic">${icon("upload")}</span>
+          <b id="upload-file-name">Choose video</b>
+          <span>Tap to pick from your phone · MP4/WebM · max 50MB</span>
+        </label>
+        <video id="upload-preview" class="upload-preview" controls playsinline muted preload="metadata" hidden></video>
+        <label class="flabel" for="upload-caption">Caption <span class="field-count">optional</span></label>
+        <textarea class="field" id="upload-caption" maxlength="500" rows="2" placeholder="Write something about your video…"></textarea>
+        <div class="upload-progress" id="upload-progress" hidden><span id="upload-bar"></span></div>
+        <p class="bulk-note" id="upload-status" hidden></p>
+        <div id="upload-error" class="autherror" hidden></div>
+        <div class="confirm-actions">
+          <button type="button" class="btn gray" id="upload-cancel">Cancel</button>
+          <button type="submit" class="btn" id="upload-save" disabled>${icon("upload")} Upload</button>
+        </div>
+      </form>
+    </div>`);
+  bd.querySelector(".sheet-close").onclick = closeOverlay;
+  bd.querySelector("#upload-cancel").onclick = closeOverlay;
+  const fileInput = bd.querySelector("#upload-file");
+  const saveBtn = bd.querySelector("#upload-save");
+  const errBox = bd.querySelector("#upload-error");
+  const preview = bd.querySelector("#upload-preview");
+  let objectUrl = "";
+  const showErr = (m) => { errBox.textContent = m; errBox.hidden = !m; };
+  fileInput.onchange = () => {
+    const f = fileInput.files && fileInput.files[0];
+    showErr("");
+    if (!f) { saveBtn.disabled = true; return; }
+    if (!/\.(mp4|webm)$/i.test(f.name)) {
+      showErr("Only MP4 or WebM videos can be uploaded. MOV may not play — convert to MP4 first.");
+      saveBtn.disabled = true; return;
+    }
+    if (f.size > 50 * 1024 * 1024) {
+      showErr("Video is too large. Maximum 50MB — please compress or trim it.");
+      saveBtn.disabled = true; return;
+    }
+    bd.querySelector("#upload-file-name").textContent =
+      `${f.name} · ${(f.size / 1048576).toFixed(1)}MB`;
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    objectUrl = URL.createObjectURL(f);
+    preview.src = objectUrl; preview.hidden = false;
+    saveBtn.disabled = false;
+  };
+  bd.querySelector("#upload-reel-form").onsubmit = (e) => {
+    e.preventDefault();
+    const f = fileInput.files && fileInput.files[0];
+    if (!f || saveBtn.disabled) return;
+    showErr("");
+    saveBtn.disabled = true;
+    const prog = bd.querySelector("#upload-progress");
+    const bar = bd.querySelector("#upload-bar");
+    const status = bd.querySelector("#upload-status");
+    prog.hidden = false; status.hidden = false;
+    bar.style.width = "0%"; status.textContent = "Uploading… 0%";
+    const fd = new FormData();
+    fd.append("video", f);
+    fd.append("caption", bd.querySelector("#upload-caption").value.trim());
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/reels/upload");
+    xhr.withCredentials = true;
+    xhr.upload.onprogress = (ev) => {
+      if (!ev.lengthComputable) { status.textContent = "Uploading…"; return; }
+      const pct = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
+      bar.style.width = pct + "%";
+      status.textContent = pct >= 99 ? "Finishing…" : `Uploading… ${pct}%`;
+    };
+    xhr.onload = () => {
+      let d = {}; try { d = JSON.parse(xhr.responseText); } catch {}
+      if (xhr.status >= 200 && xhr.status < 300 && d.reel) {
+        bar.style.width = "100%"; status.textContent = "Done ✓";
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        closeOverlay();
+        toast("Video uploaded ✓");
+        knownReelsTotal = null;
+        openReel(d.reel.id);
+      } else {
+        prog.hidden = true; status.hidden = true; saveBtn.disabled = false;
+        showErr(d.error || "Upload failed. Please try again.");
+      }
+    };
+    xhr.onerror = () => {
+      prog.hidden = true; status.hidden = true; saveBtn.disabled = false;
+      showErr("Network problem during upload. Please try again.");
+    };
+    xhr.send(fd);
+  };
+}
+
 function openAddReel() {
   const bd = openOverlay(`
     <div class="fb-sheet add-reel-sheet">
@@ -2087,12 +2189,17 @@ async function viewReels(view) {
       <div class="reels-feed" id="reels-feed">${reelSkeleton()}</div>
       <div class="reels-head">
         <h1>Reels</h1>
+        <span class="reels-head-actions">
+        ${me ? `<button class="reels-add" id="upload-reel-btn" aria-label="Upload video">${icon("upload")}<span>Upload</span></button>` : ""}
         ${me && me.isAdmin ? `<button class="reels-add" id="add-reel-btn" aria-label="Add reel">${icon("plus")}<span>Add</span></button>` : ""}
+        </span>
       </div>
       <button type="button" id="new-videos-pill" class="new-videos-pill" hidden></button>
     </div>`;
   const addBtn = document.getElementById("add-reel-btn");
   if (addBtn) addBtn.onclick = openAddReel;
+  const upBtn = document.getElementById("upload-reel-btn");
+  if (upBtn) upBtn.onclick = openUploadReel;
   const startId = pendingReelId; pendingReelId = null;
   const d = await api(`/api/reels?limit=20&seed=${encodeURIComponent(reelsSeed)}${startId ? `&start=${encodeURIComponent(startId)}` : ""}`);
   noteReelsTotal(d); startReelsFreshness();
@@ -2103,9 +2210,12 @@ async function viewReels(view) {
     feed.innerHTML = `<div class="card reels-empty">${emptyState("play",
       me && me.isAdmin ? "No reels yet.<br>Tap <b>Add reel</b> and paste a video link — unlimited, zero storage."
                  : "No reels yet.<br>Your team admin will add videos here soon.")}
+      ${me ? `<button class="btn" id="upload-reel-empty">${icon("upload")} Upload video</button>` : ""}
       ${me && me.isAdmin ? `<button class="btn" id="add-reel-empty">${icon("plus")} Add first reel</button>` : ""}</div>`;
     const b = document.getElementById("add-reel-empty");
     if (b) b.onclick = openAddReel;
+    const ub = document.getElementById("upload-reel-empty");
+    if (ub) ub.onclick = openUploadReel;
     return;
   }
   feed.innerHTML = d.reels.map(reelCard).join("") +

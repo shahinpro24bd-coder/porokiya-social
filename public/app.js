@@ -1849,13 +1849,14 @@ function homePosterImg(r, cls) {
   const poster = reelPosterUrl(r.embedUrl);
   const hue = hueOf({ displayName: r.creatorName });
   return `<span class="${cls}" style="background:linear-gradient(160deg,hsl(${hue},62%,42%),hsl(${(hue + 70) % 360},68%,30%))">
-    ${poster ? `<img src="${esc(poster)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src=this.src.replace('maxresdefault','hqdefault')}else this.remove()">` : ""}
+    ${poster ? `<img src="${esc(poster)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src=this.src.replace('maxresdefault','hqdefault')}else this.remove()">` : `<span class="home-reel-initial" aria-hidden="true">${esc((r.caption || r.creatorName || "?").trim()[0] || "?").toUpperCase()}</span>`}
   </span>`;
 }
 function homeShelfCard(r) {
   return `<button type="button" class="home-reel-card" data-open-reel="${r.id}" aria-label="Watch reel by ${esc(r.creatorName)}">
     ${homePosterImg(r, "home-reel-media")}
     <span class="home-reel-shade" aria-hidden="true"></span>
+    <span class="home-reel-play" aria-hidden="true">${icon("play")}</span>
     <span class="home-reel-views">${icon("play")}<span>${fmtCount(r.viewCount)}</span></span>
     <span class="home-reel-text">
       ${r.caption ? `<span class="home-reel-caption">${esc(r.caption)}</span>` : ""}

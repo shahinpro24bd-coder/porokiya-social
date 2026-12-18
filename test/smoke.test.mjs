@@ -666,5 +666,22 @@ check("shelf half-card peek desktop", cssText.includes("width:calc((100% - 24px)
 check("member create-story immediate, row never hidden", !appJs.includes('id="stories" hidden') &&
   appJs.includes('insertAdjacentHTML("beforeend"') && cssText.includes(".stories[hidden]{display:none}"));
 
+// Mobile newsfeed guards: v3 desktop grid must not pin member feed
+// into the 300px column on phones (owner screenshot, right side empty).
+const mobileBlock = cssText.slice(cssText.lastIndexOf("@media(max-width:900px)"));
+check("mobile layout true single column full width",
+  mobileBlock.includes(".layout,.layout.guest-layout{grid-template-columns:minmax(0,1fr)") &&
+  mobileBlock.includes(".feedcol{width:100%;max-width:100%") &&
+  mobileBlock.includes(".rail{display:none}"));
+check("mobile stories 100x170 + shelf 140px cards",
+  mobileBlock.includes(".story{width:100px;height:170px") &&
+  mobileBlock.includes(".home-reel-card{width:140px"));
+check("mobile composer pill one line + compact topbar/dock",
+  mobileBlock.includes("white-space:nowrap") && mobileBlock.includes(".topbar{margin:0;padding:0 10px") &&
+  mobileBlock.includes(".bottomnav button{min-height:48px"));
+check("shelf card play badge + poster fallback initial",
+  appJs.includes("home-reel-play") && appJs.includes("home-reel-initial") &&
+  cssText.includes(".home-reel-play{position:absolute"));
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

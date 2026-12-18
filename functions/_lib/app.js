@@ -873,7 +873,8 @@ async function route(req, env, url, method, seg) {
     }
   }
 
-  // ---- reels (logged-in team only; admin adds/removes) ----
+  // ---- reels: ONE global pool for everyone (guest + every account see
+  // the same videos; only likedByMe is per-user). Admin adds/removes. ----
   if (method === "GET" && seg.join("/") === "reels") {
     if (!me && !(await rateLimit(env, `pubreels:${clientIp(req)}`, 600, 3600)))
       return err(429, "Too many requests, try later");
@@ -907,7 +908,8 @@ async function route(req, env, url, method, seg) {
         page = pageIds.map((id) => byId.get(id)).filter(Boolean);
       }
       const nextOffset = offset + limit;
-      return json({ reels: page.map(shapeReel),
+      const totalRow = await db.prepare("SELECT COUNT(*) AS n FROM reels").first();
+      return json({ reels: page.map(shapeReel), total: totalRow ? totalRow.n : order.length,
         nextCursor: nextOffset < order.length ? `o:${nextOffset}:${snapshot}` : null });
     }
     let rows;
@@ -920,7 +922,8 @@ async function route(req, env, url, method, seg) {
     }
     const page = rows.slice(0, limit);
     const last = page[page.length - 1];
-    return json({ reels: page.map(shapeReel),
+    const totalRow = await db.prepare("SELECT COUNT(*) AS n FROM reels").first();
+    return json({ reels: page.map(shapeReel), total: totalRow ? totalRow.n : page.length,
       nextCursor: rows.length > limit && last ? `${last.created_at}_${last.id}` : null });
   }
   if (method === "POST" && seg.join("/") === "reels/bulk") {

@@ -1105,6 +1105,43 @@ const commentHtml = (c, sending = false) => `<div class="comment${sending ? " se
    Only the active/nearby reel loads its player; others unload.
    ============================================================ */
 let reelsObserver = null, reelsCursor = null, reelsLoadingMore = false, reelsPreloadTimer = null, reelsSeed = "";
+// Freshness: every account + guest shares one global pool. Track the
+// server total; poll lightly so newly added videos reach everyone
+// without a manual refresh.
+let knownReelsTotal = null, lastReelsFreshCheck = 0, reelsFreshTimer = null;
+function noteReelsTotal(d) {
+  if (d && typeof d.total === "number") { knownReelsTotal = d.total; lastReelsFreshCheck = Date.now(); }
+}
+function showNewVideosPill(newCount) {
+  const pill = document.getElementById("new-videos-pill");
+  if (pill) {
+    pill.textContent = `✨ ${newCount} new video${newCount === 1 ? "" : "s"} — tap to watch`;
+    pill.hidden = false;
+    pill.onclick = () => route(); // fresh shuffle incl. the new videos
+  } else toast("✨ New videos added");
+}
+async function checkForNewReels() {
+  if (document.hidden) return;
+  const page = location.hash.replace(/^#\/?/, "").split("/")[0] || "feed";
+  if (page !== "feed" && page !== "reels" && page !== "") return;
+  if (Date.now() - lastReelsFreshCheck < 30000) return; // throttle 30s
+  lastReelsFreshCheck = Date.now();
+  try {
+    const d = await api("/api/reels?limit=1");
+    if (typeof d.total !== "number") return;
+    if (knownReelsTotal === null) { knownReelsTotal = d.total; return; }
+    if (d.total > knownReelsTotal) {
+      const newCount = d.total - knownReelsTotal;
+      if (page === "reels") showNewVideosPill(newCount);
+      else { toast(`✨ ${newCount} new video${newCount === 1 ? "" : "s"} added`); loadHomeReels(); }
+    }
+    if (page !== "reels") knownReelsTotal = d.total;
+  } catch {}
+}
+function startReelsFreshness() {
+  if (reelsFreshTimer) return;
+  reelsFreshTimer = setInterval(checkForNewReels, 45000);
+}
 let pendingReelId = null, homeReels = [], homeReelObserver = null, homeInlineIdx = 0;
 const countedReelViews = new Set();
 function countReelView(id) {
@@ -1468,9 +1505,10 @@ function setActiveReel(card) {
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) stopHomeReels();
   const active = document.querySelector(".reel.active");
-  if (!active) return;
+  if (!active) { if (!document.hidden) checkForNewReels(); return; }
   if (document.hidden) { stopAllReels(active); unloadReelPlayer(active); }
   else if (location.hash.startsWith("#/reels")) loadReelPlayer(active, true);
+  if (!document.hidden) checkForNewReels();
 });
 window.addEventListener("pagehide", () => stopAllReels());
 async function loadMoreReels() {
@@ -1479,6 +1517,8 @@ async function loadMoreReels() {
   try {
     const d = await api(`/api/reels?limit=20&seed=${encodeURIComponent(reelsSeed)}&cursor=${encodeURIComponent(reelsCursor)}`);
     reelsCursor = d.nextCursor;
+    if (typeof d.total === "number" && knownReelsTotal !== null && d.total > knownReelsTotal)
+      showNewVideosPill(d.total - knownReelsTotal);
     const feed = document.getElementById("reels-feed");
     if (feed && d.reels.length) {
       const sentinel = document.getElementById("reels-sentinel");
@@ -1842,6 +1882,7 @@ async function loadHomeReels() {
   try {
     const seed = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
     const d = await api(`/api/reels?limit=12&seed=${encodeURIComponent(seed)}`);
+    noteReelsTotal(d); startReelsFreshness();
     homeReels = d.reels || [];
     if (!homeReels.length) { box.innerHTML = ""; box.hidden = true; return; }
     box.hidden = false;
@@ -2057,11 +2098,13 @@ async function viewReels(view) {
         <h1>Reels</h1>
         ${me && me.isAdmin ? `<button class="reels-add" id="add-reel-btn" aria-label="Add reel">${icon("plus")}<span>Add</span></button>` : ""}
       </div>
+      <button type="button" id="new-videos-pill" class="new-videos-pill" hidden></button>
     </div>`;
   const addBtn = document.getElementById("add-reel-btn");
   if (addBtn) addBtn.onclick = openAddReel;
   const startId = pendingReelId; pendingReelId = null;
   const d = await api(`/api/reels?limit=20&seed=${encodeURIComponent(reelsSeed)}${startId ? `&start=${encodeURIComponent(startId)}` : ""}`);
+  noteReelsTotal(d); startReelsFreshness();
   reelsCursor = d.nextCursor;
   const feed = document.getElementById("reels-feed");
   if (!feed) return;

@@ -1304,3 +1304,12 @@ body.overlay-open{overflow:hidden}
 .watch-videos{width:100%;margin-top:16px;min-height:48px}
 .guest-layout{grid-template-columns:minmax(0,1fr)}
 .guest-nav button{flex:1}
+
+/* New-videos pill: appears in Reels when admin adds videos mid-watch */
+.new-videos-pill{position:absolute;z-index:7;left:50%;transform:translateX(-50%);
+  top:calc(var(--topbar-h) + 152px);min-height:48px;padding:12px 22px;border-radius:999px;
+  background:linear-gradient(135deg,#1877f2,#7c3aed);color:#fff;font-size:15px;font-weight:850;
+  border:1.5px solid rgba(255,255,255,.55);box-shadow:0 10px 30px rgba(0,0,0,.45);
+  animation:pop .45s var(--spring);white-space:nowrap;cursor:pointer}
+.new-videos-pill[hidden]{display:none}
+.new-videos-pill:active{transform:translateX(-50%) scale(.94)}

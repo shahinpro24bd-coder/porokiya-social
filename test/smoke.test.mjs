@@ -586,5 +586,25 @@ check("guest UI: Watch videos entry + login prompt on actions",
   appJs.includes("Watch videos — no login needed") && appJs.includes("function guestShell") &&
   appJs.includes("function promptLogin") && appJs.includes("viewGuestHome"));
 
+// --- one global pool: every account + guest sees the same videos ---
+{
+  const g = await call("GET", "/api/reels?limit=50&seed=same-pool");
+  const m = await call("GET", "/api/reels?limit=50&seed=same-pool", { cookie: rinaCookie });
+  const a = await call("GET", "/api/reels?limit=50&seed=same-pool", { cookie: shahinCookie });
+  const ids = (x) => x.data.reels.map((r) => r.id).join(",");
+  check("guest/member/admin same reel pool + order",
+    g.status === 200 && ids(g) === ids(m) && ids(m) === ids(a) && g.data.reels.length > 0);
+  check("reels total reported + equal for everyone",
+    typeof g.data.total === "number" && g.data.total >= g.data.reels.length &&
+    g.data.total === m.data.total && m.data.total === a.data.total);
+  check("reels list Cache-Control no-store (always fresh)",
+    /no-store/.test(g.headers.get("cache-control") || ""));
+  const one = await call("GET", "/api/reels?limit=1");
+  check("lightweight freshness poll returns total", one.status === 200 && one.data.total === g.data.total);
+  check("client freshness: poll + visibility + new-videos pill",
+    appJs.includes("checkForNewReels") && appJs.includes("new-videos-pill") &&
+    appJs.includes("startReelsFreshness") && appJs.includes("30000"));
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

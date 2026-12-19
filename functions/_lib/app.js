@@ -13,6 +13,13 @@ const uid = () => crypto.randomUUID();
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers } });
 const err = (status, message) => json({ error: message }, status);
+// v92: D1 write quota/lock-e write hang ba fail korte pare (live login
+// 30s+ hang, health read thik). Login kokhono ancillary write-e atkabena:
+// timeout hole fail-open / fallback, mul kaj (password verify) read-only.
+const withTimeout = (promise, ms) => Promise.race([
+  Promise.resolve(promise),
+  new Promise((_, reject) => setTimeout(() => reject(new Error("d1-timeout")), ms)),
+]);
 
 function b64url(bytes) {
   let s = ""; for (const b of bytes) s += String.fromCharCode(b);
@@ -109,34 +116,70 @@ async function rateLimit(env, key, limit, windowSec, opts = {}) {
     if (cur.count >= limit) return false;
     cur.count++; return true;
   }
-  const row = await env.DB.prepare("SELECT window_start, count FROM rate_limits WHERE key = ?").bind(key).first();
-  if (!row || t - row.window_start >= windowMs) {
-    await env.DB.prepare("INSERT INTO rate_limits(key, window_start, count) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET window_start=excluded.window_start, count=1")
-      .bind(key, t).run();
-    return true;
-  }
-  if (row.count >= limit) return false;
-  await env.DB.prepare("UPDATE rate_limits SET count = count + 1 WHERE key = ?").bind(key).run();
+  // v92: persisted auth limit best-effort — D1 write atke gele login
+  // server error hobe na, isolate-memory count tokhono guard dey.
+  const memOk = await rateLimit(env, key, limit, windowSec, { memory: true });
+  if (!memOk) return false;
+  try {
+    const row = await withTimeout(env.DB.prepare("SELECT window_start, count FROM rate_limits WHERE key = ?").bind(key).first(), 1500);
+    if (!row || t - row.window_start >= windowMs) {
+      await withTimeout(env.DB.prepare("INSERT INTO rate_limits(key, window_start, count) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET window_start=excluded.window_start, count=1")
+        .bind(key, t).run(), 1500);
+      return true;
+    }
+    if (row.count >= limit) return false;
+    await withTimeout(env.DB.prepare("UPDATE rate_limits SET count = count + 1 WHERE key = ?").bind(key).run(), 1500);
+  } catch { /* fail-open: quota/lock login atkabe na */ }
   return true;
 }
 const clientIp = (req) => req.headers.get("cf-connecting-ip") || "local";
 
+// v92 stateless session fallback: D1 session INSERT quota/lock-e fail
+// ba hang hole signed cookie — HMAC key user-er password_hash+salt
+// (server-only), tai password bodlale purano cookie nijei batil.
+// Normal obosthay DB session-i hoy; fallback sudhu write fail hole.
+async function sessionSignature(user, expiresAt) {
+  const key = await crypto.subtle.importKey("raw",
+    new TextEncoder().encode(`${user.password_hash}:${user.salt}`),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key,
+    new TextEncoder().encode(`dnjbook-session:${user.id}:${expiresAt}`));
+  return b64url(new Uint8Array(sig));
+}
 async function currentUser(req, env) {
   const cookie = req.headers.get("cookie") || "";
   const m = cookie.match(/(?:^|;\s*)session=([^;]+)/);
   if (!m) return null;
-  const tokenHash = await sha256Hex(decodeURIComponent(m[1]));
+  const token = decodeURIComponent(m[1]);
+  if (token.startsWith("v2.")) {
+    const [, userId, expRaw, sig] = token.split(".");
+    const expiresAt = Number(expRaw);
+    if (!userId || !sig || !(expiresAt > now())) return null;
+    const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(userId).first();
+    if (!user || user.is_ai || !user.password_hash) return null;
+    return timingSafeEqual(sig, await sessionSignature(user, expiresAt)) ? user : null;
+  }
+  const tokenHash = await sha256Hex(token);
   const row = await env.DB.prepare(
     `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ?`).bind(tokenHash, now()).first();
   return row || null;
 }
-async function createSession(env, userId) {
-  const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
-  const tokenHash = await sha256Hex(token);
-  await env.DB.prepare("INSERT INTO sessions(token_hash, user_id, expires_at, created_at) VALUES(?,?,?,?)")
-    .bind(tokenHash, userId, now() + SESSION_DAYS * 864e5, now()).run();
-  return `session=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}`;
+async function createSession(env, user) {
+  const userId = typeof user === "string" ? user : user.id;
+  const expiresAt = now() + SESSION_DAYS * 864e5;
+  const cookieAttrs = `HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}`;
+  try {
+    const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
+    const tokenHash = await sha256Hex(token);
+    await withTimeout(env.DB.prepare("INSERT INTO sessions(token_hash, user_id, expires_at, created_at) VALUES(?,?,?,?)")
+      .bind(tokenHash, userId, expiresAt, now()).run(), 2500);
+    return `session=${encodeURIComponent(token)}; ${cookieAttrs}`;
+  } catch {
+    if (!user || typeof user === "string" || !user.password_hash) throw new Error("session-create-failed");
+    const sig = await sessionSignature(user, expiresAt);
+    return `session=${encodeURIComponent(`v2.${userId}.${expiresAt}.${sig}`)}; ${cookieAttrs}`;
+  }
 }
 async function notify(env, userId, actorId, type, entityId) {
   if (userId === actorId) return;
@@ -3258,7 +3301,9 @@ async function ensureSchema(env) {
     marker = mark && mark.value;
   } catch {}
   if (marker === SCHEMA_VERSION) {
-    await ensureColumns(env);
+    // v92: marker sudhu verified shape-er porei lekha hoy (v72+), tai
+    // proti cold isolate-e PRAGMA + CREATE INDEX write login slow/
+    // hang korto. Marker match holei done.
     schemaDone = true;
     return;
   }
@@ -3313,8 +3358,12 @@ export async function handleRequest(req, env, ctx) {
     if (origin && new URL(origin).host !== url.host) return err(403, "Forbidden");
   }
   try {
-    await ensureSchema(env);
-    background(ctx, (async () => {
+    const isAuthOrHealth = seg[1] === "auth" || seg[1] === "health";
+    if (isAuthOrHealth) {
+      // v92: schema heal atke geleo login/health cholbe (table achei).
+      try { await withTimeout(ensureSchema(env), 4000); } catch {}
+    } else await ensureSchema(env);
+    if (!isAuthOrHealth) background(ctx, (async () => {
       // v89: only seed fill writes in background (250/60s, quota-claimed).
       // Avatar/followers/friends/presence are virtual — zero writes.
       if (aiSeedCache.count < AI_TOTAL)
@@ -3356,25 +3405,28 @@ async function route(req, env, url, method, seg, ctx) {
     const salt = b64url(crypto.getRandomValues(new Uint8Array(16)));
     const hash = await hashPassword(password, salt);
     const count = await db.prepare("SELECT COUNT(*) AS n FROM users WHERE COALESCE(is_ai,0)=0").first();
-    const user = { id: uid(), username, email, display_name: displayName, bio: "", avatar_photo_id: null, cover_photo_id: null, is_admin: count.n === 0 ? 1 : 0, created_at: now() };
+    const user = { id: uid(), username, email, display_name: displayName, password_hash: hash, salt, bio: "", avatar_photo_id: null, cover_photo_id: null, is_admin: count.n === 0 ? 1 : 0, created_at: now() };
     try {
       await db.prepare("INSERT INTO users(id,username,email,display_name,password_hash,salt,pw_iterations,bio,is_admin,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
         .bind(user.id, username, email, displayName, hash, salt, PBKDF2_ITERATIONS, "", user.is_admin, user.created_at).run();
     } catch { return err(409, "Username or email is already taken"); }
-    return json({ user: publicUser(user) }, 201, { "set-cookie": await createSession(env, user.id) });
+    return json({ user: publicUser(user) }, 201, { "set-cookie": await createSession(env, user) });
   }
   if (method === "POST" && seg.join("/") === "auth/login") {
     const b = await bodyJson(req);
     const idf = clean(b.identifier, 120).replace(/\s+/g, ""), password = typeof b.password === "string" ? b.password.trim() : "";
     if (!(await rateLimit(env, `login:${clientIp(req)}:${idf.toLowerCase()}`, 20, 900))) return err(429, "Too many attempts, try later");
-    const user = await db.prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE").bind(idf, idf.toLowerCase()).first();
+    // v92: OR query 80k AI row scan korte parto — alada indexed lookup.
+    const user = await db.prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE").bind(idf).first()
+      || await db.prepare("SELECT * FROM users WHERE email = ? COLLATE NOCASE").bind(idf.toLowerCase()).first();
     if (!user) { await hashPassword(password || "x", b64url(new Uint8Array(16))); return err(401, "Account not found. Check username or email."); }
     if (user.is_ai) return err(401, "This is an AI profile — it cannot log in.");
     const verdict = await verifyPassword(user, password);
     if (!verdict.ok) return err(401, "Wrong password. Try again or reset password.");
-    if (verdict.stamp) // record the count only; hash/salt untouched, no rehash
-      await db.prepare("UPDATE users SET pw_iterations=? WHERE id=?").bind(verdict.iterations, user.id).run();
-    return json({ user: publicUser(user) }, 200, { "set-cookie": await createSession(env, user.id) });
+    if (verdict.stamp) { // record the count only; best-effort, login atkabe na
+      try { await withTimeout(db.prepare("UPDATE users SET pw_iterations=? WHERE id=?").bind(verdict.iterations, user.id).run(), 1500); } catch {}
+    }
+    return json({ user: publicUser(user) }, 200, { "set-cookie": await createSession(env, user) });
   }
   const me = await currentUser(req, env);
   if (method === "POST" && seg.join("/") === "auth/logout") {
@@ -3430,7 +3482,7 @@ async function route(req, env, url, method, seg, ctx) {
       .bind(hash, salt, PBKDF2_ITERATIONS, me.id).run();
     // Sign out every other device; issue a fresh session for this one.
     await db.prepare("DELETE FROM sessions WHERE user_id=?").bind(me.id).run();
-    return json({ ok: true }, 200, { "set-cookie": await createSession(env, me.id) });
+    return json({ ok: true }, 200, { "set-cookie": await createSession(env, { ...me, password_hash: hash, salt }) });
   }
   // ---- photo upload (raw image bytes; client pre-compresses) ----
   if (method === "POST" && seg.join("/") === "photos") {

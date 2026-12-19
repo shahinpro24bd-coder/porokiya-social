@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 91;
+const APP_VERSION = 92;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -131,14 +131,22 @@ async function api(path, opts = {}) {
   return data;
 }
 const postJson = async (path, body, method = "POST") => {
-  try { return await api(path, { method, body: JSON.stringify(body || {}) }); }
-  catch (e) {
-    if (path.startsWith("/api/auth/") && /Server error|Failed to fetch|NetworkError|Load failed/i.test(e.message)) {
-      await new Promise((r) => setTimeout(r, 900));
-      return api(path, { method, body: JSON.stringify(body || {}) });
+  // v92: auth kokhono ekbar server/network error-e theme jabe na —
+  // 3 attempt, backoff shoho, lomba timeout (slow net + cold server).
+  const isAuth = path.startsWith("/api/auth/");
+  const attempts = isAuth ? 3 : 1;
+  let lastErr;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await api(path, { method, body: JSON.stringify(body || {}),
+        ...(isAuth ? { timeoutMs: 25000 } : {}) });
+    } catch (e) {
+      lastErr = e;
+      if (!isAuth || !/Server error|Failed to fetch|NetworkError|Load failed|Network slow/i.test(e.message)) throw e;
+      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 900 * (i + 1)));
     }
-    throw e;
   }
+  throw lastErr;
 };
 /* v87 offline queue: net na thakle post/comment/message hariye jabe na —
    localStorage-e queue, online hole auto pathiye dibe. Sudhu offline

@@ -307,3 +307,11 @@ Your Story full-photo + blue arc stories, Photo/Video/Feeling composer
 (Post sudhu text/photo thakle), profile Posts/Friends/Followers stats +
 Posts/Photos/Videos/Friends tabs + edge photo grid, Messages title +
 Active now + unread count rows, reels orange underline/camera.
+
+## Login never server error (v92)
+D1 write quota/lock-e login hang/server error hoto (health read thik
+thakleo). Ekhon: auth rate-limit write fail-open (memory guard thake),
+pw_iterations stamp best-effort, session INSERT fail/hang hole signed
+stateless cookie fallback (password bodlale batil), schema marker match
+hole cold-isolate PRAGMA/index write nai, auth/health-e background AI
+seed nai, client auth 3 attempt backoff + 25s timeout. SW/assets v92.

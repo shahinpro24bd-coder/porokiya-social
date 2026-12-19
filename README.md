@@ -147,3 +147,17 @@ emoji majhe majhe, personality (female attitude / male arrogant /
 friendly) on top. Dataset lives in `AI_CHAT_PATTERNS` +
 `aiEmotionReply` in `functions/_lib/app.js`; new intents get added there,
 same style.
+
+## Coherence rule (permanent, v81)
+
+Owner: "ulta palta kotha koy", "proshner uttor bhul, line er bahirer
+uttor". **Direct answer first always; question back only after the
+answer.** No random dialect/typo/memory/interest injection, no
+fragment-cut or dry-reply ignoring a substantive message, double-text
+and emoji-only replies are rare, ghosting is rare (6+ low-value
+messages in a row). Choice/topic intents answer that exact topic
+(cha/coffee, pahar/somudro, eid/roja/jummah, bristi/gorom alada).
+**Long mood memory:** gali history thakle rag thake sorry na bolle —
+greeting-eo sulky ("gali diye ekhn hai? age sorry bolo"), substantive
+prosne rag prefix + direct uttor. Human thake per-person
+slang/emoji/laugh/mood/timing diye, ulta-palta diye na.

@@ -782,12 +782,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v80/assets v80",
+check("cache: shell no-cache, versioned code immutable + SW v81/assets v81",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v80") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=80"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v81") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=81"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1456,14 +1456,14 @@ let replacedSeen = 0;
 for (let i = 0; i < 12; i++) {
   r = await call("POST", "/api/ai/activity", { cookie: shahinCookie, body: {} });
   replacedSeen += r.data.commentsReplaced || 0;
-  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v80-%'").get(logicalPostId).n;
+  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v81-%'").get(logicalPostId).n;
   if (n >= 35 && !r.data.commentsAdded) break;
 }
 const logicalComments = sqlite.prepare(
   "SELECT id, body FROM comments WHERE post_id=? AND id LIKE 'ai-comment-%'").all(logicalPostId);
-check("old illogical AI comments replaced by v80 human short comments",
+check("old illogical AI comments replaced by v81 coherent short comments",
   replacedSeen >= 1 && logicalComments.length >= 35 &&
-  logicalComments.every((c) => c.id.startsWith("ai-comment-v80-")) &&
+  logicalComments.every((c) => c.id.startsWith("ai-comment-v81-")) &&
   !sqlite.prepare("SELECT id FROM comments WHERE id LIKE 'ai-reply-v70-%'").get(),
   JSON.stringify({ replacedSeen, n: logicalComments.length }));
 const detailRe = /বৃষ্টি|খিচুড়ি|অফিস|বাসা|ঢাকা|মায়ের|২ ঘণ্টা/;
@@ -1491,11 +1491,11 @@ const choicePostId = r.data.post.id;
 sqlite.prepare("UPDATE posts SET created_at=? WHERE id=?").run(Date.now() - 4 * 86400000, choicePostId);
 for (let i = 0; i < 12; i++) {
   r = await call("POST", "/api/ai/activity", { cookie: rinaC, body: {} });
-  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v80-%'").get(choicePostId).n;
+  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v81-%'").get(choicePostId).n;
   if (n >= 15 && !r.data.commentsAdded) break;
 }
 const choiceComments = sqlite.prepare(
-  "SELECT body FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v80-%'").all(choicePostId);
+  "SELECT body FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v81-%'").all(choicePostId);
 check("choice-question comments answer cha/coffee logically",
   choiceComments.length >= 15 &&
   choiceComments.filter((c) => /cha|coffee|চা|কফি/i.test(c.body)).length / choiceComments.length >= 0.7 &&
@@ -1504,7 +1504,7 @@ check("choice-question comments answer cha/coffee logically",
 check("logical comment engine guards (analysis + version + uniqueness)", (() => {
   const src = readFileSync(root + "functions/_lib/app.js", "utf8");
   return src.includes("aiPostAnalysis") && src.includes("aiLogicalComment") &&
-    src.includes('AI_COMMENT_VERSION = "v80"') && src.includes("aiPostType") && src.includes("AI_FB_COMMENTS") && src.includes("PERMANENT RULE") && !src.includes("AI_COMMENT_POOLS") &&
+    src.includes('AI_COMMENT_VERSION = "v81"') && src.includes("aiPostType") && src.includes("AI_FB_COMMENTS") && src.includes("PERMANENT RULE") && !src.includes("AI_COMMENT_POOLS") &&
     src.includes("never duplicate a comment on one post") &&
     src.includes("commentsReplaced");
 })());
@@ -1523,16 +1523,16 @@ let helloReplaced = 0;
 for (let i = 0; i < 12; i++) {
   r = await call("POST", "/api/ai/activity", { cookie: shahinCookie, body: {} });
   helloReplaced += r.data.commentsReplaced || 0;
-  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v80-%' AND parent_id IS NULL").get(helloPostId).n;
+  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v81-%' AND parent_id IS NULL").get(helloPostId).n;
   if (n >= 35 && !r.data.commentsAdded) break;
 }
 const helloComments = sqlite.prepare(
   "SELECT id, body, parent_id FROM comments WHERE post_id=? AND id LIKE 'ai-%'").all(helloPostId);
 const helloTop = helloComments.filter((c) => !c.parent_id);
 const techRe = /code|app|launch|bug|invention|website|programming|project|server|beta|feature|user|link|test|version|login/i;
-check("hello world post gets programming/invention comments, v74 replaced by v80",
+check("hello world post gets programming/invention comments, v74 replaced by v81",
   helloReplaced >= 2 && helloTop.length >= 35 &&
-  helloComments.every((c) => c.id.startsWith("ai-comment-v80-") || c.id.startsWith("ai-reply-v80-")) &&
+  helloComments.every((c) => c.id.startsWith("ai-comment-v81-") || c.id.startsWith("ai-reply-v81-")) &&
   helloTop.filter((c) => techRe.test(c.body)).length / helloTop.length >= 0.75 &&
   helloTop.some((c) => /first code|new app|launch kobe|bug ashle|new invention/i.test(c.body)) &&
   helloTop.filter((c) => c.body.includes("?")).length >= 8,
@@ -1570,8 +1570,8 @@ for (let i = 0; i < 40; i++) {
 }
 const qRows = sqlite.prepare(
   `SELECT c.id, c.post_id, c.body,
-     (SELECT COUNT(*) FROM comments x WHERE x.parent_id=c.id AND x.id LIKE 'ai-reply-v80-%') AS replies
-   FROM comments c WHERE c.post_id IN (?,?,?) AND c.id LIKE 'ai-comment-v80-%' AND c.parent_id IS NULL`)
+     (SELECT COUNT(*) FROM comments x WHERE x.parent_id=c.id AND x.id LIKE 'ai-reply-v81-%') AS replies
+   FROM comments c WHERE c.post_id IN (?,?,?) AND c.id LIKE 'ai-comment-v81-%' AND c.parent_id IS NULL`)
   .all(logicalPostId, choicePostId, ownerPostId);
 const qComments = qRows.filter((c) => c.body.includes("?"));
 const topTotal = qRows.length;
@@ -1589,7 +1589,7 @@ check("reply distribution: ~40% faka / ~40% 1-2 / ~20% onek (5-12)",
   JSON.stringify({ q: qComments.length, faka, few, many,
     counts: qComments.map((c) => c.replies).sort((a, b) => a - b) }));
 const replyRows = sqlite.prepare(
-  "SELECT body, created_at, parent_id FROM comments WHERE id LIKE 'ai-reply-v80-%'").all();
+  "SELECT body, created_at, parent_id FROM comments WHERE id LIKE 'ai-reply-v81-%'").all();
 check("AI replies exist, human short, threaded, no illogical generic",
   replyRows.length >= 20 && replyRows.every((x) => x.parent_id && x.body.length <= 85 && !/আজকের কথা|এইটা পড়ে মনে হলো/.test(x.body)),
   JSON.stringify(replyRows.slice(0, 5)));
@@ -1610,7 +1610,7 @@ for (const [body, re] of fbTypes) {
   const pid = r.data.post.id;
   sqlite.prepare("UPDATE posts SET created_at=? WHERE id=?").run(Date.now() - 4 * 86400000, pid);
   for (let i = 0; i < 25; i++) { r = await call("POST", "/api/ai/activity", { cookie: rinaC, body: {} }); }
-  const cs = sqlite.prepare("SELECT body FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v80-%' AND parent_id IS NULL").all(pid);
+  const cs = sqlite.prepare("SELECT body FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v81-%' AND parent_id IS NULL").all(pid);
   fbSamples.push(cs.slice(0,3).map(c=>c.body));
   if (cs.length >= 5 && cs.filter(c => re.test(c.body)).length / cs.length >= 0.6) fbTypeOk++;
 }
@@ -1626,12 +1626,12 @@ sqlite.prepare("INSERT INTO comments(id,post_id,user_id,body,created_at,parent_i
   .run("ai-comment-v61-old-illogical", oldOwnerPostId, anyAiV77.id, "আজকের কথাটা থাকলে পুরো দিনের গল্পটাই বদলে যায়", Date.now() - 29 * 86400000);
 r = await call("GET", `/api/posts/${oldOwnerPostId}/comments`, { cookie: shahinCookie });
 const oldOwnerComments = sqlite.prepare("SELECT id, body FROM comments WHERE post_id=? AND (id LIKE 'ai-comment-%' OR id LIKE 'ai-reply-%')").all(oldOwnerPostId);
-check("v80 owner old post illogical comments replaced first open",
+check("v81 owner old post illogical comments replaced first open",
   r.status === 200 && oldOwnerComments.length >= 10 &&
-  oldOwnerComments.every((c) => c.id.startsWith("ai-comment-v80-") || c.id.startsWith("ai-reply-v80-")) &&
+  oldOwnerComments.every((c) => c.id.startsWith("ai-comment-v81-") || c.id.startsWith("ai-reply-v81-")) &&
   !oldOwnerComments.some((c) => c.body.includes("আজকের কথাটা")),
   JSON.stringify(oldOwnerComments.slice(0, 5)));
-check("v80 replacement queue + client trigger guards", (() => {
+check("v81 replacement queue + client trigger guards", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   return srv.includes("GUARANTEED replacement queue") && srv.includes("postId: post.id") &&
     appJs.includes("triggerAiActivityOnce") && appJs.includes('"/api/ai/activity"');
@@ -1787,12 +1787,12 @@ for (const u of humanSampleIds.slice(14, 24)) {
   await call("POST", `/api/messages/${u.id}`, { cookie: shahinCookie, body: { body: "ajke cha khailam onek" } });
   const d = (await call("POST", `/api/messages/${u.id}`, { cookie: shahinCookie, body: { body: "hm" } })).data;
   const bodies = [d.aiReply && d.aiReply.body, d.aiReply2 && d.aiReply2.body].filter(Boolean).join(" ");
-  if (/cha|চা/.test(bodies)) memorySeen++;
+  if (/cha-pagol|abar cha|চা-পাগল/.test(bodies)) memorySeen++;
   if (d.aiReply && d.aiReply.body.length <= 14) fragmentSeen++;
   if (d.aiReply2) doubleSeen++;
 }
-check("v80 deep human: double message + emoji-only + memory/fragment variation",
-  doubleSeen >= 2 && emojiOnlySeen >= 1 && (memorySeen >= 1 || fragmentSeen >= 2),
+check("v81 coherence: double/emoji-only/memory injection khub kom",
+  doubleSeen <= 2 && emojiOnlySeen <= 3 && memorySeen <= 2,
   JSON.stringify({ doubleSeen, emojiOnlySeen, memorySeen, fragmentSeen }));
 // Ghost/late: por por hm hm hm hm -> keu seen kore reply dey na / late
 let ghostSeen = 0, lateSeen = 0;
@@ -1803,8 +1803,8 @@ for (const u of humanSampleIds.slice(0, 16)) {
   if (d.aiGhosted && !d.aiReply) ghostSeen++;
   if (d.aiReplyDelayMs > 8000) lateSeen++;
 }
-check("v80 ignore/late: seen kore no-reply majhe majhe, late reply-o ache",
-  ghostSeen >= 1 || lateSeen >= 2, JSON.stringify({ ghostSeen, lateSeen }));
+check("v81 ghost rare, late reply variation ache",
+  ghostSeen <= 2 && lateSeen >= 1, JSON.stringify({ ghostSeen, lateSeen }));
 // Late reply thread-e age leak hoy na, seen-o age dekhay na
 const lateOne = humanChats.find((c) => c.aiReplyDelayMs > 6000);
 if (lateOne) {
@@ -1817,8 +1817,8 @@ if (lateOne) {
 }
 // Comments/posts/reactions variation
 const allAiComments80 = sqlite.prepare(
-  "SELECT body FROM comments WHERE id LIKE 'ai-comment-v80-%'").all();
-check("v80 comments per-person style: emoji mixed, length varied, slang/spelling ache",
+  "SELECT body FROM comments WHERE id LIKE 'ai-comment-v81-%'").all();
+check("v81 comments per-person style: emoji mixed, length varied, slang/spelling ache",
   allAiComments80.length > 50 &&
   allAiComments80.some((c) => /[\u{1F300}-\u{1FAFF}]/u.test(c.body)) &&
   allAiComments80.some((c) => !/[\u{1F300}-\u{1FAFF}]/u.test(c.body)) &&
@@ -1904,8 +1904,9 @@ for (let n = 60; n < 72; n++) {
   if (d.aiReply && (d.aiReply.body.length <= 22 || /busy|pore bolo/.test(d.aiReply.body))) drySeen++;
   if (d.aiSeenMs < d.aiReplyDelayMs * 0.4) drySeen += 0; // seen age, reply late
 }
-check("attitude ignorance: short dry / busy vab replies sample-e ache",
-  drySeen >= 4, drySamples.join(" | "));
+check("v81 attitude weather-e direct uttor (dry ignore na), short",
+  drySamples.every((b) => b && /gorom|weather|thanda|bristi|hm/.test(b) && !/busy achi, pore bolo/.test(b)),
+  drySamples.join(" | "));
 
 
 // Bichitro bot: dialect/age/profession diversity
@@ -1920,6 +1921,62 @@ check("bichitro guards: dialect/age/profession in human profile + bio",
   (() => { const src = readFileSync(root + "functions/_lib/app.js", "utf8");
     return src.includes("chittagong") && src.includes("sylhet") && src.includes("barishal") &&
       src.includes("ageGroup") && src.includes("profession") && src.includes("dialect"); })());
+
+// --- v81 COHERENCE: direct answer first, no ulta-palta, long mood ---
+const cohChat = async (id, body) => (await call("POST", `/api/messages/${id}`, { cookie: rinaC, body: { body } })).data.aiReply.body;
+const hiiReply = await cohChat(traitUserN("girl", "friendly", 80), "Hii");
+check("v81 Hii -> direct greeting, NOT tarpor ki hoilo",
+  /haii|bolo|hm|oii/.test(hiiReply) && !/tarpor ki hoilo/.test(hiiReply), hiiReply);
+const cohCases = [
+  ["pahar naki somudro, konta valo?", /somudro|pahar/, /cha team|coffee/],
+  ["jummah mubarak vai", /jummah/, /eid|roja|salami/],
+  ["eid mubarak vai", /eid/, /jummah|roja/],
+  ["ki khaiso ajke?", /bhaat|cha ar biscuit/, /hm khaisi, tumi\?$/],
+  ["kothay acho ekhn?", /bashay/, /parbo na/],
+  ["cha khaba naki?", /ha cha|cha hoile/, /khida lege/],
+  ["koyta baje ekhn?", /\d+:\d{2}/, /phone e dekho/],
+  ["porikkha kemon hoilo amar?", /kemon hoilo|pass hobe|valo hoise/, /porikkha kobe/],
+  ["ajke gorom onek", /gorom/, /bristi hoile khichuri/],
+  ["bristi portese baire", /bristi|khichuri/, /gorom onek/],
+  ["kemon acho? ki koro ekhn?", /valo|alhamdulillah/, /tarpor ki hoilo/],
+  ["quantum physics ki jinish?", /sure jani na|jana nai/, /tumi ki mone koro/],
+];
+const cohReplies = [];
+for (let i = 0; i < cohCases.length; i++) {
+  const d = (await call("POST", `/api/messages/${traitUserN(i % 2 ? "girl" : "boy", "friendly", 90 + i)}`,
+    { cookie: rinaC, body: { body: cohCases[i][0] } })).data;
+  cohReplies.push(d);
+}
+check("v81 sample conversations coherent: direct answer, topic match, no double",
+  cohCases.every(([, want, banned], i) => cohReplies[i].aiReply &&
+    want.test(cohReplies[i].aiReply.body) && !banned.test(cohReplies[i].aiReply.body) &&
+    !cohReplies[i].aiReply2 && !/^\*/.test(cohReplies[i].aiReply.body)),
+  cohReplies.map((d) => d.aiReply && d.aiReply.body).join(" | "));
+check("v81 no dialect/typo/shortcut ulta-palta words in sample",
+  cohReplies.every((d) => !/\b(bala|hode|kunano|komne|tmi|vlo|hoibo|jamu|khamu)\b/.test(d.aiReply.body)),
+  cohReplies.map((d) => d.aiReply.body).join(" | "));
+// Long mood: gali -> onek neutral kotha -> Hii teo rag, sorry bolle maf, tarpor friendly
+const moodId = traitUserN("boy", "friendly", 120);
+await cohChat(moodId, "tui ekta faltu beta, toke marbo");
+for (const msg of ["ajke weather valo", "cha khailam", "cricket dekhlam", "bashay gelam", "gan shunlam", "ghumabo ekhn"])
+  await cohChat(moodId, msg);
+const moodHii = await cohChat(moodId, "Hii");
+check("v81 long mood: purano gali bhule na, Hii te rag/sorry chaye",
+  /rag|sorry/.test(moodHii) && !/^haii, bolo bolo/.test(moodHii), moodHii);
+const moodQ = await cohChat(moodId, "ki khaiso ajke?");
+check("v81 long mood substantive prosno: rag prefix + direct uttor",
+  /rag komse na/.test(moodQ) && /bhaat|cha ar biscuit/.test(moodQ), moodQ);
+const moodSorry = await cohChat(moodId, "sorry vai, moja kore bolsilam");
+check("v81 sorry bolle maf, rag sesh", /maf|thik ase|rag komlo/.test(moodSorry), moodSorry);
+const moodAfter = await cohChat(moodId, "Hii");
+check("v81 sorry-r por Hii friendly greeting",
+  /haii|bolo|oii/.test(moodAfter) && !/rag|sorry/.test(moodAfter), moodAfter);
+check("v81 coherence guards (README + code)",
+  (() => { const src = readFileSync(root + "functions/_lib/app.js", "utf8");
+    const readme = readFileSync(root + "README.md", "utf8");
+    return src.includes("COHERENCE wrapper") && src.includes("aiUnresolvedHostile") &&
+      readme.includes("Coherence rule (permanent, v81)") &&
+      readme.includes("Direct answer first always"); })());
 
 // --- v72 urgent: marker written but parent_id missing must self-heal ---
 for (const marker of ["70", "72"]) {

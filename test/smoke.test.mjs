@@ -782,12 +782,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v78/assets v78",
+check("cache: shell no-cache, versioned code immutable + SW v79/assets v79",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v78") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=78"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v79") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=79"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1295,17 +1295,33 @@ check("human style: emoji only sometimes (<=40% of sample)",
   styleReplies.filter((b) => /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(b)).length <= 4,
   styleReplies.join(" | "));
 
-// --- Emotion engine v78: rag/khushi/jhogra/prosno, dumb reply na ---
+// --- Emotion engine v78 + human jhogra v79: counter-prosno/challenge,
+// pronoun match, soft "ar kotha bolbo na" na, dumb reply na ---
 const emoBoy = traitUser("boy", "arrogant");
 const threat1 = await traitChat(emoBoy, "তোকে ধরে মারবো বেটা");
-check("emotion: threat -> rag/jhogra, NOT haha/bujhlam",
-  /😤|সাহস|কী বলছিলা|মুখ সামলে|ঝগড়া/.test(threat1) && !/হাহা|বুঝলাম|haha|bujhlam/.test(threat1), threat1);
+check("jhogra: tui threat -> counter-prosno/challenge, tui match, NOT soft",
+  /তুই কে|তোর সমস্যা|বাপের বেটা|গায়ে হাত|সাহস কত তোর|কী বলছিলি|ফালতু কথা বলিস/.test(threat1) &&
+  !/হাহা|বুঝলাম|haha|bujhlam|আর কথা বলবো না|তুমি|তোমার/.test(threat1), threat1);
 const threat2 = await traitChat(emoBoy, "মাইর খাবি মাইর");
-check("emotion: repeat threat -> escalate jhogra",
-  /😤|সাহস|আবার|বলো দেখি|ঝগড়া/.test(threat2) && !/হুম বুঝলাম|হাহা/.test(threat2), threat2);
+check("jhogra: repeat tui threat -> escalate challenge",
+  /সামনে|বাপের বেটা|সাহস পাইছস|নিজেই ফালতু|গায়ে হাত/.test(threat2) &&
+  !/হুম বুঝলাম|হাহা|আর কথা বলবো না|তুমি|তোমার/.test(threat2), threat2);
 const threat3 = await traitChat(emoBoy, "toke marbo beta");
-check("emotion: third threat -> block warning / kotha bolbo na",
-  /block|kotha bolbo na|warning/.test(threat3), threat3);
+check("jhogra: third threat -> challenge/block khabi, NOT ar kotha bolbo na",
+  /block khabi|samne aye|ja vag|gaye hat dis|hero giri/.test(threat3) &&
+  !/ar kotha bolbo na|haha|bujhlam|\btumi\b|\btomar\b/.test(threat3), threat3);
+// Screenshot case: heavy gali -> halka mirror + challenge, heavy abuse back na.
+const traitUserN = (gender, trait, n) => sqlite.prepare(
+  "SELECT id FROM users WHERE is_ai=1 AND ai_persona LIKE ? AND ai_persona LIKE ? LIMIT 1 OFFSET ?")
+  .get(`%"gender":"${gender}"%`, `%"trait":"${trait}"%`, n).id;
+const galiReply = await traitChat(traitUserN("boy", "arrogant", 5), "বোকাচোদা ঘুশাবো তোকে পাইলে");
+check("jhogra: heavy gali -> counter-prosno/challenge, halka mirror only",
+  /তুই কে|তোর সমস্যা|বাপের বেটা|গায়ে হাত|সাহস|ফালতু|কী বলছিলি/.test(galiReply) &&
+  !/বোকাচোদা|মাদারচোদ|বাইনচোদ|খানকি|আর কথা বলবো না|হাহা|বুঝলাম/.test(galiReply), galiReply);
+const tumiThreat = await traitChat(traitUserN("girl", "attitude", 7), "tomake marbo, tumi ekta faltu");
+check("jhogra: tumi threat -> tumi match counter-prosno/challenge",
+  /tumi ke|tomar somossa|baper beta|gaye hat|sahos koto tomar|ki bolsila/.test(tumiThreat) &&
+  !/\btui\b|\btor\b|ar kotha bolbo na|haha|bujhlam/.test(tumiThreat), tumiThreat);
 const sulky = await traitChat(emoBoy, "hm");
 check("emotion: mood memory, neutral after threat -> sulky/sorry chaye",
   /rag|সরি|sorry|hm/.test(sulky) && !/haha/.test(sulky), sulky);
@@ -1325,8 +1341,35 @@ check("emotion: bored -> AI nije prosno kore", /\?/.test(bored), bored);
 const askMe = await traitChat(traitUser("boy", "friendly"), "kichu jiggasha koro amake");
 check("emotion: prosno korte bolle AI prosno kore", /\?/.test(askMe), askMe);
 const insult = await traitChat(attId, "tumi ekta faltu dumb");
-check("emotion: insult -> rag, NOT haha bujhlam",
-  /😤|ki bolsila|sahos|mukh samle|jhogra/.test(insult) && !/haha|bujhlam/.test(insult), insult);
+check("jhogra: tumi insult -> counter-prosno/challenge, NOT haha bujhlam/soft",
+  /tumi ke|tomar somossa|baper beta|gaye hat|sahos|ki bolsila|faltu kotha/.test(insult) &&
+  !/haha|bujhlam|ar kotha bolbo na|\btui\b|\btor\b/.test(insult), insult);
+// Messenger/IG pattern dataset v79: many intents, short human reply.
+const patCases = [
+  ["seen kore rekhe diso, reply dao na ken", /sorry|vule gesilam|busy chilam/],
+  ["vai 500 taka lagbe, taka dao", /borolok|taka nai|bkash faka/],
+  ["amar jor asche, osustho lagtese", /kemon acho|oshudh|rest|pani/],
+  ["cha naki coffee, konta?", /cha/],
+  ["kauke bolo na, ekta kotha boli", /kauke bolbo na|secret safe|keu janbe na/],
+  ["call dao ekhn", /parbo na|msg ei bolo|likhe bolo/],
+  ["current nai bashay, gorom", /current|gorom|charge/],
+  ["kalke amar porikkha, pera lagtese", /porikkha|exam|pora|pass/],
+  ["tomar dp sundor hoise, story diso naki", /tnx|kemon hoise|react/],
+  ["haha", /haso ken|moja paiso|hashi/],
+  ["eid mubarak vai", /eid mubarak|salami|roja|jummah/],
+  ["pore kotha hobe, busy achi", /pore bolo|free hoile|achi ekhanei/],
+];
+const patReplies = [];
+for (let i = 0; i < patCases.length; i++)
+  patReplies.push(await traitChat(traitUserN(i % 2 ? "girl" : "boy", "friendly", 20 + i), patCases[i][0]));
+check("chat patterns: Messenger/IG intents -> short human reply per intent",
+  patCases.every(([, re], i) => re.test(patReplies[i]) && patReplies[i].length <= 60),
+  patReplies.join(" | "));
+check("chat pattern permanent rule documented (README + code dataset)",
+  readFileSync(root + "README.md", "utf8").includes("Messenger/Instagram chat pattern rule (permanent)") &&
+  readFileSync(root + "README.md", "utf8").includes("private chats are never scraped") &&
+  readFileSync(root + "functions/_lib/app.js", "utf8").includes("PERMANENT CHAT PATTERN TRAINING") &&
+  readFileSync(root + "functions/_lib/app.js", "utf8").includes("AI_CHAT_PATTERNS"));
 
 check("ai badge tiny: plain AI text, no background pill", (() => {
   const css = readFileSync(root + "public/styles.css", "utf8");

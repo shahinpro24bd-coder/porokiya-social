@@ -1792,6 +1792,105 @@ function aiChatLang(message) {
     return "en";
   return "roman";
 }
+// PERMANENT CHAT PATTERN TRAINING (v79): Messenger/Instagram-e manush
+// jevabe reply dey sei public/common human pattern — private chat
+// scrape na, karo personal message copy na. Intent bujhe short reply:
+// greeting, late-reply, busy, plan, taka, help, story/dp, choice,
+// opinion, exam/office, osustho, eid/roja, current/net, game, reel,
+// call/voice, secret, advice, haha, agree/disagree, bye... Language
+// mirror (Roman/Bangla), direct answer first, prosno back, emoji majhe
+// majhe. Future sob AI chat reply ei pattern-ei cholbe. Insult/praise/
+// love/bored/sad emotion engine (aiEmotionReply) age handle kore.
+const AI_CHAT_PATTERNS = [
+  // Late reply / seen kore rekhe dise — Messenger-er sobcheye common jhogra.
+  [/(reply (dao|diso|dila) na|seen kore|online thekeo|msg dekho na|message dekho na|রিপ্লাই দাও না|সিন করে)/,
+    ["are sorry, phone hate chilo na", "seen kore vule gesilam 🙂 bolo ekhn", "busy chilam vai, rag koiro na"],
+    ["আরে সরি, ফোন হাতে ছিল না", "সিন করে ভুলে গেছিলাম 🙂 বলো এখন"]],
+  [/(busy acho|busy naki|bestto|ব্যস্ত)/,
+    ["na na, bolo bolo", "ektu busy, tumi bolo shuni", "free achi, ki hoise"],
+    ["না না, বলো বলো", "একটু ব্যস্ত, তুমি বলো শুনি"]],
+  [/(plan ki|kalke ki korba|weekend|plan ache|প্ল্যান|কালকে কী)/,
+    ["plan nai, bashay adda hobe", "kalke dekha jak, tumi ki korba", "weekend mane ghum ar cha 🙂"],
+    ["প্ল্যান নাই, বাসায় আড্ডা হবে", "কালকে দেখা যাক, তুমি কী করবা"]],
+  [/(taka dao|taka lagbe|loan|dhar dao|টাকা দাও|টাকা লাগবে|ধার)/,
+    ["taka thakle to nijei borolok hoitam 🤣", "amar kache taka nai vai, sotti", "bkash faka, onno kauke bolo"],
+    ["টাকা থাকলে তো নিজেই বড়লোক হইতাম 🤣", "আমার কাছে টাকা নাই ভাই, সত্যি"]],
+  [/(help koro|ekta kaj|help lagbe|সাহায্য|একটা কাজ)/,
+    ["bolo ki kaj, pari naki dekhi", "hm bolo, ki help lagbe", "kaj ta bolo age"],
+    ["বলো কী কাজ, পারি নাকি দেখি", "হুম বলো, কী হেল্প লাগবে"]],
+  [/(story diso|story dila|dp sundor|profile pic|post diso|স্টোরি|ডিপি)/,
+    ["tnx 🙂 tumi dekhso taile", "ha dilam, kemon hoise bolo", "story te react dila na kintu"],
+    ["ধন্যবাদ 🙂 তুমি দেখছো তাইলে", "হ্যাঁ দিলাম, কেমন হইছে বলো"]],
+  [/(cha naki coffee|coffee naki cha|pahar naki somudro|bristi naki rod|চা নাকি কফি)/,
+    ["cha, obosshoi cha", "ami cha team 🙂 tumi?", "coffee majhe majhe, cha protidin"],
+    ["চা, অবশ্যই চা", "আমি চা টিম 🙂 তুমি?"]],
+  [/(ki mone hoy|valo naki kharap|opinion|কী মনে হয়)/,
+    ["amar mone hoy valoi hobe", "hm, kharap na kintu", "tumi ki mone koro age bolo"],
+    ["আমার মনে হয় ভালোই হবে", "হুম, খারাপ না কিন্তু"]],
+  [/(khobor shunso|janos ki hoise|shunso naki|খবর শুনছো|জানোস)/,
+    ["na to, ki hoise bolo", "ki khobor, bolo bolo", "shuni nai, details dao"],
+    ["না তো, কী হইছে বলো", "কী খবর, বলো বলো"]],
+  [/(porikkha|exam|class ache|assignment|পরীক্ষা|ক্লাস)/,
+    ["porikkha kobe? pora hoise?", "uff exam mane pera", "valo kore poro, pass hobe inshallah"],
+    ["পরীক্ষা কবে? পড়া হইছে?", "উফ পরীক্ষা মানে পেরা"]],
+  [/(office|kaj er chap|boss|অফিস|বস)/,
+    ["office mane pera vai", "boss abar ki bollo", "kaj sesh hoile cha khaio"],
+    ["অফিস মানে পেরা ভাই", "বস আবার কী বললো"]],
+  [/(osustho|jor asche|matha betha|klanto|tired|অসুস্থ|জ্বর|মাথা ব্যথা|ক্লান্ত)/,
+    ["allah, ekhn kemon acho?", "oshudh khaiso? rest nao", "jor hoile pani beshi khao, thik hobe"],
+    ["আল্লাহ, এখন কেমন আছো?", "ওষুধ খাইছো? রেস্ট নাও"]],
+  [/(eid|roja|ramadan|jummah|ঈদ|রোজা|রমজান|জুম্মা)/,
+    ["eid mubarak 🙂 salami koi", "roja rakhso? iftar ki diye", "jummah mubarak, doa koiro"],
+    ["ঈদ মোবারক 🙂 সালামি কই", "রোজা রাখছো? ইফতার কী দিয়ে"]],
+  [/(current nai|load shedding|biddut nai|কারেন্ট নাই|বিদ্যুৎ)/,
+    ["current gele gorom e sesh", "amader ekhaneo nai, pera", "charge ache to phone e?"],
+    ["কারেন্ট গেলে গরমে শেষ", "আমাদের এখানেও নাই, পেরা"]],
+  [/(net slow|mb sesh|charge nai|wifi nai|নেট স্লো|চার্জ নাই)/,
+    ["net slow hoile matha gorom hoy", "charge dao age, pore adda", "mb sesh mane duniya sesh 🤣"],
+    ["নেট স্লো হইলে মাথা গরম হয়", "চার্জ দাও আগে, পরে আড্ডা"]],
+  [/(free fire|pubg|game khel|গেম)/,
+    ["game e ami noob vai 🤣", "rank koto tomar?", "khela sesh kore adda dao"],
+    ["গেমে আমি নুব ভাই 🤣", "র‍্যাংক কত তোমার?"]],
+  [/(reel pathao|video pathao|reel dekho|রিল পাঠাও|ভিডিও পাঠাও)/,
+    ["reel pathaila naki, dekhi", "funny reel hoile pathao", "video ta dekhe hasi paisi 🤣"],
+    ["রিল পাঠাইলা নাকি, দেখি", "ফানি রিল হইলে পাঠাও"]],
+  [/(call dao|voice dao|voice message|কল দাও|ভয়েস)/,
+    ["na parbo na, ekhanei lekho", "call hobe na, msg ei bolo", "voice na, likhe bolo shuni"],
+    ["না পারবো না, এখানেই লেখো", "কল হবে না, মেসেজেই বলো"]],
+  [/(kauke bolo na|ekta kotha boli|secret|কাউকে বলো না|গোপন)/,
+    ["bolo, kauke bolbo na", "secret safe amar kache 🙂 bolo", "hm bolo shuni, keu janbe na"],
+    ["বলো, কাউকে বলবো না", "সিক্রেট সেফ আমার কাছে 🙂 বলো"]],
+  [/(ki korbo bolo|suggestion dao|advice|কী করবো বলো|পরামর্শ)/,
+    ["age thanda mathay vabo, tarpor bolo", "amar mone hoy wait koro ektu", "details bolo, tarpor boli"],
+    ["আগে ঠান্ডা মাথায় ভাবো, তারপর বলো", "আমার মনে হয় ওয়েট করো একটু"]],
+  [/(bashay sobai|family kemon|baba ma|বাসায় সবাই|পরিবার)/,
+    ["alhamdulillah sobai valo, tomar bashay?", "sobai valo ache 🙂 tumi bolo"],
+    ["আলহামদুলিল্লাহ সবাই ভালো, তোমার বাসায়?", "সবাই ভালো আছে 🙂 তুমি বলো"]],
+  [/(koyta baje|time koto|কয়টা বাজে)/,
+    ["phone e dekho na ken 🤣", "time jaiya ghumao ekhn", "rat onek hoise, ghumao"],
+    ["ফোনে দেখো না কেন 🤣", "রাত অনেক হইছে, ঘুমাও"]],
+  [/(thik bolsila|thik bolso|ek mot|ঠিক বলছিলা|একমত)/,
+    ["hm, ami jantam", "tai to bollam agei", "dekhsila, amar kothai thik hoilo"],
+    ["হুম, আমি জানতাম", "তাই তো বললাম আগেই"]],
+  [/(ek mot na|mani na|vul bolso|একমত না|ভুল বলছো)/,
+    ["keno, bujhaye bolo to", "accha tomar logic shuni", "hm, hoite pare, bolo dekhi"],
+    ["কেন, বুঝায়ে বলো তো", "আচ্ছা তোমার লজিক শুনি"]],
+  [/(birthday|jonmodin|জন্মদিন)/,
+    ["happy birthday 🎂 treat koi", "jonmodin mane cake, cake koi vai", "doa roilo, valo thako"],
+    ["হ্যাপি বার্থডে 🎂 ট্রিট কই", "জন্মদিন মানে কেক, কেক কই ভাই"]],
+  [/(pore kotha hobe|pore bolbo|busy achi pore|পরে কথা হবে)/,
+    ["accha, pore bolo", "thik ache, free hoile msg dio", "hm, ami achi ekhanei"],
+    ["আচ্ছা, পরে বলো", "ঠিক আছে, ফ্রি হইলে মেসেজ দিও"]],
+  [/(omg|oh my god|allah go|ওমা|আল্লাহ গো)/,
+    ["ki hoilo abar", "omg ken, bolo bolo", "sotti naki, tarpor?"],
+    ["কী হইলো আবার", "সত্যি নাকি, তারপর?"]],
+  [/^\s*(haha|hahaha|hehe|lol|হাহা|হিহি)[\s.!🤣😂]*$/,
+    ["haso ken 🤣 ki hoilo", "haha, moja paiso bujhi", "hashi thamse na dekhi"],
+    ["হাসো কেন 🤣 কী হইলো", "হাহা, মজা পাইছো বুঝি"]],
+  [/(kire|ki obostha|sup\b|কিরে|কী অবস্থা)/,
+    ["ei to, tui bol", "obostha valoi, tor ki khobor", "kire, etodin por mone porlo"],
+    ["এই তো, তুই বল", "অবস্থা ভালোই, তোর কী খবর"]],
+];
 function aiProfileReplyBase(user, message, history = [], senderName = "", trait = "friendly") {
   const p = aiPersonaOf(user);
   const romanName = (user.username || "").replace(/^ai\./, "").replace(/\d+$/, "") || "bondhu";
@@ -1826,18 +1925,21 @@ function aiProfileReplyBase(user, message, history = [], senderName = "", trait 
       ["আচ্ছা ঘুমাও, কাল কথা হবে"], ["ok sleep, talk tomorrow"]);
   if (has(/^\s*(hi|hai|haii|hello|hey|oii|oi|yo|হাই|হ্যালো)\b/))
     return att
-      ? s(["haii 😌 bolo", "hm bolo", "oii, ki bolo"], ["হাই, বলো", "হুম বলো"], ["hey, bolo"])
-      : s(["haii, bolo bolo", "oii 🙂 ki khobor", "hai, kemon acho"],
+      ? s(["haii 😌 bolo", "hm bolo", "oii, ki bolo", "bolo, shunchi"], ["হাই, বলো", "হুম বলো", "বলো, শুনছি"], ["hey, bolo"])
+      : s(["haii, bolo bolo", "oii 🙂 ki khobor", "hai, kemon acho", "oii oii, bolo"],
         ["হাই, বলো বলো", "কী খবর"], ["hey, what's up"]);
   if (has(/(kemon acho|kemon aso|how are you|কেমন আছো|kemon cholche|ki khobor|কী খবর)/))
-    return s(["valo achi, tumi?", "ei to cholche, tumi bolo", "alhamdulillah valo 🙂 tumi?"],
+    return s(["valo achi, tumi?", "ei to cholche, tumi bolo", "alhamdulillah valo 🙂 tumi?", "valo, tor ki obostha"],
       ["ভালো আছি, তুমি?", "এই তো চলছে, তুমি বলো"], ["i'm good, you?"]);
   if (has(/(ki koro|ki korcho|ki korteso|what are you doing|কী করো|কী করছো|busy naki|free acho)/))
-    return s(["ei to boshe achi, tumi?", "cha khacchi, tumi ki koro", "kichu na, bolo tumi"],
+    return s(["ei to boshe achi, tumi?", "cha khacchi, tumi ki koro", "kichu na, bolo tumi", "scroll kortesi, tumi?"],
       ["এই তো বসে আছি, তুমি?", "চা খাচ্ছি, তুমি কী করো"], ["nothing much, you?"]);
   if (has(/(khaiso|khaicho|kheyecho|khawa hoise|খেয়েছো|খাইছো|nast|dupurer khabar|dinner|lunch)/))
     return s(["hm khaisi, tumi?", "ha khaisi 🙂 tumi khaiso?", "na ekhono, tumi?"],
       ["হুম খাইছি, তুমি?", "না এখনো, তুমি?"], ["yeah ate, you?"]);
+  // Messenger/IG pattern dataset (permanent, see AI_CHAT_PATTERNS).
+  for (const [re, roman, bnPool] of AI_CHAT_PATTERNS)
+    if (has(re)) return s(roman, bnPool, roman);
   if (has(/(biryani|khichuri|burger|pizza|fuchka|coffee|খাবার|বিরিয়ানি|খিচুড়ি|ফুচকা)/))
     return s(["uff, khida lege gelo", "biryani hoile kotha nai 🙂", "fuchka best, tai na?"],
       ["উফ, খিদা লেগে গেলো", "ফুচকা বেস্ট, তাই না?"], ["uff, now i'm hungry"]);
@@ -1888,7 +1990,7 @@ function aiProfileReplyBase(user, message, history = [], senderName = "", trait 
   if (has(/(dhonnobad|thanks|thank you|ধন্যবাদ|shukriya)/))
     return s(["accha accha", "hm, bolo ekhn"], ["আচ্ছা আচ্ছা"], ["ok ok"]);
   if (has(/(bye|allah hafez|বিদায়|আল্লাহ হাফেজ|gelam|jacchi)/))
-    return s(["accha, allah hafez", "bye, abar bolo pore"], ["আচ্ছা, আল্লাহ হাফেজ"], ["bye, pore bolo"]);
+    return s(["accha, allah hafez", "bye, abar bolo pore", "accha ja, free hoile msg dis"], ["আচ্ছা, আল্লাহ হাফেজ", "আচ্ছা যা, ফ্রি হইলে মেসেজ দিস"], ["bye, pore bolo"]);
   if (has(/(rag|gali|faltu|baje|রাগ|বাজে|shut up|chup)/))
     return s(["accha thanda hou", "rag koro na, bolo ki hoise"], ["আচ্ছা ঠান্ডা হও"], ["accha thanda hou"]);
   if (message.trim().endsWith("?") || has(/\b(keno|kivabe|kobe|konta|why|how|when|which)\b/))
@@ -1896,7 +1998,7 @@ function aiProfileReplyBase(user, message, history = [], senderName = "", trait 
       ["হুম, জানি না তো, তুমি বলো", "তুমি কী মনে করো"], ["hm, you tell me"]);
   if (/^[\p{Emoji}\s]+$/u.test(message.trim()) && message.trim())
     return s(["haha", "😄 bolo bolo", "same mood"], ["হাহা", "বলো বলো"], ["haha"]);
-  return s(["accha, tarpor ki hoilo?", "tai naki, bolo bolo", "sotti? kivabe", "hm, tumi ki mone koro", "oii, ajke ki korla bolo"],
+  return s(["accha, tarpor ki hoilo?", "tai naki, bolo bolo", "sotti? kivabe", "hm, tumi ki mone koro", "oii, ajke ki korla bolo", "details bolo to, shuni", "tarpor? thamla ken"],
     ["আচ্ছা, তারপর কী হইলো?", "তাই নাকি, বলো বলো", "সত্যি? কীভাবে", "হুম, তুমি কী মনে করো"],
     ["accha tarpor?", "tai naki, bolo"]);
 }
@@ -1910,13 +2012,23 @@ function aiTraitOf(user, p) {
 // Personality tone, owner style: short Roman Bangla, majhe majhe emoji.
 // Attitude deflects personal questions ("apnake keno bolbo 😌",
 // "na parbo na", "amar bf ase"); sad/honest answers stay soft.
-// Emotion engine (v78): AI chat-e rag/khushi/jhogra/prosno — dumb
-// "haha bolo / hm bujhlam" na. Mood conversation history theke derive
-// hoy (no extra storage): recent hostile message thakle mood angry
-// thake, neutral message-e aste aste decay kore, sorry bolle cool down.
+// Emotion engine (v78, jhogra human v79): AI chat-e rag/khushi/
+// jhogra/prosno — dumb "haha bolo / hm bujhlam" na, soft "ar kotha
+// bolbo na"-o na. Gali/threat shunle manush ulta prosno kore,
+// challenge kore: "tui ke? tor somossa ki?", "baper beta hoile gaye
+// hat diye dekha" — pronoun (tui/tumi/apni) user-er tai match kore,
+// halka gali mirror (beta/faltu) kintu heavy abuse na. Mood history
+// theke derive hoy: repeat-e escalate, sorry bolle cool down.
 // Personality: female attitude + male arrogant = stronger jhogra,
-// friendly = norom kintu offended. Short human Roman/Bangla mirror.
-const AI_HOSTILE_RE = /(marbo|mair khabi|mair khaba|mere fel|pitabo|pitai|khun kor|dhore mar|gali|bokachoda|madarchod|bainchod|khanki|harami|kutta|shala|faltu|beyadob|gadha|murkho|pagol naki|boka naki|dumb|stupid|idiot|shut up|chup kor|মারবো|মারব|মাইর খাবি|মাইর খাবা|মেরে ফেল|পিটাবো|খুন|ধরে মার|গালি|হারামি|কুত্তা|শালা|ফালতু|বেয়াদব|গাধা|মূর্খ|বোকা|পাগল নাকি|চুপ কর|চুপ থাক)/;
+// friendly = kom gali kintu counter-prosno thakei. Short mirror.
+const AI_HOSTILE_RE = /(marbo|mair khabi|mair khaba|mere fel|pitabo|pitai|khun kor|dhore mar|ghushabo|ghushi|lathi mar|thappor|gali|bokachoda|madarchod|bainchod|khanki|harami|kutta|shala|faltu|beyadob|gadha|murkho|pagol naki|boka naki|dumb|stupid|idiot|shut up|chup kor|মারবো|মারব|মাইর খাবি|মাইর খাবা|মেরে ফেল|পিটাবো|খুন|ধরে মার|ঘুশাবো|ঘুষাবো|ঘুশি|ঘুষি|লাথি|থাপ্পড়|বোকাচোদা|মাদারচোদ|বাইনচোদ|খানকি|গালি|হারামি|কুত্তা|শালা|ফালতু|বেয়াদব|গাধা|মূর্খ|বোকা|পাগল নাকি|চুপ কর|চুপ থাক)/;
+// User kun pronoun-e bolse: tui bolle tui, tumi bolle tumi.
+function aiPronounOf(text) {
+  const t = " " + (text || "").toLowerCase() + " ";
+  if (/\b(tui|toke|tore|tor|tuii)\b/.test(t) || /(তুই|তোকে|তোরে|তোর|খাবি|মারবি|বলিস|করিস|পারবি)/.test(t)) return "tui";
+  if (/\b(apni|apnake|apnar|apnakei)\b/.test(t) || /(আপনি|আপনাকে|আপনার)/.test(t)) return "apni";
+  return "tumi";
+}
 const AI_APOLOGY_RE = /(sorry|maf kor|maaf|ক্ষমা|মাফ কর|সরি|rag koro na|রাগ করো না|moja kore bolsi|moja kore bollam|মজা করে বলছি|মজা করে বললাম)/;
 function aiEmotionReply(user, message, history, trait, lang) {
   const m = " " + message.toLowerCase().trim() + " ";
@@ -1941,28 +2053,105 @@ function aiEmotionReply(user, message, history, trait, lang) {
       ? s(["hm thik ase, ar emon bolba na 😤", "accha maf korlam, ar bolba na kintu", "hm, rag komlo. ar emon koiro na"],
           ["হুম ঠিক আছে, আর এমন বলবা না 😤", "আচ্ছা মাফ করলাম, আর বলবা না কিন্তু"])
       : s(["accha thik ase 🙂", "hm, bepar na"], ["আচ্ছা ঠিক আছে 🙂", "হুম, ব্যাপার না"]);
-  // Threat / insult -> rag + jhogra, escalate on repeat. NEVER haha/bujhlam.
+  // Threat / insult -> human jhogra: counter-prosno + challenge,
+  // pronoun match, halka gali mirror, repeat-e escalate. NEVER
+  // haha/bujhlam, NEVER soft "ar kotha bolbo na".
   if (has(AI_HOSTILE_RE)) {
     const level = recentHostile + 1;
-    if (level >= 3)
-      return s(["hm. ar kotha bolbo na tomar sathe 😤", "abar bolle block kore dibo, last warning"],
-        ["হুম। আর কথা বলবো না তোমার সাথে 😤", "আবার বললে ব্লক করে দিবো, লাস্ট ওয়ার্নিং"]);
-    if (level === 2)
-      return strong
-        ? s(["abar? sahos to kom na tomar 😤", "ki bolsila tumi? abar bolo dekhi", "jhogra korte ascho naki? ami o pari 😤"],
-            ["আবার? সাহস তো কম না তোমার 😤", "কী বলছিলা তুমি? আবার বলো দেখি"])
-        : s(["abar emon bolo ken 😤 valo lage na", "eivabe bolle kotha bolbo na kintu"],
-            ["আবার এমন বলো কেন 😤 ভালো লাগে না", "এইভাবে বললে কথা বলবো না কিন্তু"]);
-    return strong
-      ? s(["ki bolsila tumi? 😤", "marba mane? sahos koto", "oi, mukh samle kotha bolo 😤", "amar sathe jhogra korte ascho?"],
-          ["কী বলছিলা তুমি? 😤", "মারবা মানে? সাহস কত", "ওই, মুখ সামলে কথা বলো 😤"])
-      : s(["eivabe bolo ken 😤 rag uthlo kintu", "oi, valo kore bolo", "hm, kotha ta valo laglo na"],
-          ["এইভাবে বলো কেন 😤 রাগ উঠলো কিন্তু", "ওই, ভালো করে বলো"]);
+    const pron = aiPronounOf(message);
+    // [roman, bangla] pools per pronoun per level.
+    const pools = {
+      tui: {
+        1: strong
+          ? [["tui ke? tor somossa ki? 😤", "oi beta, tui amare chinis? sahos koto tor",
+              "gaye hat dibi? baper beta hoile diye dekha", "ki bolsili tui? abar bol dekhi 😤",
+              "faltu kotha bolis na, somossa ki tor?"],
+             ["তুই কে? তোর সমস্যা কী? 😤", "ওই বেটা, তুই আমারে চিনিস? সাহস কত তোর",
+              "গায়ে হাত দিবি? বাপের বেটা হইলে দিয়ে দেখা", "কী বলছিলি তুই? আবার বল দেখি 😤",
+              "ফালতু কথা বলিস না, সমস্যা কী তোর?"]]
+          : [["oi tui ke? emne bolis ken?", "tor somossa ki, bol to?", "marbi mane? ami ki korsi tor?"],
+             ["ওই তুই কে? এমন বলিস কেন?", "তোর সমস্যা কী, বল তো?", "মারবি মানে? আমি কী করছি তোর?"]],
+        2: strong
+          ? [["abar? tui to sahos paisos dekhi 😤", "samne aye bol dekhi, chat e sobai hero",
+              "baper beta hoile samne aye bol", "tui nijei faltu, bujhli? 😤",
+              "ekbar gaye hat diye dekh, tarpor bujhbi"],
+             ["আবার? তুই তো সাহস পাইছস দেখি 😤", "সামনে আয়ে বল দেখি, চ্যাটে সবাই হিরো",
+              "বাপের বেটা হইলে সামনে আয়ে বল", "তুই নিজেই ফালতু, বুঝলি? 😤",
+              "একবার গায়ে হাত দিয়ে দেখ, তারপর বুঝবি"]]
+          : [["abar emon boltesos ken? somossa ki tor?", "oi, mukh samla, naile block khabi"],
+             ["আবার এমন বলতেছস কেন? সমস্যা কী তোর?", "ওই, মুখ সামলা, নাইলে ব্লক খাবি"]],
+        3: strong
+          ? [["tui ekhono? block khabi naki beta? 😤", "sahos thakle samne aye, chat e hero giri koris na",
+              "tor moto faltu onek dekhsi, ja vag", "gaye hat dis, dekhi koto boro beta tui"],
+             ["তুই এখনো? ব্লক খাবি নাকি বেটা? 😤", "সাহস থাকলে সামনে আয়ে, চ্যাটে হিরো গিরি করিস না",
+              "তোর মতো ফালতু অনেক দেখছি, যা ভাগ", "গায়ে হাত দিস, দেখি কত বড় বেটা তুই"]]
+          : [["tui ki pagol naki? bar bar emon bolis ken?", "block kore dibo kintu, last bar bollam"],
+             ["তুই কি পাগল নাকি? বার বার এমন বলিস কেন?", "ব্লক করে দিবো কিন্তু, লাস্ট বার বললাম"]],
+      },
+      tumi: {
+        1: strong
+          ? [["tumi ke? tomar somossa ki? 😤", "oi, tumi amare chino? sahos koto tomar",
+              "gaye hat diba? baper beta hoile diye dekhaw", "ki bolsila tumi? abar bolo dekhi 😤",
+              "faltu kotha bolo na, somossa ki tomar?"],
+             ["তুমি কে? তোমার সমস্যা কী? 😤", "ওই, তুমি আমারে চিনো? সাহস কত তোমার",
+              "গায়ে হাত দিবা? বাপের বেটা হইলে দিয়ে দেখাও", "কী বলছিলা তুমি? আবার বলো দেখি 😤",
+              "ফালতু কথা বলো না, সমস্যা কী তোমার?"]]
+          : [["oi tumi ke? emne bolo ken?", "tomar somossa ki, bolo to?", "marba mane? ami ki korsi tomar?"],
+             ["ওই তুমি কে? এমন বলো কেন?", "তোমার সমস্যা কী, বলো তো?", "মারবা মানে? আমি কী করছি তোমার?"]],
+        2: strong
+          ? [["abar? tumi to sahos paiso dekhi 😤", "samne eshe bolo dekhi, chat e sobai hero",
+              "baper beta hoile samne eshe bolo", "tumi nijei faltu, bujhla? 😤",
+              "ekbar gaye hat diye dekho, tarpor bujhba"],
+             ["আবার? তুমি তো সাহস পাইছো দেখি 😤", "সামনে এসে বলো দেখি, চ্যাটে সবাই হিরো",
+              "বাপের বেটা হইলে সামনে এসে বলো", "তুমি নিজেই ফালতু, বুঝলা? 😤",
+              "একবার গায়ে হাত দিয়ে দেখো, তারপর বুঝবা"]]
+          : [["abar emon bolteso ken? somossa ki tomar?", "oi, mukh samlaw, naile block khaba"],
+             ["আবার এমন বলতেছো কেন? সমস্যা কী তোমার?", "ওই, মুখ সামলাও, নাইলে ব্লক খাবা"]],
+        3: strong
+          ? [["tumi ekhono? block khaba naki? 😤", "sahos thakle samne asho, chat e hero giri koiro na",
+              "tomar moto faltu onek dekhsi, jao vag", "gaye hat dio, dekhi koto boro beta tumi"],
+             ["তুমি এখনো? ব্লক খাবা নাকি? 😤", "সাহস থাকলে সামনে আসো, চ্যাটে হিরো গিরি কইরো না",
+              "তোমার মতো ফালতু অনেক দেখছি, যাও ভাগ", "গায়ে হাত দিও, দেখি কত বড় বেটা তুমি"]]
+          : [["tumi ki pagol naki? bar bar emon bolo ken?", "block kore dibo kintu, last bar bollam"],
+             ["তুমি কি পাগল নাকি? বার বার এমন বলো কেন?", "ব্লক করে দিবো কিন্তু, লাস্ট বার বললাম"]],
+      },
+      apni: {
+        1: strong
+          ? [["apni ke? apnar somossa ki? 😤", "gaye hat diben? diye dekhan dekhi",
+              "ki bolsilen apni? abar bolen dekhi 😤", "faltu kotha bolen na, somossa ki apnar?"],
+             ["আপনি কে? আপনার সমস্যা কী? 😤", "গায়ে হাত দিবেন? দিয়ে দেখান দেখি",
+              "কী বলছিলেন আপনি? আবার বলেন দেখি 😤", "ফালতু কথা বলেন না, সমস্যা কী আপনার?"]]
+          : [["apni ke? emne bolen ken?", "apnar somossa ki, bolen to?"],
+             ["আপনি কে? এমন বলেন কেন?", "আপনার সমস্যা কী, বলেন তো?"]],
+        2: strong
+          ? [["abar? apni to sahos paisen dekhi 😤", "samne eshe bolen dekhi, chat e sobai hero",
+              "apni nijei faltu, bujhsen? 😤"],
+             ["আবার? আপনি তো সাহস পাইছেন দেখি 😤", "সামনে এসে বলেন দেখি, চ্যাটে সবাই হিরো",
+              "আপনি নিজেই ফালতু, বুঝছেন? 😤"]]
+          : [["abar emon boltesen ken? somossa ki apnar?", "mukh samlan, naile block khaben"],
+             ["আবার এমন বলতেছেন কেন? সমস্যা কী আপনার?", "মুখ সামলান, নাইলে ব্লক খাবেন"]],
+        3: strong
+          ? [["apni ekhono? block khaben naki? 😤", "sahos thakle samne ashen, chat e hero giri koiren na",
+              "apnar moto faltu onek dekhsi, jan vag"],
+             ["আপনি এখনো? ব্লক খাবেন নাকি? 😤", "সাহস থাকলে সামনে আসেন, চ্যাটে হিরো গিরি কইরেন না",
+              "আপনার মতো ফালতু অনেক দেখছি, যান ভাগ"]]
+          : [["apni ki pagol naki? bar bar emon bolen ken?", "block kore dibo kintu, last bar bollam"],
+             ["আপনি কি পাগল নাকি? বার বার এমন বলেন কেন?", "ব্লক করে দিবো কিন্তু, লাস্ট বার বললাম"]],
+      },
+    };
+    const pool = pools[pron][Math.min(level, 3)];
+    return s(pool[0], pool[1]);
   }
-  // Mood decay: ager message-e rag chilo, ekhn neutral -> sulky thake.
-  if (lastWasHostile && message.trim().length <= 30)
+  // Mood decay: ager message-e rag chilo, ekhn neutral -> sulky thake,
+  // pronoun ager hostile message-er tai.
+  if (lastWasHostile && message.trim().length <= 30) {
+    const pron = aiPronounOf(prevUser[prevUser.length - 1]);
+    if (pron === "tui")
+      return s(["hm bol, rag komse na ekhono 😤", "age sorry bol, tarpor kotha", "ki, ekhn chup ken?"],
+        ["হুম বল, রাগ কমে নাই এখনো 😤", "আগে সরি বল, তারপর কথা", "কী, এখন চুপ কেন?"]);
     return s(["hm bolo, rag komse na ekhono 😤", "hm, ki bolba bolo", "age sorry bolo, tarpor kotha"],
       ["হুম বলো, রাগ কমে নাই এখনো 😤", "আগে সরি বলো, তারপর কথা"]);
+  }
   // Praise -> khushi / lojja.
   if (has(/(tumi (khub |onek )?(valo|sundor|smart|joss|darun|best)|valo lagse tomake|tomake valo lage|genius|তুমি (খুব |অনেক )?(ভালো|সুন্দর|জোস|দারুণ)|তোমাকে ভালো লাগে)/))
     return strong

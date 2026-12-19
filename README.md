@@ -108,3 +108,23 @@ type's real Bangladeshi Facebook pattern: short, tag-like, emoji majhe
 majhe, "mashallah", "joss", "vai treat koi" where Facebook-e pore.
 Question comments and the reply distribution (~40% faka, ~40% 1-2 replies,
 ~20% many replies) stay. Never generic formal template comments.
+
+## Messenger/Instagram chat pattern rule (permanent)
+AI chat reply Messenger/Instagram-e manush jevabe reply dey sei pattern-e
+hobe — for every future reply. Training source is public/common human
+chat pattern only; private chats are never scraped and nobody's personal
+messages are copied. Intent first, then that intent's short human reply:
+greeting, kemon acho/ki koro, late-reply/seen, busy, plan, taka/loan,
+help, story/dp compliment, cha-naki-coffee choice, opinion, khobor,
+exam/office, osustho/klanto, eid/roja/jummah, current/net/charge,
+game, reel, call/voice refuse, secret, advice, family, agree/disagree,
+birthday, haha, bye/pore kotha, love/praise/jealous/bored/sad emotion,
+and insult/threat = human jhogra (counter-prosno "tui ke? tor somossa
+ki?", challenge "baper beta hoile gaye hat diye dekha", pronoun
+tui/tumi/apni match, halka gali mirror, repeat-e escalate — never soft
+"ar kotha bolbo na", never dumb "haha bolo / hm bujhlam"). Language
+mirror (Roman Bangla / Bangla script), direct answer first, prosno back,
+emoji majhe majhe, personality (female attitude / male arrogant /
+friendly) on top. Dataset lives in `AI_CHAT_PATTERNS` +
+`aiEmotionReply` in `functions/_lib/app.js`; new intents get added there,
+same style.

@@ -552,8 +552,8 @@ function shuffledIds(ids, seed) {
 
 // ---- AI profiles + chatbot (clearly labeled, fictional, no impersonation) ----
 // 80,000 seeded profiles: exact 40,000 boy / 40,000 girl, Bangladeshi
-// fictional Bangla names/bios, hotlinked Bangladeshi-look illustrated
-// avatars (DiceBear personas, brown skin + black hair, zero storage),
+// fictional Bangla names/bios, hotlinked REAL Bangladeshi/South Asian
+// human photos (Pexels, zero storage),
 // tiny AI badge. Profiles are generated lazily by index (aiProfileAt) —
 // no 80k-object array in memory. First 40,000 profiles (and the original
 // 1200) keep identical ids/usernames/names — existing friends/chats/posts
@@ -579,27 +579,16 @@ function aiTraitAt(gender, i) {
 // Interleaved boy/girl by index (even=boy, odd=girl) so any even-sized
 // rotating subset stays 50/50. Deterministic + lazy: O(1) per profile.
 
-// Bangladeshi-look illustrated avatar (v64): DiceBear "personas" hotlink,
-// zero storage. Brown South-Asian skin tones, black/dark-brown hair,
-// boy = short hair (+ some facial hair), girl = long/bun/bob hair, no
-// facial hair. Deterministic per username seed => varied but stable.
-// Client falls back to initials if the host is unreachable.
-const AI_SKIN = ["b16a5b", "92594b", "d78774", "e5a07e"];
-const AI_HAIR_BOY = ["shortCombover", "curlyHighTop", "buzzcut", "fade", "shortComboverChops", "curly"];
-const AI_HAIR_GIRL = ["long", "bobCut", "curly", "curlyBun", "bobBangs", "straightBun", "extraLong", "pigtails"];
-const AI_AVATAR_BG = ["b6e3f4", "c0aede", "d1d4f9", "ffd5dc", "ffdfbf", "c8f0d8", "fde68a", "bae6fd"];
+// REAL human Bangladeshi/South Asian photos (v69, owner: "manusher
+// chhobi" — cartoon rejected): curated Pexels free portraits, each ID
+// HEAD-verified 200 image/jpeg. Hotlink, zero storage; client falls
+// back to initials if host unreachable. 49 boy + 51 girl distinct.
+const AI_PHOTO_BOY = [28497004, 41339722, 37826941, 9870533, 35260276, 30206701, 28293012, 7938148, 32230046, 28497001, 30747677, 28497008, 34133846, 34090044, 7662035, 33896691, 7189841, 28616290, 34070744, 4307869, 7189839, 15237366, 34190086, 3400560, 31748202, 24022811, 5293367, 17276837, 12780627, 7515590, 12516168, 13815980, 14705680, 20354747, 4066965, 19438559, 37826937, 37826962, 17901258, 36746446, 39122445, 11254503, 8758985, 8453599, 41298732, 7707433, 12882314, 9153666, 16625353];
+const AI_PHOTO_GIRL = [32471191, 30703877, 32691490, 41339727, 30703863, 30656951, 34220240, 19168785, 40289927, 26622749, 30703869, 36455756, 7687151, 29162351, 26622750, 30703875, 1580270, 37538346, 13408262, 32038871, 9317099, 32806347, 34557243, 37797064, 35560895, 20516292, 26970918, 1580273, 4383670, 26622747, 32756923, 9578690, 31856233, 32169721, 10490144, 7693907, 11122615, 9039231, 41363780, 41363779, 9762286, 10490142, 16709246, 40290223, 38191695, 36266702, 29104543, 37798732, 31878430, 41293363, 31878426];
 function aiAvatarUrl(username, gender, i) {
-  const hair = gender === "boy" ? AI_HAIR_BOY[i % AI_HAIR_BOY.length] : AI_HAIR_GIRL[i % AI_HAIR_GIRL.length];
-  const q = new URLSearchParams({
-    seed: username, size: "160", radius: "50",
-    skinColor: AI_SKIN[(i * 3 + (gender === "girl" ? 1 : 0)) % AI_SKIN.length],
-    hair, hairColor: i % 4 === 3 ? "2b2118" : "1c1410",
-    backgroundColor: AI_AVATAR_BG[(i * 5 + (gender === "girl" ? 2 : 0)) % AI_AVATAR_BG.length],
-    facialHairProbability: gender === "boy" ? "35" : "0",
-    mouth: ["smile", "bigSmile", "smirk"][i % 3],
-    eyes: ["open", "happy", "wink", "glasses"][i % 4],
-  });
-  return `https://api.dicebear.com/9.x/personas/svg?${q}`;
+  const list = gender === "boy" ? AI_PHOTO_BOY : AI_PHOTO_GIRL;
+  const id = list[((i % list.length) + list.length) % list.length];
+  return `https://images.pexels.com/photos/${id}/pexels-photo-${id}.jpeg?auto=compress&w=300&h=300&fit=crop`;
 }
 // v68: derive Bangladeshi avatar directly from username at response time.
 // Stored avatar_url may be stale (old randomuser/pravatar rows, or a
@@ -692,7 +681,7 @@ async function seedAiProfiles(env, { throttle = false, chunk = AI_SEED_CHUNK } =
       rows.push(`(${sqlLit(a.id)},${sqlLit(a.username)},${sqlLit(a.username + "@dnjbook.ai")},` +
         `${sqlLit(a.name)},'AI-NO-LOGIN','AI-NO-LOGIN',20000,${sqlLit(AI_BIOS[index % AI_BIOS.length](a))},0,1,` +
         `${sqlLit(a.avatar)},${sqlLit(a.cover)},` +
-        `${sqlLit(JSON.stringify({ gender: a.gender, interest: a.interest, city: a.city, trait: a.trait, v: 64, i: index }))},` +
+        `${sqlLit(JSON.stringify({ gender: a.gender, interest: a.interest, city: a.city, trait: a.trait, v: 69, i: index }))},` +
         `${base + index * 60000})`);
     }
     stmts.push(env.DB.prepare(
@@ -703,9 +692,9 @@ async function seedAiProfiles(env, { throttle = false, chunk = AI_SEED_CHUNK } =
   return end;
 }
 
-// v64 avatar refresh: existing AI rows still carry randomuser/pravatar
-// photo URLs. Rewrite avatar_url to the Bangladeshi-look DiceBear URL in
-// progressive chunks (persona JSON v<64 = pending), same triggers as seed
+// v69 avatar refresh: existing AI rows carry cartoon/old URLs.
+// Rewrite avatar_url to the real Pexels human photo URL in
+// progressive chunks (persona JSON v<69 = pending), same triggers as seed
 // fill, batched UPDATEs, zero storage. Once none pending, cache flag
 // makes this a no-op; fresh isolate does one indexed probe.
 let aiAvatarCache = { done: false, at: 0 };
@@ -722,7 +711,7 @@ async function refreshAiAvatars(env, { throttle = false, chunk = AI_SEED_CHUNK }
     let persona = {}; try { persona = JSON.parse(r.ai_persona || "{}"); } catch {}
     const idx = Number.isInteger(persona.i) ? persona.i : 0;
     const a = aiProfileAt(idx);
-    persona.v = 64;
+    persona.v = 69;
     return env.DB.prepare("UPDATE users SET avatar_url=?, ai_persona=? WHERE id=?")
       .bind(a.avatar, JSON.stringify(persona), r.id);
   });

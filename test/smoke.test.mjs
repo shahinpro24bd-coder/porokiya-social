@@ -768,12 +768,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v68/assets v68",
+check("cache: shell no-cache, versioned code immutable + SW v69/assets v69",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v68") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=68"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v69") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=69"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1010,7 +1010,7 @@ check("caption edit blocked for non-owner non-admin path", r.status === 200 || r
 r = await call("GET", "/api/users/search?q=ai.", { cookie: shahinC });
 const aiFound = r.data.users.filter((u) => u.isAi);
 check("AI profiles seeded + searchable + labeled + photo", aiFound.length >= 10 &&
-  aiFound.every((u) => u.avatarUrl && u.avatarUrl.includes("api.dicebear.com/9.x/personas/svg")), JSON.stringify(aiFound.slice(0,2)));
+  aiFound.every((u) => u.avatarUrl && u.avatarUrl.includes("images.pexels.com/photos/")), JSON.stringify(aiFound.slice(0,2)));
 r = await call("GET", "/api/users/ai.nusrat", { cookie: shahinC });
 check("AI girl profile: isAi, avatar/cover hotlink, bio has no AI text (tiny badge only)",
   r.status === 200 && r.data.user.isAi === true && !!r.data.user.avatarUrl && !!r.data.user.coverUrl &&
@@ -1022,11 +1022,9 @@ check("AI boy profile exists (half/half seed)", r.status === 200 && r.data.user.
 // username-derived Bangladeshi avatar at response time — no refresh wait.
 sqlite.prepare("UPDATE users SET avatar_url='https://randomuser.me/api/portraits/men/1.jpg' WHERE username='ai.nusrat'").run();
 r = await call("GET", "/api/users/ai.nusrat", { cookie: shahinC });
-check("AI avatar derived from username, stale stored URL ignored (girl hair, brown skin)",
-  r.data.user.avatarUrl.includes("api.dicebear.com/9.x/personas/svg") &&
-  /hair=(long|bobCut|curlyBun|straightBun|extraLong)/.test(r.data.user.avatarUrl) &&
-  /skinColor=(b16a5b|92594b|d78774|e5a07e)/.test(r.data.user.avatarUrl) &&
-  !/randomuser/.test(r.data.user.avatarUrl), r.data.user.avatarUrl);
+check("AI avatar real human photo from username, stale stored URL ignored, no cartoon",
+  /images\.pexels\.com\/photos\/\d+\/pexels-photo-\d+\.jpeg/.test(r.data.user.avatarUrl) &&
+  !/dicebear|randomuser|pravatar/.test(r.data.user.avatarUrl), r.data.user.avatarUrl);
 check("story name has no AI badge, profile badge kept",
   !appJsText.includes('${u.isAi ? " AI" : ""}') && appJsText.includes('aiBadge(u, "ai-badge-profile")'));
 const aiBoyId = r.data.user.id;
@@ -1179,15 +1177,16 @@ const aiSample = sqlite.prepare("SELECT display_name, bio, avatar_url FROM users
 check("AI names + bios all Bangla script, avatar hotlinks varied",
   aiSample.every((u) => /[\u0980-\u09FF]/.test(u.display_name) && /[\u0980-\u09FF]/.test(u.bio) &&
     !/[A-Za-z]{3,}/.test(u.bio)) &&
-  aiSample.every((u) => u.avatar_url.includes("api.dicebear.com/9.x/personas/svg")) &&
-  new Set(aiSample.map((u) => u.avatar_url)).size > 250);
-check("AI avatars Bangladeshi-look: brown skin, black hair, boy/girl hair, no old hosts",
-  aiSample.every((u) => /skinColor=(b16a5b|92594b|d78774|e5a07e)/.test(u.avatar_url) &&
-    /hairColor=(1c1410|2b2118)/.test(u.avatar_url) &&
-    !/randomuser|pravatar/.test(u.avatar_url)) &&
-  aiSample.some((u) => /hair=(shortCombover|buzzcut|fade)/.test(u.avatar_url)) &&
-  aiSample.some((u) => /hair=(long|bobCut|extraLong|straightBun)/.test(u.avatar_url)) &&
-  readFileSync(root + "functions/_lib/app.js", "utf8").includes("refreshAiAvatars"));
+  aiSample.every((u) => u.avatar_url.includes("images.pexels.com/photos/")) &&
+  new Set(aiSample.map((u) => u.avatar_url)).size >= 40);
+check("AI avatars real Bangladeshi human photos: Pexels lists 40+ boy/girl, no cartoon/old hosts",
+  aiSample.every((u) => /images\.pexels\.com\/photos\/\d+/.test(u.avatar_url) &&
+    !/dicebear|randomuser|pravatar/.test(u.avatar_url)) && (() => {
+    const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
+    const boy = srv.match(/AI_PHOTO_BOY = \[([^\]]+)\]/)[1].split(",").length;
+    const girl = srv.match(/AI_PHOTO_GIRL = \[([^\]]+)\]/)[1].split(",").length;
+    return boy >= 40 && girl >= 40 && srv.includes("refreshAiAvatars") && !srv.includes("dicebear");
+  })());
 const dailyRows = sqlite.prepare(
   `SELECT p.body, u.ai_persona FROM posts p JOIN users u ON u.id=p.user_id WHERE p.ai_day IS NOT NULL`).all();
 check("daily AI posts: 100 rotating, 50/50 gender, all Bangla script",

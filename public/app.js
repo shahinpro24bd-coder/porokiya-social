@@ -593,8 +593,8 @@ function renderAuth(mode = "login") {
     const fd = Object.fromEntries(new FormData(e.target).entries());
     try {
       const data = await postJson(signup ? "/api/auth/signup" : "/api/auth/login", fd);
-      me = data.user; unreadN = 0; unreadM = 0; suggPromise = null;
-      location.hash = "#/"; await route();
+      me = data.user; suggPromise = null;
+      location.hash = "#/"; await route(); refreshBadges();
       toast(signup ? `Welcome to ${APP_NAME}, ${me.displayName}!` : `Welcome back, ${me.displayName}!`);
     } catch (err) { errBox.textContent = err.message; errBox.hidden = false; btn.disabled = false; btn.textContent = btnText; }
   };
@@ -626,6 +626,8 @@ function shell(active) {
     <a class="logo" href="#/" aria-label="${esc(APP_NAME)} home"><img src="/logo-mark.svg" alt=""><span>dnj<b>book</b></span></a>
     <div class="searchbox">${icon("search")}<input id="globalsearch" placeholder="Search people" aria-label="Search people"></div>
     <div class="top-actions">
+      <button class="iconbtn top-badge-btn" data-go="#/messages" aria-label="Messages">${icon("chat")}${tabBadge({badge:"messages"})}</button>
+      <button class="iconbtn top-badge-btn" data-go="#/notifications" aria-label="Notifications">${icon("bell")}${tabBadge({badge:"notifications"})}</button>
       <button class="iconbtn" data-theme-toggle aria-label="Toggle dark mode"></button>
       <a href="${profileLink(me)}" title="Your profile" aria-label="Your profile">${avatarHtml(me)}</a>
     </div>
@@ -658,7 +660,7 @@ function shell(active) {
   };
   loadSuggestions();
   scheduleAiFriendRequests();
-  if (!badgeTimer) badgeTimer = setInterval(() => { if (!document.hidden) refreshBadges(); }, 20000);
+  if (!badgeTimer) badgeTimer = setInterval(() => { if (!document.hidden) refreshBadges(); }, 10000);
 }
 async function logout() {
   try { await postJson("/api/auth/logout"); } catch {}
@@ -670,6 +672,8 @@ function updateBadges() {
     const n = b.dataset.badge === "messages" ? unreadM : unreadN;
     b.textContent = n > 99 ? "99+" : n;
     b.hidden = !n;
+    const btn = b.closest("button");
+    if (btn) btn.setAttribute("aria-label", (b.dataset.badge === "messages" ? "Messages" : "Notifications") + (n ? `, ${n} unread` : ""));
   });
   document.title = (unreadN + unreadM > 0 ? `(${unreadN + unreadM}) ` : "") + APP_NAME;
 }
@@ -2881,6 +2885,7 @@ async function viewSearch(view, q) {
 
 async function viewNotifications(view) {
   const d = await api("/api/notifications");
+  unreadN = d.unread || 0; updateBadges();
   const text = { like: "liked your post", reaction: "reacted to your post", comment: "commented on your post", friend_request: "sent you a friend request",
     friend_accept: "accepted your friend request", follow: "started following you" };
   const nEmoji = { like: "👍", reaction: "❤️", comment: "💬", friend_request: "👥", friend_accept: "🎉", follow: "➕" };
@@ -3009,6 +3014,7 @@ async function viewMessages(view) {
   });
   try {
     d = await api("/api/messages/conversations");
+    unreadM = d.conversations.reduce((a, c) => a + (c.unread || 0), 0); updateBadges();
     loaded = true;
     if (document.getElementById("inbox-list") === list) renderList();
   } catch (e) {
@@ -3106,6 +3112,7 @@ async function viewChat(view, userId) {
   const input = document.getElementById("chat-input");
   const sendBtn = document.getElementById("chat-send");
   const scrollBtn = document.getElementById("scroll-bottom");
+  refreshBadges();
   let other = null, prefs = { muted: false, archived: false, blocked: false }, blockedByThem = false;
   let messages = [], replyTo = null, first = true, typingShown = false, lastTypingSent = 0;
   const nearBottom = () => box.scrollHeight - box.scrollTop - box.clientHeight < 140;

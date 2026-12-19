@@ -768,12 +768,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v59/assets v59",
+check("cache: shell no-cache, versioned code immutable + SW v60/assets v60",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v59") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=59"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v60") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=60"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1238,6 +1238,16 @@ sqlite.prepare("INSERT INTO posts(id,user_id,body,created_at) VALUES(?,?,?,?)")
 r = await call("GET", "/api/posts/rina-old-post", { cookie: shahinCookie });
 check("non-owner post gets no virtual boost", r.data.post.reactionCount < 1000, String(r.data.post.reactionCount));
 check("client fmtCount 40K + followers sheet", appJs.includes("fmtCount") && appJs.includes("openFollowList"));
+
+// --- v60 badge/UI fixes ---
+check("topbar bell+message badges + no clip + login refresh", (() => {
+  const css = readFileSync(root + "public/styles.css", "utf8");
+  return appJs.includes('top-badge-btn') && appJs.includes('tabBadge({badge:"notifications"})') &&
+    appJs.includes('await route(); refreshBadges();') &&
+    css.includes('.bottomnav button,.tab,.iconbtn,.top-badge-btn{overflow:visible}') &&
+    appJs.includes('unreadN = d.unread || 0; updateBadges();') &&
+    appJs.includes('unreadM = d.conversations.reduce');
+})());
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

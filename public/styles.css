@@ -1764,3 +1764,28 @@ body::before,[data-theme="dark"] body::before{background:var(--bg)}
 .fb-notif-time.unread-time{color:var(--blue);font-weight:650}
 .fb-unread-dot{width:12px;height:12px;border-radius:50%;background:#1877f2;flex:none;margin-right:4px}
 .fb-notif-empty{padding:28px 16px;text-align:center}
+
+/* ---------- v60 basic UI fixes: badges visible, no clipping ---------- */
+.bottomnav button,.tab,.iconbtn,.top-badge-btn{overflow:visible}
+.badge{z-index:5;pointer-events:none;line-height:1}
+.top-badge-btn{flex:none}
+.top-actions{gap:8px}
+@media(max-width:560px){
+  .topbar{gap:8px;padding:0 10px}
+  .logo{font-size:22px}.logo img{width:36px;height:36px}
+  .searchbox{display:none}
+  .iconbtn{width:42px;height:42px}
+  .top-actions .avatar{width:42px;height:42px}
+  .bottomnav .badge{top:-2px;right:calc(50% - 26px)}
+}
+.name,.who .name,.convo-preview,.fb-notif-text{overflow-wrap:anywhere}
+.who{min-width:0;flex:1}
+.convo-preview{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button,.tab,.convo-row,.fb-notif{min-height:44px}
+.stat-row{flex-wrap:wrap}
+.stat{min-width:0}
+.composer-actions{flex-wrap:wrap}
+.reel-caption,.reel-creator{max-width:calc(100% - 84px)}
+[data-theme="dark"]{--muted:#c2c6cc}
+.empty-state{padding:28px 18px;text-align:center}
+img{max-width:100%}

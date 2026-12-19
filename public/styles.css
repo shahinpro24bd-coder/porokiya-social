@@ -1730,11 +1730,10 @@ body::before,[data-theme="dark"] body::before{background:var(--bg)}
 .upload-big-progress .bulk-note{margin:4px 0 0}
 
 /* AI profiles + chatbot (v49): clear AI labeling everywhere */
-.ai-badge{display:inline-flex;align-items:center;gap:2px;vertical-align:middle;
-  font-size:10.5px;font-weight:800;letter-spacing:.02em;line-height:1;
-  padding:3px 7px;border-radius:999px;color:#fff;
-  background:linear-gradient(120deg,#7c3aed,#0084ff);white-space:nowrap}
-.ai-chip{background:linear-gradient(120deg,#7c3aed,#0084ff);color:#fff;border-color:transparent}
+.ai-badge{display:inline;vertical-align:super;font-size:9px;font-weight:600;
+  letter-spacing:.04em;line-height:1;color:#8a8d91;background:none;
+  padding:0;border:0;border-radius:0;white-space:nowrap}
+.ai-chip{background:none;color:#8a8d91;border-color:transparent}
 .ai-post-photo{border-radius:0}
 #ai-fab{position:fixed;right:16px;bottom:96px;z-index:1200;display:flex;align-items:center;gap:5px;
   border:0;cursor:pointer;padding:12px 16px;border-radius:999px;font-size:20px;font-weight:850;color:#fff;

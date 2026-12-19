@@ -109,9 +109,36 @@ async function notify(env, userId, actorId, type, entityId) {
 }
 async function bodyJson(req) { try { return await req.json(); } catch { return {}; } }
 
+// ---- Owner virtual engagement (60-70% of 40k AI = 24k-28k) ----
+// Displayed counts only: NO 28k rows/post. Tiny ai_boost target stored
+// per owner post; growth deterministic by post age (human timing over
+// ~24h). Sampled real AI comments (40-60 rows) stay visible in list.
+const OWNER_USERNAME = "shahin_alom87";
+const isOwnerUser = (u) => !!u && (u.username === OWNER_USERNAME || !!u.is_admin);
+function aiBoostTarget(postId) { // deterministic 24000..28000
+  return 24000 + (seedHash("boost:" + postId) % 4001);
+}
+function aiBoostFraction(createdAt, t = now()) {
+  const ageH = Math.max(0, (t - createdAt) / 3600000);
+  if (ageH >= 24) return 1;
+  // few in first minutes, ~15% by 1h, ~55% by 6h, 100% by 24h
+  return Math.min(1, (1 - Math.exp(-ageH / 5.5)) / (1 - Math.exp(-24 / 5.5)));
+}
+function virtualEngagement(p, t = now()) {
+  const target = p.ai_boost || ((p.author_admin || p.username === OWNER_USERNAME) ? aiBoostTarget(p.id) : 0);
+  if (!target) return { reactions: 0, comments: 0, breakdown: null, target: 0 };
+  const f = aiBoostFraction(p.created_at, t);
+  const reactions = Math.floor(target * f);
+  const comments = Math.floor(target * 0.1 * f); // ~10% of reactors comment
+  const shares = { like: .52, love: .24, haha: .10, wow: .08, sad: .04, angry: .02 };
+  const breakdown = {}; let used = 0;
+  for (const k of Object.keys(shares)) { breakdown[k] = Math.floor(reactions * shares[k]); used += breakdown[k]; }
+  breakdown.like += reactions - used;
+  return { reactions, comments, breakdown, target };
+}
 const POST_SELECT = `
-  SELECT p.id, p.body, p.photo_id, p.photo_url, p.photo_width, p.photo_height, p.created_at, p.user_id,
-    u.username, u.display_name, u.avatar_photo_id, u.is_ai, u.avatar_url,
+  SELECT p.id, p.body, p.photo_id, p.photo_url, p.photo_width, p.photo_height, p.created_at, p.user_id, p.ai_boost,
+    u.username, u.display_name, u.avatar_photo_id, u.is_ai, u.is_admin AS author_admin, u.avatar_url,
     (SELECT COUNT(*) FROM reactions r WHERE r.post_id = p.id) AS reaction_count,
     (SELECT COUNT(*) FROM reactions r WHERE r.post_id = p.id AND r.type = 'like') AS like_count,
     (SELECT COUNT(*) FROM reactions r WHERE r.post_id = p.id AND r.type = 'love') AS r_love,
@@ -122,22 +149,34 @@ const POST_SELECT = `
     (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) AS comment_count,
     (SELECT r.type FROM reactions r WHERE r.post_id = p.id AND r.user_id = ?) AS my_reaction
   FROM posts p JOIN users u ON u.id = p.user_id`;
-const shapePost = (p) => ({
+const shapePost = (p) => {
+  const v = virtualEngagement(p);
+  const reactions = { like: p.like_count, love: p.r_love, haha: p.r_haha, wow: p.r_wow, sad: p.r_sad, angry: p.r_angry };
+  if (v.breakdown) for (const k of Object.keys(reactions)) reactions[k] += v.breakdown[k] || 0;
+  return {
   id: p.id, body: p.body, photoId: p.photo_id || null, photoUrl: p.photo_url || null,
   photoWidth: p.photo_width || null, photoHeight: p.photo_height || null, createdAt: p.created_at,
-  likeCount: p.like_count, commentCount: p.comment_count,
+  likeCount: reactions.like, commentCount: p.comment_count + v.comments,
   likedByMe: p.my_reaction === "like",
-  reactionCount: p.reaction_count,
-  reactions: { like: p.like_count, love: p.r_love, haha: p.r_haha, wow: p.r_wow, sad: p.r_sad, angry: p.r_angry },
+  reactionCount: p.reaction_count + v.reactions,
+  reactions,
   myReaction: p.my_reaction || null,
   author: { id: p.user_id, username: p.username, displayName: p.display_name, avatarPhotoId: p.avatar_photo_id || null, isAi: !!p.is_ai, avatarUrl: p.avatar_url || null },
-});
+  };
+};
 async function reactionSummary(db, postId, userId) {
   const rows = (await db.prepare("SELECT type, COUNT(*) AS n FROM reactions WHERE post_id=? GROUP BY type").bind(postId).all()).results;
   const reactions = Object.fromEntries(REACTION_TYPES.map((t) => [t, 0]));
   let reactionCount = 0;
   for (const r of rows) if (r.type in reactions) { reactions[r.type] = r.n; reactionCount += r.n; }
   const mine = await db.prepare("SELECT type FROM reactions WHERE post_id=? AND user_id=?").bind(postId, userId).first();
+  try {
+    const prow = await db.prepare(
+      `SELECT p.id, p.created_at, p.ai_boost, u.username, u.is_admin AS author_admin
+       FROM posts p JOIN users u ON u.id=p.user_id WHERE p.id=?`).bind(postId).first();
+    if (prow) { const v = virtualEngagement(prow);
+      if (v.breakdown) { for (const k of Object.keys(reactions)) reactions[k] += v.breakdown[k] || 0; reactionCount += v.reactions; } }
+  } catch {}
   return { myReaction: mine ? mine.type : null, reactionCount, reactions,
     likeCount: reactions.like, likedByMe: !!mine && mine.type === "like" };
 }
@@ -543,9 +582,9 @@ function aiProfileAt(index) {
   const interest = AI_INTERESTS[(i * 5 + (gender === "girl" ? 3 : 0)) % AI_INTERESTS.length];
   const city = AI_CITIES[(i * 7 + (gender === "girl" ? 5 : 0)) % AI_CITIES.length];
   return { index, id: `ai-user-${username.slice(3)}`, username, name, interest, gender, city,
-    avatar: i % 5 === 4 ? `https://i.pravatar.cc/300?img=${(i % 70) + 1}`
+    avatar: i % 5 === 4 ? `https://i.pravatar.cc/150?img=${(i % 70) + 1}`
       : `https://randomuser.me/api/portraits/${gender === "boy" ? "men" : "women"}/${(i * 37) % 100}.jpg`,
-    cover: `https://picsum.photos/seed/dnjbook-${username}/1280/475` };
+    cover: `https://picsum.photos/seed/dnjbook-${username}/960/356` };
 }
 const AI_BIOS = [
   (a) => `${a.city} থেকে · ${a.interest} খুব প্রিয় · প্রতিদিন পোস্ট করি, চ্যাটে রিপ্লাইও দেই!`,
@@ -571,14 +610,14 @@ async function aiSeededCount(env) {
   return aiSeedCache.count;
 }
 const sqlLit = (v) => "'" + String(v).replace(/'/g, "''") + "'";
-async function seedAiProfiles(env, { throttle = false } = {}) {
+async function seedAiProfiles(env, { throttle = false, chunk = AI_SEED_CHUNK } = {}) {
   const t = now();
   if (aiSeedCache.count >= AI_TOTAL) return AI_TOTAL;
   if (throttle && t - aiSeedCache.at < 10000) return aiSeedCache.count;
   aiSeedCache.at = t;
   const seeded = await aiSeededCount(env);
   if (seeded >= AI_TOTAL) return seeded;
-  const end = Math.min(AI_TOTAL, seeded + AI_SEED_CHUNK);
+  const end = Math.min(AI_TOTAL, seeded + chunk);
   const base = Date.UTC(2026, 0, 1);
   const stmts = [];
   for (let i = seeded; i < end; i += 500) {
@@ -596,6 +635,46 @@ async function seedAiProfiles(env, { throttle = false } = {}) {
   }
   await env.DB.batch(stmts);
   aiSeedCache.count = end;
+  return end;
+}
+// All 40,000 AI follow the owner (Shahin Alom). Progressive batched
+// INSERT OR IGNORE like seed fill (4000/trigger, 500-row statements),
+// background triggers, NO notifications. Idempotent via follows PK +
+// contiguous index range (existing count = next index). Follower count
+// therefore grows to 40,000+; list endpoint paginates (never floods).
+let aiFollowCache = { count: 0, at: 0, ownerId: null };
+async function ensureAiFollowOwner(env, { throttle = false, chunk = AI_SEED_CHUNK } = {}) {
+  const t = now();
+  if (aiFollowCache.count >= AI_TOTAL) return aiFollowCache.count;
+  if (throttle && t - aiFollowCache.at < 10000) return aiFollowCache.count;
+  aiFollowCache.at = t;
+  const seeded = await aiSeededCount(env);
+  if (!seeded) return 0;
+  let ownerId = aiFollowCache.ownerId;
+  if (!ownerId) {
+    const owner = await env.DB.prepare(
+      "SELECT id FROM users WHERE username=? COLLATE NOCASE").bind(OWNER_USERNAME).first()
+      || await env.DB.prepare("SELECT id FROM users WHERE is_admin=1 ORDER BY created_at ASC LIMIT 1").first();
+    if (!owner) return 0;
+    ownerId = aiFollowCache.ownerId = owner.id;
+  }
+  const cur = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM follows f JOIN users u ON u.id=f.follower_id
+     WHERE f.followee_id=? AND u.is_ai=1`).bind(ownerId).first();
+  const have = Math.min(AI_TOTAL, (cur && cur.n) || 0);
+  aiFollowCache.count = have;
+  const end = Math.min(seeded, have + chunk);
+  if (end <= have) return have;
+  const stmts = [];
+  for (let i = have; i < end; i += 500) {
+    const rows = [];
+    for (let index = i; index < Math.min(end, i + 500); index++)
+      rows.push(`(${sqlLit(aiProfileAt(index).id)},${sqlLit(ownerId)},${t - (AI_TOTAL - index) * 1000})`);
+    stmts.push(env.DB.prepare(
+      `INSERT OR IGNORE INTO follows(follower_id,followee_id,created_at) VALUES ${rows.join(",")}`));
+  }
+  await env.DB.batch(stmts);
+  aiFollowCache.count = end;
   return end;
 }
 // Dhaka (UTC+6, no DST) calendar day key + start instant.
@@ -639,17 +718,24 @@ function aiDailyPost(a, dayKey) {
   const text = AI_POSTS_BN[h % AI_POSTS_BN.length]
     .replace("{interest}", a.interest).replace("{city}", a.city);
   const withPhoto = h % 3 === 0;
-  return { text, photoUrl: withPhoto ? `https://picsum.photos/seed/dnj-${a.username}-${dayKey}/1080/1080` : null };
+  return { text, photoUrl: withPhoto ? `https://picsum.photos/seed/dnj-${a.username}-${dayKey}/720/720` : null };
 }
 // Rotating subset: 100 of 40,000 AI profiles post each Dhaka day (50 boy /
 // 50 girl, full cycle every 400 days), idempotent deterministic ids.
 // Authors are drawn only from the already-seeded index range (FK-safe
 // while progressive seeding is still filling).
+let aiDailyCache = { day: "", total: 0, at: 0 };
 async function ensureAiDailyPosts(env, opts = {}) {
-  const seeded = await seedAiProfiles(env, opts);
   const { key, start } = dhakaDay();
+  if (opts.throttle && aiDailyCache.day === key && aiDailyCache.total >= AI_DAILY_POSTS &&
+      now() - aiDailyCache.at < 600000)
+    return { day: key, created: 0, total: aiDailyCache.total, aiSeeded: aiSeedCache.count, throttled: true };
+  const seeded = await seedAiProfiles(env, opts);
   const done = await env.DB.prepare("SELECT COUNT(*) AS n FROM posts WHERE ai_day=?").bind(key).first();
-  if (done && done.n >= AI_DAILY_POSTS) return { day: key, created: 0, total: done.n, aiSeeded: seeded };
+  if (done && done.n >= AI_DAILY_POSTS) {
+    aiDailyCache = { day: key, total: done.n, at: now() };
+    return { day: key, created: 0, total: done.n, aiSeeded: seeded };
+  }
   const pool = Math.max(AI_DAILY_POSTS, seeded - (seeded % 2));
   const dayNo = Math.floor(start / 86400000);
   const offset = ((dayNo * AI_DAILY_POSTS) % pool + pool) % pool;
@@ -666,6 +752,7 @@ async function ensureAiDailyPosts(env, opts = {}) {
   });
   await env.DB.batch(stmts);
   const after = await env.DB.prepare("SELECT COUNT(*) AS n FROM posts WHERE ai_day=?").bind(key).first();
+  aiDailyCache = { day: key, total: after ? after.n : 0, at: now() };
   return { day: key, created: Math.max(0, (after ? after.n : 0) - (done ? done.n : 0)), total: after ? after.n : 0, aiSeeded: seeded };
 }
 // ---- AI activity: AI profiles like/comment each other + real users ----
@@ -732,8 +819,8 @@ function aiActivityOffset(postId, kind, i, total) {
   return mins * 60000;
 }
 let aiActivityAt = 0;
-async function ensureAiActivity(env, { throttle = false } = {}) {
-  if (throttle && now() - aiActivityAt < 60000)
+async function ensureAiActivity(env, { throttle = false, throttleMs = 60000 } = {}) {
+  if (throttle && now() - aiActivityAt < throttleMs)
     return { posts: 0, reactionsAdded: 0, commentsAdded: 0, aiSeeded: aiSeedCache.count, throttled: true };
   aiActivityAt = now();
   const seeded = await seedAiProfiles(env, { throttle: true });
@@ -742,19 +829,19 @@ async function ensureAiActivity(env, { throttle = false } = {}) {
   // (catch-up), so 100 daily AI posts never bury owner/real/older posts.
   const posts = (await env.DB.prepare(
     `SELECT * FROM (
-       SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai
+       SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai, COALESCE(u.is_admin,0) AS author_admin, u.username AS author_username
        FROM posts p JOIN users u ON u.id=p.user_id
        WHERE p.created_at >= ? AND p.created_at <= ? AND COALESCE(u.is_ai,0)=0
        ORDER BY p.created_at DESC LIMIT 20)
      UNION ALL
      SELECT * FROM (
-       SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai
+       SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai, COALESCE(u.is_admin,0) AS author_admin, u.username AS author_username
        FROM posts p JOIN users u ON u.id=p.user_id
        WHERE p.created_at >= ? AND p.created_at <= ? AND u.is_ai=1
        ORDER BY p.created_at DESC LIMIT 20)
      UNION ALL
      SELECT * FROM (
-       SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai
+       SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai, COALESCE(u.is_admin,0) AS author_admin, u.username AS author_username
        FROM posts p JOIN users u ON u.id=p.user_id
        WHERE p.created_at >= ? AND p.created_at <= ? AND u.is_ai=1
        ORDER BY p.created_at ASC LIMIT 20)`).bind(since, t, since, t, since, t).all()).results;
@@ -776,7 +863,9 @@ async function ensureAiActivity(env, { throttle = false } = {}) {
     if (stmts.length >= RUN_BUDGET) break;
     const h = seedHash("activity:" + post.id);
     const reactTotal = post.author_ai ? 30 + (h % 51) : 80 + (h % 121);      // AI 30-80, real 80-200
+    const isOwnerPost = post.author_admin || post.author_username === OWNER_USERNAME;
     const commentTotal = post.author_ai ? 10 + (Math.floor(h / 13) % 11)     // AI 10-20
+      : isOwnerPost ? 40 + (Math.floor(h / 13) % 21)                          // owner sampled 40-60 real rows
                                         : 20 + (Math.floor(h / 13) % 21);    // real 20-40
     // Sample 260 actors deterministically (stride walk, coprime step) —
     // never sort/scan 40,000. Distinct indices => distinct actors.
@@ -802,7 +891,7 @@ async function ensureAiActivity(env, { throttle = false } = {}) {
     }
     const topic = post.photo_id || post.photo_url ? (aiCommentTopic(post.body) === "generic" ? "photo" : aiCommentTopic(post.body)) : aiCommentTopic(post.body);
     const pool = AI_COMMENT_POOLS[topic] || AI_COMMENT_POOLS.generic;
-    for (let i = 0; i < commentTotal && postComments < 16 && stmts.length < RUN_BUDGET; i++) {
+    for (let i = 0; i < commentTotal && postComments < 20 && stmts.length < RUN_BUDGET; i++) {
       const actor = actors[(i * 5 + 3) % actors.length];
       const cid = `ai-comment-${post.id}-${actor.id}`;
       const at = post.created_at + aiActivityOffset(post.id, "comment", i, commentTotal);
@@ -1271,6 +1360,7 @@ const SCHEMA = [
  "CREATE INDEX IF NOT EXISTS idx_friendships_addressee ON friendships(addressee_id, status)",
  "CREATE TABLE IF NOT EXISTS follows (\n  follower_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  followee_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  created_at INTEGER NOT NULL,\n  PRIMARY KEY (follower_id, followee_id)\n)",
  "CREATE TABLE IF NOT EXISTS notifications (\n  id TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  type TEXT NOT NULL,\n  entity_id TEXT,\n  is_read INTEGER NOT NULL DEFAULT 0,\n  created_at INTEGER NOT NULL\n)",
+ "CREATE INDEX IF NOT EXISTS idx_follows_followee ON follows(followee_id, created_at DESC)",
  "CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at DESC)",
  "CREATE TABLE IF NOT EXISTS messages (\n  id TEXT PRIMARY KEY,\n  sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  receiver_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  body TEXT NOT NULL,\n  is_read INTEGER NOT NULL DEFAULT 0,\n  created_at INTEGER NOT NULL,\n  photo_id TEXT,\n  reply_to_id TEXT,\n  read_at INTEGER,\n  unsent_at INTEGER\n)",
  "CREATE INDEX IF NOT EXISTS idx_messages_pair ON messages(sender_id, receiver_id, created_at ASC)",
@@ -1286,8 +1376,17 @@ const SCHEMA = [
  "CREATE INDEX IF NOT EXISTS idx_reel_comments_reel ON reel_comments(reel_id, created_at ASC)"
 ];
 let schemaDone = false;
+const SCHEMA_VERSION = "59";
 async function ensureSchema(env) {
   if (!schemaDone) {
+    // Fast path (v58): one indexed marker query per cold isolate instead
+    // of ~30 CREATEs + 18 ALTERs + seed + restore checks on EVERY cold
+    // isolate (that was seconds on the first request). Full setup runs
+    // only when the marker is absent/stale (first deploy / upgrade).
+    try {
+      const mark = await env.DB.prepare("SELECT value FROM app_meta WHERE key='schema_version'").first();
+      if (mark && mark.value === SCHEMA_VERSION) { schemaDone = true; return; }
+    } catch {}
       await env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)));
       // Idempotent column migrations for pre-existing production tables,
       // run in parallel (one round-trip window on cold isolate, then the
@@ -1313,6 +1412,7 @@ async function ensureSchema(env) {
         "ALTER TABLE users ADD COLUMN ai_persona TEXT",
         "ALTER TABLE posts ADD COLUMN photo_url TEXT",
         "ALTER TABLE posts ADD COLUMN ai_day TEXT",
+        "ALTER TABLE posts ADD COLUMN ai_boost INTEGER",
       ].map(async (q) => { try { await env.DB.prepare(q).run(); } catch {} }));
       try { await env.DB.prepare(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_posts_ai_day ON posts(user_id, ai_day) WHERE ai_day IS NOT NULL").run(); } catch {}
@@ -1322,7 +1422,7 @@ async function ensureSchema(env) {
            PRIMARY KEY (user_id, ai_id))`).run(); } catch {}
       try { await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_users_is_ai ON users(is_ai, username)").run(); } catch {}
       try { await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_users_display_name ON users(display_name)").run(); } catch {}
-      try { await seedAiProfiles(env); } catch {}
+      try { await seedAiProfiles(env); await ensureAiFollowOwner(env); } catch {}
       // Owner swap back: YouTube reels in, Facebook out (one-time, idempotent).
       try {
         const admin = await env.DB.prepare("SELECT id FROM users WHERE is_admin=1 LIMIT 1").first();
@@ -1337,11 +1437,23 @@ async function ensureSchema(env) {
           }
         }
       } catch {}
+      try {
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)").run();
+        await env.DB.prepare("INSERT INTO app_meta(key,value) VALUES('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+          .bind(SCHEMA_VERSION).run();
+      } catch {}
     schemaDone = true;
   }
 }
+// Background work (AI seed/daily/activity) must never block a user
+// response: run it via ctx.waitUntil after the response is sent.
+function background(ctx, promise) {
+  const p = Promise.resolve(promise).catch(() => {});
+  if (ctx && ctx.waitUntil) ctx.waitUntil(p);
+  return p;
+}
 
-export async function handleRequest(req, env) {
+export async function handleRequest(req, env, ctx) {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const method = req.method;
@@ -1352,15 +1464,22 @@ export async function handleRequest(req, env) {
     const origin = req.headers.get("origin");
     if (origin && new URL(origin).host !== url.host) return err(403, "Forbidden");
   }
-  try { await ensureSchema(env); return await route(req, env, url, method, seg.slice(1)); }
+  try {
+    await ensureSchema(env);
+    if (aiSeedCache.count < AI_TOTAL || aiFollowCache.count < AI_TOTAL)
+      background(ctx, (async () => {
+        await seedAiProfiles(env, { throttle: true, chunk: 1000 });
+        await ensureAiFollowOwner(env, { throttle: true, chunk: 1000 });
+      })());
+    return await route(req, env, url, method, seg.slice(1), ctx);
+  }
   catch (e) { console.error("dnjbook-api-error", e && e.stack || e); return json({ error: "Server error, please try again", detail: String((e && e.message) || e).slice(0, 200) }, 500); }
 }
 
-async function route(req, env, url, method, seg) {
+async function route(req, env, url, method, seg, ctx) {
   const db = env.DB;
   if (method === "GET" && seg.join("/") === "health") {
     const row = await db.prepare("SELECT COUNT(*) AS n FROM users WHERE COALESCE(is_ai,0)=0").first();
-    await env.PHOTOS.get("health-check");
     return json({ ok: true, users: row.n, time: now() });
   }
   // ---- public photo serving (unguessable UUID ids, long cache) ----
@@ -1486,7 +1605,8 @@ async function route(req, env, url, method, seg) {
   }
   if ((method === "POST" || method === "GET") && seg.join("/") === "ai/daily") {
     const r = await ensureAiDailyPosts(env);
-    return json({ ok: true, ...r, aiProfiles: AI_TOTAL });
+    const aiFollowers = await ensureAiFollowOwner(env);
+    return json({ ok: true, ...r, aiProfiles: AI_TOTAL, aiFollowers });
   }
   if ((method === "POST" || method === "GET") && seg.join("/") === "ai/activity") {
     const r = await ensureAiActivity(env);
@@ -1530,7 +1650,12 @@ async function route(req, env, url, method, seg) {
   }
   // ---- feed + posts ----
   if (method === "GET" && seg.join("/") === "feed") {
-    try { await ensureAiDailyPosts(env, { throttle: true }); await ensureAiActivity(env, { throttle: true }); } catch {}
+    // AI daily/activity run AFTER the response (waitUntil), throttled —
+    // feed latency is now just the feed query itself.
+    background(ctx, (async () => {
+      await ensureAiDailyPosts(env, { throttle: true });
+      await ensureAiActivity(env, { throttle: true, throttleMs: 300000 });
+    })());
     const limit = Math.min(30, Math.max(1, parseInt(url.searchParams.get("limit") || "20", 10) || 20));
     const cursor = url.searchParams.get("cursor") || "";
     let rows;
@@ -1560,8 +1685,8 @@ async function route(req, env, url, method, seg) {
       if (!photoWidth || !photoHeight) { photoWidth = null; photoHeight = null; }
     }
     const id = uid(), t = now();
-    await db.prepare("INSERT INTO posts(id,user_id,body,photo_id,photo_width,photo_height,created_at) VALUES(?,?,?,?,?,?,?)")
-      .bind(id, me.id, body, photoId, photoWidth, photoHeight, t).run();
+    await db.prepare("INSERT INTO posts(id,user_id,body,photo_id,photo_width,photo_height,created_at,ai_boost) VALUES(?,?,?,?,?,?,?,?)")
+      .bind(id, me.id, body, photoId, photoWidth, photoHeight, t, isOwnerUser(me) ? aiBoostTarget(id) : null).run();
     const row = await db.prepare(`${POST_SELECT} WHERE p.id = ?`).bind(me.id, id).first();
     return json({ post: shapePost(row) }, 201);
   }
@@ -1638,8 +1763,11 @@ async function route(req, env, url, method, seg) {
     const seeded = await aiSeededCount(env);
     const aiPool = Math.max(8, seeded);
     const aiOffset = ((dayNo * 8 + seedHash(me.id) % 97) % aiPool + aiPool) % aiPool;
+    // Direct id lookups (PK) for the rotating window — no OFFSET scan
+    // over 40,000 AI rows on every app open.
+    const aiIds = Array.from({ length: 8 }, (_, k) => aiProfileAt((aiOffset + k) % aiPool).id);
     const ai = (await db.prepare(
-      "SELECT * FROM users WHERE is_ai=1 ORDER BY username ASC LIMIT 8 OFFSET ?").bind(aiOffset).all()).results;
+      `SELECT * FROM users WHERE id IN (${aiIds.map(() => "?").join(",")})`).bind(...aiIds).all()).results;
     const rows = [...real, ...ai]
       .sort((a, b) => seedHash(me.id + a.username + dayNo) - seedHash(me.id + b.username + dayNo))
       .slice(0, 8);
@@ -1653,6 +1781,19 @@ async function route(req, env, url, method, seg) {
       ORDER BY r.created_at DESC, r.id DESC LIMIT 60`).bind(me ? me.id : "", u.id).all()).results;
     const total = await db.prepare("SELECT COUNT(*) AS n FROM reels WHERE created_by=?").bind(u.id).first();
     return json({ reels: rows.map(shapeReel), total: total ? total.n : rows.length });
+  }
+  if (method === "GET" && seg[0] === "users" && seg[1] && (seg[2] === "followers" || seg[2] === "following")) {
+    const u = await db.prepare("SELECT id FROM users WHERE id=? OR username = ? COLLATE NOCASE").bind(seg[1], seg[1]).first();
+    if (!u) return err(404, "User not found");
+    const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get("limit") || "30", 10) || 30));
+    const offset = Math.max(0, parseInt(url.searchParams.get("offset") || "0", 10) || 0);
+    const col = seg[2] === "followers" ? "followee_id" : "follower_id";
+    const joinCol = seg[2] === "followers" ? "follower_id" : "followee_id";
+    const total = await db.prepare(`SELECT COUNT(*) AS n FROM follows WHERE ${col}=?`).bind(u.id).first();
+    const rows = (await db.prepare(
+      `SELECT u.* FROM follows f JOIN users u ON u.id=f.${joinCol}
+       WHERE f.${col}=? ORDER BY f.created_at DESC LIMIT ? OFFSET ?`).bind(u.id, limit, offset).all()).results;
+    return json({ users: rows.map(publicUser), total: total ? total.n : 0, limit, offset });
   }
   if (method === "GET" && seg[0] === "users" && seg[1]) {
     const u = await db.prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE").bind(seg[1]).first();

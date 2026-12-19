@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS posts (
   photo_height INTEGER,
   photo_url TEXT,
   ai_day TEXT,
+  ai_boost INTEGER,
   created_at INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_posts_ai_day ON posts(user_id, ai_day) WHERE ai_day IS NOT NULL;
@@ -100,6 +101,7 @@ CREATE TABLE IF NOT EXISTS notifications (
   is_read INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_follows_followee ON follows(followee_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS messages (

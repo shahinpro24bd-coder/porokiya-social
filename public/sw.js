@@ -1,6 +1,6 @@
 // dnjbook service worker: app-shell cache only.
 // API/auth/photo responses are NEVER cached — accounts and data always load live.
-const CACHE = "dnjbook-shell-v57";
+const CACHE = "dnjbook-shell-v59";
 const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/config.js",
   "/manifest.webmanifest", "/offline.html", "/logo.svg", "/logo-mark.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 
@@ -55,8 +55,16 @@ self.addEventListener("fetch", (e) => {
     e.respondWith(fetch(e.request.url, { cache: "no-cache", credentials: "same-origin" }).catch(() => caches.match("/offline.html")));
     return;
   }
-  // Network-first for code so UI removals reach every account immediately;
-  // cache is only an offline fallback.
+  // Versioned assets (?v=59) are immutable: cache-first, instant open.
+  // A new release bumps the version in index.html, so nothing goes stale.
+  if (url.origin === location.origin && /[?&]v=\d+/.test(url.search)) {
+    e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
+      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+      return res;
+    })));
+    return;
+  }
+  // Unversioned: network-first, cache only as offline fallback.
   e.respondWith(fetch(e.request, { cache: "no-cache" }).then((res) => {
     if (res.ok && url.origin === location.origin) {
       const copy = res.clone();

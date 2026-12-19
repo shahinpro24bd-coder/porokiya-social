@@ -79,7 +79,7 @@ function reactionStatsHtml(counts, total) {
   const top = REACTIONS.filter((r) => counts[r.type] > 0)
     .sort((a, b) => counts[b.type] - counts[a.type]).slice(0, 3);
   return `<span class="react-stack">${top.map((r) =>
-    `<span class="react-badge rb-${r.type}" title="${r.label} ${counts[r.type]}">${r.emoji}</span>`).join("")}</span><span class="react-total">${total}</span>`;
+    `<span class="react-badge rb-${r.type}" title="${r.label} ${counts[r.type]}">${r.emoji}</span>`).join("")}</span><span class="react-total">${fmtCount(total)}</span>`;
 }
 function reactButtonHtml(myReaction) {
   const r = reactionOf(myReaction);
@@ -658,8 +658,7 @@ function shell(active) {
   };
   loadSuggestions();
   scheduleAiFriendRequests();
-  triggerAiDaily();
-  if (!badgeTimer) badgeTimer = setInterval(refreshBadges, 10000);
+  if (!badgeTimer) badgeTimer = setInterval(() => { if (!document.hidden) refreshBadges(); }, 20000);
 }
 async function logout() {
   try { await postJson("/api/auth/logout"); } catch {}
@@ -732,6 +731,25 @@ function personCard(u, actions = "") {
       <div class="meta">@${esc(u.username)}${u.isAi ? " · AI" : ""}</div>
       <div class="person-actions">${actions}</div></div></div>`;
 }
+async function openFollowList(u, kind) {
+  let offset = 0; const limit = 30;
+  const wrap = document.createElement("div"); wrap.className = "fb-backdrop";
+  wrap.innerHTML = `<div class="fb-sheet" role="dialog" aria-label="${kind}"><div class="sheet-head"><h3>${kind === "followers" ? "Followers" : "Following"}</h3><p data-total>Loading…</p></div><div data-list></div><button type="button" class="btn" data-more hidden>Load more</button><button type="button" class="btn ghost" data-close>Close</button></div>`;
+  document.body.appendChild(wrap);
+  const close = () => wrap.remove();
+  wrap.querySelector("[data-close]").onclick = close;
+  wrap.onclick = (e) => { if (e.target === wrap) close(); };
+  const load = async () => {
+    const d = await api(`/api/users/${encodeURIComponent(u.username)}/${kind}?limit=${limit}&offset=${offset}`);
+    wrap.querySelector("[data-total]").textContent = `${fmtCount(d.total)} ${kind}`;
+    wrap.querySelector("[data-list]").insertAdjacentHTML("beforeend",
+      d.users.length ? d.users.map((x) => personRow(x)).join("") : emptyState("users", "No one yet."));
+    offset += d.users.length;
+    wrap.querySelector("[data-more]").hidden = offset >= d.total;
+  };
+  wrap.querySelector("[data-more]").onclick = load;
+  try { await load(); } catch (e) { toast(e.message); }
+}
 function personRow(u, actions = "") {
   return `<div class="person">${avatarHtml(u)}<div class="who">
     <div class="name" onclick="location.hash='${profileLink(u)}'">${esc(u.displayName)}${aiBadge(u)}</div>
@@ -792,7 +810,7 @@ function postCard(p) {
     ${p.photoId ? postPhotoHtml(p) : p.photoUrl ? `<div class="post-photo-wrap square ai-post-photo"><img class="post-photo loaded" src="${esc(p.photoUrl)}" alt="Post photo" loading="lazy" onerror="this.closest('.ai-post-photo').remove()"></div>` : ""}
     <div class="post-stats">
       <span class="stats-left" data-reactstats>${reactionStatsHtml(counts, total)}</span>
-      <button type="button" class="stats-comments" data-act="comments" data-commentcount>${p.commentCount ? `${p.commentCount} comment${p.commentCount > 1 ? "s" : ""}` : ""}</button>
+      <button type="button" class="stats-comments" data-act="comments" data-commentcount>${p.commentCount ? `${fmtCount(p.commentCount)} comment${p.commentCount > 1 ? "s" : ""}` : ""}</button>
     </div>
     <div class="post-actions">
       <div class="react-wrap">
@@ -1007,7 +1025,7 @@ function wireComposer(onPosted) {
 function bumpCommentCount(card, delta) {
   const cc = card.querySelector("[data-commentcount]");
   const n = Math.max(0, (parseInt(cc.textContent) || 0) + delta);
-  cc.textContent = n ? `${n} comment${n > 1 ? "s" : ""}` : "";
+  cc.textContent = n ? `${fmtCount(n)} comment${n > 1 ? "s" : ""}` : "";
   return n;
 }
 async function openComments(card, postId, focus = true) {
@@ -2485,13 +2503,13 @@ async function viewFeed(view) {
       users.slice(0, 12).map((u) => `
       <div class="story" onclick="location.hash='${profileLink(u)}'" title="${esc(u.displayName)}"
         style="--sh:${hueOf(u)}">
-        <span class="story-media">${u.avatarPhotoId ? `<img src="${photoUrl(u.avatarPhotoId)}" alt="">` : u.avatarUrl ? `<img src="${esc(u.avatarUrl)}" alt="" loading="lazy">` : `<span class="story-initial">${esc(u.displayName.trim()[0] || "?").toUpperCase()}</span>`}</span>
+        <span class="story-media">${u.avatarPhotoId ? `<img src="${photoUrl(u.avatarPhotoId)}" alt="" loading="lazy" decoding="async">` : u.avatarUrl ? `<img src="${esc(u.avatarUrl)}" alt="" loading="lazy">` : `<span class="story-initial">${esc(u.displayName.trim()[0] || "?").toUpperCase()}</span>`}</span>
         <span class="ring">${avatarHtml(u, "sm")}</span>
         <span class="sname">${esc(u.displayName.split(" ")[0])}${u.isAi ? " AI" : ""}</span></div>`).join(""));
   }).catch(() => {});
   loadHomeReels();
   const load = async () => {
-    const d = await api("/api/feed" + (feedCursor ? `?cursor=${encodeURIComponent(feedCursor)}` : ""));
+    const d = await api("/api/feed?limit=12" + (feedCursor ? `&cursor=${encodeURIComponent(feedCursor)}` : ""));
     const list = document.getElementById("feedlist");
     if (!feedCursor) list.innerHTML = d.posts.length ? "" :
       `<div class="card">${emptyState("spark", "No posts yet.<br>Be the first to post something!")}</div>`;
@@ -2502,14 +2520,14 @@ async function viewFeed(view) {
   };
   document.getElementById("loadmore").onclick = () => load().catch((e) => toast(e.message));
   await load();
-  // Real-time feed: check for new posts every 15s while on the feed and visible.
+  // Real-time feed: light check (5 posts) every 30s while visible.
   if (feedTimer) clearInterval(feedTimer);
   feedTimer = setInterval(async () => {
     if (document.hidden || !me) return;
     const page = location.hash.replace(/^#\/?/, "").split("/")[0];
     if (page && page !== "feed") return;
     try {
-      const d = await api("/api/feed");
+      const d = await api("/api/feed?limit=5");
       const list = document.getElementById("feedlist");
       if (!list) return;
       const fresh = d.posts.filter((p) => !list.querySelector(`[data-post="${p.id}"]`));
@@ -2519,7 +2537,7 @@ async function viewFeed(view) {
         toast(fresh.length === 1 ? "🆕 New post" : `🆕 ${fresh.length} new posts`);
       }
     } catch {}
-  }, 15000);
+  }, 30000);
 }
 
 function settingsHtml() {
@@ -2672,7 +2690,7 @@ async function viewProfile(view, username) {
         </div>
         <div class="stat-row" role="list" aria-label="Profile stats">
           <button type="button" class="stat" data-stat="friends"><b>${d.counts.friends}</b><span>Friends</span></button>
-          <button type="button" class="stat" data-stat="followers"><b>${d.counts.followers}</b><span>Followers</span></button>
+          <button type="button" class="stat" data-stat="followers"><b>${fmtCount(d.counts.followers)}</b><span>Followers</span></button>
           <button type="button" class="stat" data-stat="following"><b>${d.counts.following}</b><span>Following</span></button>
           <button type="button" class="stat" data-stat="posts"><b>${d.counts.posts ?? d.posts.length}</b><span>Posts</span></button>
           <button type="button" class="stat" data-stat="videos"><b>${d.videoCount ?? d.counts.videos ?? 0}</b><span>Videos</span></button>
@@ -2754,6 +2772,7 @@ async function viewProfile(view, username) {
   view.querySelectorAll("[data-stat]").forEach((b) => (b.onclick = () => {
     if (b.dataset.stat === "posts") showSub("posts");
     else if (b.dataset.stat === "videos") showSub("videos");
+    else if (b.dataset.stat === "followers" || b.dataset.stat === "following") openFollowList(u, b.dataset.stat);
     else if (rel.isMe) location.hash = "#/friends";
     else showSub("about");
   }));
@@ -3341,14 +3360,6 @@ function scheduleAiFriendRequests() {
     aiFriendTimer = setTimeout(step, 60000);
   };
   aiFriendTimer = setTimeout(step, 10000);
-}
-function triggerAiDaily() {
-  try {
-    const key = "dnjbook-ai-daily-" + new Date().toDateString();
-    if (sessionStorage.getItem(key)) return;
-    sessionStorage.setItem(key, "1");
-  } catch {}
-  postJson("/api/ai/daily", {}).then(() => postJson("/api/ai/activity", {})).catch(() => {});
 }
 /* ---------- router ---------- */
 async function route() {

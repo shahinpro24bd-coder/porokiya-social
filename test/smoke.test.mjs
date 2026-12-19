@@ -768,11 +768,22 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: _headers no-cache shell/code + SW v57/assets v57",
+check("cache: shell no-cache, versioned code immutable + SW v59/assets v59",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v57") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=57"));
+  readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v59") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=59"));
+check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
+  const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
+  const sw = readFileSync(root + "public/sw.js", "utf8");
+  return srv.includes("app_meta") && srv.includes("SCHEMA_VERSION") &&
+    srv.includes("background(ctx") && srv.includes("ctx.waitUntil") &&
+    !srv.includes("await ensureAiDailyPosts(env, { throttle: true }); await ensureAiActivity") &&
+    appJs.includes("/api/feed?limit=5") && appJs.includes("/api/feed?limit=12") &&
+    appJs.includes("}, 20000);") && !appJs.includes("triggerAiDaily") &&
+    sw.includes("cache-first") || sw.includes("caches.match(e.request).then((hit)");
+})());
 check("sw update: check on load/visible + guarded controllerchange reload",
   appJs.includes("hadController") && appJs.includes("dnjbook-sw-reload") &&
   appJs.includes("visibilitychange") && appJs.includes("reg.update()"));
@@ -1068,7 +1079,7 @@ check("AI requests appear as incoming (accept/reject normal)",
 check("UI: AI badge everywhere + scheduler 10s/60s, floating chatbot removed",
   appJs.includes("ai-badge") && appJs.includes("aiBadge(p.author)") && appJs.includes("aiBadge(u)") &&
   !appJs.includes("ai-fab") && !appJs.includes("ai-panel") && !appJs.includes("mountAiChatbot") &&
-  appJs.includes("/api/ai/friend-request/next") && appJs.includes("/api/ai/daily") &&
+  appJs.includes("/api/ai/friend-request/next") && !appJs.includes("/api/ai/daily") &&
   appJs.includes("setTimeout(step, 10000)") && appJs.includes("setTimeout(step, 60000)") &&
   cssText.includes(".ai-badge{") && !cssText.includes("#ai-fab{") && !cssText.includes("#ai-panel{"));
 
@@ -1094,8 +1105,8 @@ check("owner/admin post engagement flood (80-200 AI reactions, varied types)",
   JSON.stringify(ownerAiReacts));
 r = await call("GET", `/api/posts/${ownerPostId}/comments`, { cookie: shahinC });
 const ownerAiComments = r.data.comments.filter((c) => c.author.isAi);
-check("owner post gets AI comments flood (20-40, related text)",
-  ownerAiComments.length >= 20 && ownerAiComments.length <= 40 && ownerAiComments.every((c) => c.body.length > 3),
+check("owner post sampled AI comments (40-60 real rows, related text)",
+  ownerAiComments.length >= 40 && ownerAiComments.length <= 60 && ownerAiComments.every((c) => c.body.length > 3),
   JSON.stringify(ownerAiComments));
 check("AI activity timestamps spread over hours, none future/before post",
   ownerAiReacts.every((x) => x.created_at > dayAgo && x.created_at <= Date.now()) &&
@@ -1183,6 +1194,51 @@ check("ai badge tiny: plain AI text, no background pill", (() => {
   return css.includes(".ai-badge{display:inline;vertical-align:super;font-size:7px") && css.includes("Georgia") && css.includes("font-style:italic") &&
     css.includes("background:none") && js.includes('>AI</span>') && !js.includes(">🤖 AI</span>");
 })());
+// --- 40k AI follow owner + virtual engagement (v59) ---
+for (let i = 0; i < 15; i++) {
+  r = await call("POST", "/api/ai/daily", { cookie: shahinCookie, body: {} });
+  if (r.data.aiFollowers >= 40000) break;
+}
+check("all 40000 AI follow owner (progressive, idempotent)", r.data.aiFollowers === 40000, JSON.stringify(r.data));
+const followStats = sqlite.prepare(
+  `SELECT COUNT(*) AS n FROM follows f JOIN users u ON u.id=f.follower_id
+   WHERE f.followee_id=? AND u.is_ai=1`).get(shahinId);
+check("follows rows = 40000 AI -> owner", followStats.n === 40000, JSON.stringify(followStats));
+r = await call("POST", "/api/ai/daily", { cookie: shahinCookie, body: {} });
+check("follow fill idempotent rerun", r.data.aiFollowers === 40000 &&
+  sqlite.prepare("SELECT COUNT(*) AS n FROM follows WHERE followee_id=?").get(shahinId).n >= 40000);
+const followNotifs = sqlite.prepare(
+  "SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND type='follow'").get(shahinId);
+check("no follow notification flood", followNotifs.n < 10, JSON.stringify(followNotifs));
+r = await call("GET", "/api/users/shahin", { cookie: shahinCookie });
+check("owner profile follower count 40k+", r.status === 200 && r.data.counts.followers >= 40000, JSON.stringify(r.data.counts));
+r = await call("GET", "/api/users/shahin/followers?limit=5&offset=5", { cookie: shahinCookie });
+check("followers list paginated/sampled", r.status === 200 && r.data.users.length === 5 &&
+  r.data.total >= 40000 && r.data.limit === 5 && r.data.offset === 5, JSON.stringify({total:r.data.total,n:r.data.users&&r.data.users.length}));
+// Virtual engagement: old owner post shows 24k-28k, few real rows
+sqlite.prepare("INSERT INTO posts(id,user_id,body,created_at,ai_boost) VALUES(?,?,?,?,?)")
+  .run("owner-old-post", shahinId, "Owner old post", Date.now() - 25 * 3600000, 26000);
+r = await call("GET", "/api/posts/owner-old-post", { cookie: shahinCookie });
+const vp = r.data.post;
+check("owner post virtual reactions 24k-28k at 24h+", vp && vp.reactionCount >= 24000 && vp.reactionCount <= 28500,
+  JSON.stringify(vp && {rc: vp.reactionCount, cc: vp.commentCount}));
+check("virtual breakdown sums to total + comment count scaled",
+  vp && Object.values(vp.reactions).reduce((a,b)=>a+b,0) === vp.reactionCount && vp.commentCount >= 2400,
+  JSON.stringify(vp && vp.reactions));
+const realRows = sqlite.prepare("SELECT COUNT(*) AS n FROM reactions WHERE post_id='owner-old-post'").get();
+check("virtual engagement stores no 28k rows", realRows.n < 300, JSON.stringify(realRows));
+r = await call("POST", "/api/posts", { cookie: shahinCookie, body: { body: "Fresh owner post" } });
+check("fresh owner post starts near zero (human timing) + boost stored",
+  r.status === 201 && r.data.post.reactionCount < 100 &&
+  sqlite.prepare("SELECT ai_boost FROM posts WHERE id=?").get(r.data.post.id).ai_boost >= 24000,
+  JSON.stringify(r.data.post && r.data.post.reactionCount));
+const rinaRow = sqlite.prepare("SELECT id FROM users WHERE username='rina'").get();
+sqlite.prepare("INSERT INTO posts(id,user_id,body,created_at) VALUES(?,?,?,?)")
+  .run("rina-old-post", rinaRow.id, "Rina old post", Date.now() - 25 * 3600000);
+r = await call("GET", "/api/posts/rina-old-post", { cookie: shahinCookie });
+check("non-owner post gets no virtual boost", r.data.post.reactionCount < 1000, String(r.data.post.reactionCount));
+check("client fmtCount 40K + followers sheet", appJs.includes("fmtCount") && appJs.includes("openFollowList"));
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }
 

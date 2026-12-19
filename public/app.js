@@ -2509,7 +2509,7 @@ async function viewFeed(view) {
         style="--sh:${hueOf(u)}">
         <span class="story-media">${u.avatarPhotoId ? `<img src="${photoUrl(u.avatarPhotoId)}" alt="" loading="lazy" decoding="async">` : u.avatarUrl ? `<img src="${esc(u.avatarUrl)}" alt="" loading="lazy">` : `<span class="story-initial">${esc(u.displayName.trim()[0] || "?").toUpperCase()}</span>`}</span>
         <span class="ring">${avatarHtml(u, "sm")}</span>
-        <span class="sname">${esc(u.displayName.split(" ")[0])}${u.isAi ? " AI" : ""}</span></div>`).join(""));
+        <span class="sname">${esc(u.displayName.split(" ")[0])}</span></div>`).join(""));
   }).catch(() => {});
   loadHomeReels();
   const load = async () => {

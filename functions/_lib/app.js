@@ -62,7 +62,7 @@ const publicUser = (u) => u && ({
   id: u.id, username: u.username, displayName: u.display_name, bio: u.bio || "",
   avatarPhotoId: u.avatar_photo_id || null, coverPhotoId: u.cover_photo_id || null,
   isAdmin: !!u.is_admin, isAi: !!u.is_ai,
-  avatarUrl: u.avatar_url || null, coverUrl: u.cover_url || null,
+  avatarUrl: avatarUrlFor(u.username, u.is_ai, u.avatar_url), coverUrl: u.cover_url || null,
   createdAt: u.created_at,
   online: !!(u.last_seen_at && now() - u.last_seen_at < 120000),
 });
@@ -163,7 +163,7 @@ const shapePost = (p) => {
   reactionCount: p.reaction_count + v.reactions,
   reactions,
   myReaction: p.my_reaction || null,
-  author: { id: p.user_id, username: p.username, displayName: p.display_name, avatarPhotoId: p.avatar_photo_id || null, isAi: !!p.is_ai, avatarUrl: p.avatar_url || null },
+  author: { id: p.user_id, username: p.username, displayName: p.display_name, avatarPhotoId: p.avatar_photo_id || null, isAi: !!p.is_ai, avatarUrl: avatarUrlFor(p.username, p.is_ai, p.avatar_url) },
   };
 };
 async function reactionSummary(db, postId, userId) {
@@ -601,6 +601,29 @@ function aiAvatarUrl(username, gender, i) {
   });
   return `https://api.dicebear.com/9.x/personas/svg?${q}`;
 }
+// v68: derive Bangladeshi avatar directly from username at response time.
+// Stored avatar_url may be stale (old randomuser/pravatar rows, or a
+// refresh that assigned index 0 = boy to everyone whose persona lacked
+// "i") and progressive refresh may not have reached a row yet — owner
+// reported pics "hoy nai". Username encodes gender + per-gender index
+// (ai.<latin> for i<12, ai.<latin><i+1> after), so every AI profile
+// shows the correct Bangladeshi-look avatar immediately, no DB wait.
+function aiAvatarForUsername(username) {
+  const m = /^ai\.([a-z]+?)(\d*)$/.exec(String(username || ""));
+  if (!m) return null;
+  const latin = m[1], num = m[2] ? parseInt(m[2], 10) : null;
+  for (const [gender, firsts] of [["boy", AI_BOY_FIRST], ["girl", AI_GIRL_FIRST]]) {
+    const pos = firsts.findIndex(([l]) => l === latin);
+    if (pos < 0) continue;
+    // i<12 usernames have no number and latin is firsts[i] itself.
+    const i = num === null ? pos : num - 1;
+    if (i < 0 || i >= 40000) return null;
+    return aiAvatarUrl(username, gender, i);
+  }
+  return null;
+}
+const avatarUrlFor = (username, isAi, stored) =>
+  (isAi ? (aiAvatarForUsername(username) || stored || null) : (stored || null));
 function aiProfileAt(index) {
   const gender = index % 2 === 0 ? "boy" : "girl";
   const i = Math.floor(index / 2); // 0..39999 per gender
@@ -2022,7 +2045,7 @@ async function route(req, env, url, method, seg, ctx) {
          FROM comments c JOIN users u ON u.id=c.user_id WHERE c.post_id=? ORDER BY c.created_at ASC LIMIT 200`)
         .bind(post.id).all()).results;
       return json({ comments: rows.map((c) => ({ id: c.id, body: c.body, createdAt: c.created_at,
-        author: { id: c.uid, username: c.username, displayName: c.display_name, avatarPhotoId: c.avatar_photo_id || null, isAi: !!c.is_ai, avatarUrl: c.avatar_url || null } })) });
+        author: { id: c.uid, username: c.username, displayName: c.display_name, avatarPhotoId: c.avatar_photo_id || null, isAi: !!c.is_ai, avatarUrl: avatarUrlFor(c.username, c.is_ai, c.avatar_url) } })) });
     }
     if (method === "POST" && seg[2] === "comments") {
       if (!(await rateLimit(env, `comment:${me.id}`, 60, 3600))) return err(429, "Commenting too fast, try later");
@@ -2190,7 +2213,7 @@ async function route(req, env, url, method, seg, ctx) {
     const unread = rows.filter((r) => !r.is_read).length;
     return json({ unread, notifications: rows.map((n) => ({ id: n.id, type: n.type, entityId: n.entity_id,
       isRead: !!n.is_read, createdAt: n.created_at,
-      actor: { id: n.uid, username: n.username, displayName: n.display_name, avatarPhotoId: n.avatar_photo_id || null, isAi: !!n.is_ai, avatarUrl: n.avatar_url || null } })) });
+      actor: { id: n.uid, username: n.username, displayName: n.display_name, avatarPhotoId: n.avatar_photo_id || null, isAi: !!n.is_ai, avatarUrl: avatarUrlFor(n.username, n.is_ai, n.avatar_url) } })) });
   }
   if (method === "POST" && seg.join("/") === "notifications/read") {
     await db.prepare("UPDATE notifications SET is_read=1 WHERE user_id=? AND is_read=0").bind(me.id).run();
@@ -2238,7 +2261,7 @@ async function route(req, env, url, method, seg, ctx) {
          SELECT 1 FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id))
        ORDER BY last_at DESC LIMIT 50`)
       .bind(me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id).all()).results;
-    return json({ conversations: rows.map((r) => ({ user: { id: r.id, username: r.username, displayName: r.display_name, avatarPhotoId: r.avatar_photo_id || null, isAi: !!r.is_ai, avatarUrl: r.avatar_url || null, online: !!r.is_ai || !!(r.last_seen_at && now() - r.last_seen_at < 120000) },
+    return json({ conversations: rows.map((r) => ({ user: { id: r.id, username: r.username, displayName: r.display_name, avatarPhotoId: r.avatar_photo_id || null, isAi: !!r.is_ai, avatarUrl: avatarUrlFor(r.username, r.is_ai, r.avatar_url), online: !!r.is_ai || !!(r.last_seen_at && now() - r.last_seen_at < 120000) },
       lastBody: r.last_unsent ? "" : r.last_body, lastPhoto: !!r.last_photo && !r.last_unsent,
       lastUnsent: !!r.last_unsent, lastFromMe: r.last_sender === me.id,
       lastAt: r.last_at, unread: r.unread, muted: !!r.muted, archived: !!r.archived,
@@ -2737,7 +2760,7 @@ async function route(req, env, url, method, seg, ctx) {
          FROM reel_comments c JOIN users u ON u.id=c.user_id WHERE c.reel_id=? ORDER BY c.created_at ASC LIMIT 200`)
         .bind(reel.id).all()).results;
       return json({ comments: rows.map((c) => ({ id: c.id, body: c.body, createdAt: c.created_at,
-        author: { id: c.uid, username: c.username, displayName: c.display_name, avatarPhotoId: c.avatar_photo_id || null, isAi: !!c.is_ai, avatarUrl: c.avatar_url || null } })) });
+        author: { id: c.uid, username: c.username, displayName: c.display_name, avatarPhotoId: c.avatar_photo_id || null, isAi: !!c.is_ai, avatarUrl: avatarUrlFor(c.username, c.is_ai, c.avatar_url) } })) });
     }
     if (method === "POST" && seg[2] === "comments") {
       if (!(await rateLimit(env, `reelcomment:${me.id}`, 60, 3600))) return err(429, "Commenting too fast, try later");

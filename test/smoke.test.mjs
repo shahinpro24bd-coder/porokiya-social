@@ -768,12 +768,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v67/assets v67",
+check("cache: shell no-cache, versioned code immutable + SW v68/assets v68",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v67") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=67"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v68") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=68"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1018,6 +1018,17 @@ check("AI girl profile: isAi, avatar/cover hotlink, bio has no AI text (tiny bad
 const aiGirlId = r.data.user.id;
 r = await call("GET", "/api/users/ai.arif", { cookie: shahinC });
 check("AI boy profile exists (half/half seed)", r.status === 200 && r.data.user.isAi === true);
+// v68: stale stored avatar_url (old host / wrong gender) is overridden by
+// username-derived Bangladeshi avatar at response time — no refresh wait.
+sqlite.prepare("UPDATE users SET avatar_url='https://randomuser.me/api/portraits/men/1.jpg' WHERE username='ai.nusrat'").run();
+r = await call("GET", "/api/users/ai.nusrat", { cookie: shahinC });
+check("AI avatar derived from username, stale stored URL ignored (girl hair, brown skin)",
+  r.data.user.avatarUrl.includes("api.dicebear.com/9.x/personas/svg") &&
+  /hair=(long|bobCut|curlyBun|straightBun|extraLong)/.test(r.data.user.avatarUrl) &&
+  /skinColor=(b16a5b|92594b|d78774|e5a07e)/.test(r.data.user.avatarUrl) &&
+  !/randomuser/.test(r.data.user.avatarUrl), r.data.user.avatarUrl);
+check("story name has no AI badge, profile badge kept",
+  !appJsText.includes('${u.isAi ? " AI" : ""}') && appJsText.includes('aiBadge(u, "ai-badge-profile")'));
 const aiBoyId = r.data.user.id;
 r = await call("POST", "/api/auth/login", { body: { identifier: "ai.arif", password: "whatever123" } });
 check("AI profile cannot log in", r.status === 401);

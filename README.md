@@ -343,3 +343,10 @@ reels title24 orange underline36 camera28 rail filled30 count13
 creator40 Follow34 caption15. Colors: Primary #2563eb, Navy
 #0f1d38, Accent #ff7a1a, Surface #ffffff, Border #e5eaf2,
 Field #f2f4f8, Muted #64748b. SW/assets v94.
+
+## Ager UI back (v95)
+Owner: "Ager Ui back an". v90-v94 image/standard/pixel UI bad —
+UI files (styles.css, app.js UI, index.html, logo) f58ba7b (v89,
+UI change-er age) theke restore. Login fix (v92: auth retry x3,
+stateless session) ar force update (v91: version.json, skipWaiting,
+updateViaCache none, cache-bust reload) rakha hoise. SW/assets v95.

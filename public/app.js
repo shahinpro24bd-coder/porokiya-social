@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 94;
+const APP_VERSION = 95;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -20,7 +20,7 @@ function applyTheme(t) {
   document.documentElement.dataset.theme = t;
   try { localStorage.setItem("dnjbook-theme", t); } catch {}
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = t === "dark" ? "#0b1220" : "#ffffff";
+  if (meta) meta.content = t === "dark" ? "#0b1220" : "#1877f2";
   document.querySelectorAll("[data-theme-toggle]").forEach((b) => {
     b.innerHTML = icon(t === "dark" ? "sun" : "moon");
     b.setAttribute("aria-label", t === "dark" ? "Switch to light mode" : "Switch to dark mode");
@@ -32,10 +32,8 @@ function toggleTheme() { applyTheme(currentTheme() === "dark" ? "light" : "dark"
 /* ---------- inline SVG icons ---------- */
 const ICONS = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
-  userPlus: '<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.8-3.2 3.3-5 6.5-5 1.6 0 3 .5 4.1 1.4"/><path d="M18 15v6M15 18h6"/>',
-  verified: '<path d="M12 2.5 14.6 4.6l3.3-.5.9 3.2 3 1.5-1.3 3.1 1.3 3.1-3 1.5-.9 3.2-3.3-.5L12 21.5 9.4 19.2l-3.3.5-.9-3.2-3-1.5L3.5 11.9 2.2 8.8l3-1.5.9-3.2 3.3.5Z" fill="currentColor" stroke="none"/><path d="m9.2 12.2 2 2 3.8-4" stroke="#fff" stroke-width="1.8"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 5.9M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/>',
-  chat: '<path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12Z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01" stroke-width="2.2"/>',
+  chat: '<path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12Z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01" stroke-width="2.6"/>',
   bell: '<path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 21c1-4 4-6 7.5-6s6.5 2 7.5 6"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.6-4.6"/>',
@@ -70,12 +68,10 @@ const ICONS = {
   clapper: '<path d="M3 9.5h18V20a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 20Z"/><path d="m3.6 5.2 16.9-2.4a1.5 1.5 0 0 1 1.7 1.2l.4 2.7-18 2.5-.4-2.7A1.5 1.5 0 0 1 3.6 5.2Z"/><path d="m7.5 4.6 2.6 4M12.5 3.9l2.6 4M17.5 3.2l2.6 4"/>',
   sound: '<path d="M4 10v4h3.5L12 18V6l-4.5 4Z"/><path d="M15.5 9.5a4 4 0 0 1 0 5M18 7a7.5 7.5 0 0 1 0 10"/>',
   mute: '<path d="M4 10v4h3.5L12 18V6l-4.5 4Z"/><path d="m16 10 5 5M21 10l-5 5"/>',
-  smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.8 4.8 0 0 0 7 0"/><path d="M9 9.5h.01M15 9.5h.01" stroke-width="2.2"/>',
-  video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10.5 5-3v9l-5-3"/>',
   spark: '<path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4Z"/><path d="M19 16.5l.8 2.2L22 19.5l-2.2.8L19 22.5l-.8-2.2L16 19.5l2.2-.8Z"/>',
 };
 const icon = (name) =>
-  `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+  `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 
 /* ---------- Facebook-style reactions ---------- */
 const REACTIONS = [
@@ -135,8 +131,7 @@ async function api(path, opts = {}) {
   return data;
 }
 const postJson = async (path, body, method = "POST") => {
-  // v92: auth kokhono ekbar server/network error-e theme jabe na —
-  // 3 attempt, backoff shoho, lomba timeout (slow net + cold server).
+  // v92 login fix (v95-eo thakbe): auth 3 attempt, backoff, lomba timeout.
   const isAuth = path.startsWith("/api/auth/");
   const attempts = isAuth ? 3 : 1;
   let lastErr;
@@ -198,12 +193,9 @@ function avatarHtml(user, cls = "") {
     return `<span class="avatar ${cls}"><img src="${esc(src)}" alt="" loading="lazy" decoding="async" fetchpriority="low" onerror="this.remove();this.parentNode.textContent='${ini}'"></span>`;
   }
   const name = (user && (user.displayName || user.username)) || "?";
-  return `<span class="avatar ${cls}" style="background:${avatarColor(name)}">${esc(name.trim()[0] || "?").toUpperCase()}</span>`;
+  let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return `<span class="avatar ${cls}" style="background:hsl(${h},55%,45%)">${esc(name.trim()[0] || "?").toUpperCase()}</span>`;
 }
-const avatarColor = (name) => {
-  let h = 0; for (const c of String(name || "?")) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return ["#243b63", "#334155", "#1d4ed8", "#475569", "#155e75"][h % 5];
-};
 const profileLink = (u) => `#/profile/${encodeURIComponent(u.username)}`;
 const emptyState = (ic, html) => `<div class="empty"><div class="empty-ic">${icon(ic)}</div>${html}</div>`;
 const pageHead = (title, sub = "") => `<div class="page-head"><span class="eyebrow">${esc(APP_NAME)}</span><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ""}</div>`;
@@ -675,8 +667,8 @@ function stopTimers() {
 /* ---------- shell: 6 tabs ---------- */
 const TABS = [
   { key: "feed", label: "Home", ic: "home", go: "#/" },
-  { key: "friends", label: "Friends", ic: "users", go: "#/friends" },
   { key: "reels", label: "Reels", ic: "play", go: "#/reels" },
+  { key: "friends", label: "Friends", ic: "users", go: "#/friends" },
   { key: "messages", label: "Messages", ic: "chat", go: "#/messages", badge: "messages" },
   { key: "notifications", label: "Alerts", ic: "bell", go: "#/notifications", badge: "notifications" },
   { key: "profile", label: "Profile", ic: "user", go: null },
@@ -692,9 +684,8 @@ function shell(active) {
   $app.innerHTML = `
   <header class="topbar">
     <a class="logo" href="#/" aria-label="${esc(APP_NAME)} home"><img src="/logo-mark.svg" alt=""><span>dnj<b>book</b></span></a>
-    <div class="searchbox">${icon("search")}<input id="globalsearch" placeholder="Search" aria-label="Search"></div>
+    <div class="searchbox">${icon("search")}<input id="globalsearch" placeholder="Search people" aria-label="Search people"></div>
     <div class="top-actions">
-      <button class="iconbtn top-bell" data-go="#/notifications" aria-label="Notifications">${icon("bell")}${tabBadge(TABS.find((t) => t.key === "notifications"))}</button>
       <button class="iconbtn" data-theme-toggle aria-label="Toggle dark mode"></button>
       <a href="${profileLink(me)}" title="Your profile" aria-label="Your profile">${avatarHtml(me)}</a>
     </div>
@@ -715,7 +706,7 @@ function shell(active) {
       <div id="suggestions">${emptyState("spark", "Loading…")}</div></div></aside>
   </div>
   <nav class="bottomnav" aria-label="Main tabs">
-    ${TABS.filter((t) => t.key !== "notifications").map((t) => `<button data-go="${tabGo(t)}" class="${active === t.key ? "active" : ""}" aria-label="${t.label}"><span class="nav-ic">${icon(t.ic)}${tabBadge(t)}</span><span class="nav-label">${t.label}</span></button>`).join("")}
+    ${TABS.map((t) => `<button data-go="${tabGo(t)}" class="${active === t.key ? "active" : ""}" aria-label="${t.label}"><span class="nav-ic">${icon(t.ic)}${tabBadge(t)}</span><span class="nav-label">${t.label}</span></button>`).join("")}
   </nav>`;
   applyTheme(currentTheme());
   document.querySelector("[data-theme-toggle]").onclick = toggleTheme;
@@ -798,7 +789,7 @@ async function loadSuggestions() {
 }
 function personCard(u, actions = "") {
   return `<div class="person-card">
-    <div class="person-cover"></div>
+    <div class="person-cover" style="background:linear-gradient(120deg,hsl(${hueOf(u)},72%,52%),hsl(${(hueOf(u) + 70) % 360},78%,48%))"></div>
     <div class="person-card-body">${avatarHtml(u, "card-ava")}
       <div class="name" onclick="location.hash='${profileLink(u)}'">${esc(u.displayName)}${aiBadge(u)}</div>
       <div class="meta">@${esc(u.username)}${u.isAi ? " · AI" : ""}</div>
@@ -872,7 +863,7 @@ function postCard(p) {
     <div class="post-head">
       <span class="post-ava" onclick="location.hash='${profileLink(p.author)}'">${avatarHtml(p.author)}</span>
       <div class="who"><div class="name" onclick="location.hash='${profileLink(p.author)}'">${esc(p.author.displayName)}${aiBadge(p.author)}</div>
-      <div class="meta"><span>${timeAgo(p.createdAt)}</span><span aria-hidden="true">·</span>${icon("globe")}</div></div>
+      <div class="meta"><span>${timeAgo(p.createdAt)}</span><span aria-hidden="true">·</span>${icon("globe")}<span>Public</span></div></div>
       <div class="post-menu-wrap">
         <button type="button" class="iconbtn subtle post-menu-btn" data-act="post-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Post options">${icon("dots")}</button>
         <div class="post-menu" role="menu" aria-label="Post options" hidden>${menuItems}</div>
@@ -884,7 +875,7 @@ function postCard(p) {
     ${p.photoId ? postPhotoHtml(p) : p.photoUrl ? `<div class="post-photo-wrap square ai-post-photo"><img class="post-photo loaded" src="${esc(p.photoUrl)}" alt="Post photo" loading="lazy" decoding="async" fetchpriority="low" onerror="this.closest('.ai-post-photo').remove()"></div>` : ""}
     <div class="post-stats">
       <span class="stats-left" data-reactstats>${reactionStatsHtml(counts, total)}</span>
-      <button type="button" class="stats-comments" data-act="comments" data-commentcount>${p.commentCount ? `${fmtCount(p.commentCount)} Comment${p.commentCount > 1 ? "s" : ""}` : ""}</button>
+      <button type="button" class="stats-comments" data-act="comments" data-commentcount>${p.commentCount ? `${fmtCount(p.commentCount)} comment${p.commentCount > 1 ? "s" : ""}` : ""}</button>
     </div>
     <div class="post-actions">
       <div class="react-wrap">
@@ -1009,7 +1000,7 @@ document.addEventListener("keydown", (e) => {
 function composerHtml() {
   return `<div class="card composer">
     <div class="composer-top"><span class="post-ava">${avatarHtml(me)}</span>
-      <textarea id="composer-text" placeholder="What's on your mind?" maxlength="5000" rows="1" aria-label="Write a post"></textarea></div>
+      <textarea id="composer-text" placeholder="What's on your mind, ${esc(me.displayName.split(" ")[0])}?" maxlength="5000" rows="1" aria-label="Write a post"></textarea></div>
     <div class="composer-preview-wrap post-photo-wrap" id="composer-preview-wrap" hidden>
       <img class="preview post-photo loaded" id="composer-preview" alt="Selected photo preview">
       <button type="button" class="preview-change" id="composer-preview-change">Change</button>
@@ -1017,8 +1008,7 @@ function composerHtml() {
     </div>
     <div class="composer-actions">
       <button type="button" class="btn ghost composer-photo-btn" id="composer-photo-btn">${icon("image")}<span>Photo</span></button>
-      <button type="button" class="btn ghost composer-video-btn" id="composer-video-btn">${icon("video")}<span>Video</span></button>
-      <button type="button" class="btn ghost composer-feeling-btn" id="composer-feeling-btn">${icon("smile")}<span>Feeling</span></button>
+      <button type="button" class="btn ghost composer-video-btn" id="composer-video-btn">${icon("play")}<span>Video</span></button>
       <input type="file" id="composer-photo" accept="image/*" hidden>
       <span class="composer-count" id="composer-count" aria-hidden="true"></span>
       <button type="button" class="btn composer-post-btn" id="composer-post" disabled>Post</button>
@@ -1043,10 +1033,6 @@ function wireComposer(onPosted) {
   text.addEventListener("input", sync); sync();
   document.getElementById("composer-photo-btn").onclick = () => fileInput.click();
   document.getElementById("composer-video-btn").onclick = () => openUploadReel();
-  document.getElementById("composer-feeling-btn").onclick = () => {
-    if (!text.value.trim()) { text.value = "Feeling happy 😊 "; sync(); }
-    text.focus();
-  };
   const clearPhoto = () => {
     photoId = null; photoDims = null; fileInput.value = "";
     previewWrap.hidden = true;
@@ -1108,7 +1094,7 @@ function wireComposer(onPosted) {
 function bumpCommentCount(card, delta) {
   const cc = card.querySelector("[data-commentcount]");
   const n = Math.max(0, (parseInt(cc.textContent) || 0) + delta);
-  cc.textContent = n ? `${fmtCount(n)} Comment${n > 1 ? "s" : ""}` : "";
+  cc.textContent = n ? `${fmtCount(n)} comment${n > 1 ? "s" : ""}` : "";
   return n;
 }
 async function openComments(card, postId, focus = true) {
@@ -1354,7 +1340,8 @@ function creatorHandle(profileUrl) {
 function creatorAvatarHtml(r) {
   if (r.creatorAvatarUrl)
     return `<span class="avatar reel-creator-ava"><img src="${esc(r.creatorAvatarUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></span>`;
-  return `<span class="avatar reel-creator-ava" style="background:${avatarColor(r.creatorName)}">${esc(r.creatorName.trim()[0] || "?").toUpperCase()}</span>`;
+  let h = 0; for (const c of r.creatorName) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return `<span class="avatar reel-creator-ava" style="background:hsl(${h},55%,45%)">${esc(r.creatorName.trim()[0] || "?").toUpperCase()}</span>`;
 }
 function reelPosterUrl(embedUrl) {
   // Instant poster hotlink, zero storage: thumbnail derived client-side.
@@ -2332,7 +2319,8 @@ function openAddReel() {
    a time, destroyed when scrolled away — sound can never mix. */
 function homePosterImg(r, cls) {
   const poster = reelPosterUrl(r.embedUrl);
-  return `<span class="${cls}">
+  const hue = hueOf({ displayName: r.creatorName });
+  return `<span class="${cls}" style="background:linear-gradient(160deg,hsl(${hue},62%,42%),hsl(${(hue + 70) % 360},68%,30%))">
     ${poster ? `<img src="${esc(poster)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src=this.src.replace('maxresdefault','hqdefault')}else this.remove()">` : `<span class="home-reel-initial" aria-hidden="true">${esc((r.caption || r.creatorName || "?").trim()[0] || "?").toUpperCase()}</span>`}
   </span>`;
 }
@@ -2605,7 +2593,7 @@ async function viewReels(view) {
       <div class="reels-head">
         <h1>Reels</h1>
         <span class="reels-head-actions">
-        ${me ? `<button class="reels-add" id="upload-reel-btn" aria-label="Upload video">${icon("camera")}<span>Upload</span></button>` : ""}
+        ${me ? `<button class="reels-add" id="upload-reel-btn" aria-label="Upload video">${icon("upload")}<span>Upload</span></button>` : ""}
         ${me && me.isAdmin ? `<button class="reels-add" id="add-reel-btn" aria-label="Add reel">${icon("plus")}<span>Add</span></button>` : ""}
         </span>
       </div>
@@ -2661,10 +2649,10 @@ async function viewFeed(view) {
       <div class="story create" onclick="location.hash='${profileLink(me)}'" title="Your profile">
         <span class="story-media">${avatarHtml(me, "story-ava")}</span>
         <span class="story-plus">${icon("plus")}</span>
-        <span class="sname">Your Story</span></div></div>` + composerHtml() +
-    `<div id="feedlist">${postSkeleton()}${postSkeleton()}</div>` +
+        <span class="sname">Create story</span></div></div>` + composerHtml() +
     `<div id="home-reels">${homeShelfSkeleton()}</div>` +
-    `<div style="text-align:center"><button class="btn gray" id="loadmore" hidden>Load more posts</button></div>`;
+    `<div id="feedlist">${postSkeleton()}${postSkeleton()}</div>
+    <div style="text-align:center"><button class="btn gray" id="loadmore" hidden>Load more posts</button></div>`;
   wireComposer((post) => {
     const list = document.getElementById("feedlist");
     if (list.querySelector(".empty")) list.innerHTML = "";
@@ -2841,7 +2829,7 @@ async function viewProfile(view, username) {
     if (rel.friendStatus === "incoming") actions += `<button class="btn profile-main-btn" id="p-accept">${icon("check")} Confirm request</button>`;
     if (rel.friendStatus === "friends") actions += `<button class="btn gray profile-main-btn" id="p-unfriend">${icon("check")} Friends</button>`;
     actions += `<button class="btn gray" onclick="location.hash='#/chat/${u.id}'">${icon("chat")} Message</button>
-      <button class="btn ${rel.following ? "gray" : "follow-btn"}" id="p-follow">${icon("userPlus")} ${rel.following ? "Following" : "Follow"}</button>`;
+      <button class="btn ${rel.following ? "gray" : "follow-btn"}" id="p-follow">${rel.following ? "Following" : "Follow"}</button>`;
   }
   const friends = d.friendsPreview || [];
   const friendsStrip = friends.length ? `
@@ -2850,8 +2838,8 @@ async function viewProfile(view, username) {
         `<span class="stack-ava" title="${esc(f.displayName)}" onclick="location.hash='${profileLink(f)}'">${avatarHtml(f, "sm")}</span>`).join("")}</span>
       <span class="friends-strip-text"><b>${d.counts.friends}</b> friend${d.counts.friends === 1 ? "" : "s"}${friends[0] ? ` · ${esc(friends[0].displayName.split(" ")[0])}${d.counts.friends > 1 ? ` &amp; ${d.counts.friends - 1} more` : ""}` : ""}</span>
     </div>` : "";
-  const subTabs = rel.isMe ? ["posts", "photos", "videos", "friends", "about", "settings"] : ["posts", "photos", "videos", "friends", "about"];
-  const subLabel = { posts: "Posts", photos: "Photos", videos: "Videos", friends: "Friends", about: "About", settings: "Settings" };
+  const subTabs = rel.isMe ? ["posts", "videos", "about", "settings"] : ["posts", "videos", "about"];
+  const subLabel = { posts: "Posts", videos: "Videos", about: "About", settings: "Settings" };
   view.innerHTML = `<div class="profile-hero">
       <div class="cover${u.coverPhotoId || u.coverUrl ? " has-photo" : ""}"${coverStyle} ${u.coverPhotoId ? `data-cover-view role="button" aria-label="See cover photo"` : ""}><span class="cover-shade"></span>
         ${rel.isMe ? `<button type="button" class="edit-cover-btn" data-edit-cover aria-label="Edit cover photo">${icon("camera")}<span>Edit cover photo</span></button>` : ""}
@@ -2864,7 +2852,7 @@ async function viewProfile(view, username) {
             ${rel.isMe ? `<button type="button" class="ava-camera" data-ava-camera aria-label="Change profile picture">${icon("camera")}</button>` : ""}
           </span>
           <div class="grow">
-            <h1>${esc(u.displayName)}${u.isAdmin ? `<span class="verified-badge" title="Verified">${icon("verified")}</span>` : ""}${aiBadge(u, "ai-badge-profile")}</h1>
+            <h1>${esc(u.displayName)}${aiBadge(u, "ai-badge-profile")}</h1>
             <div class="profile-handle">@${esc(u.username)}${u.online ? ` <span class="online-pill"><span class="online-pulse"></span>Online</span>` : ""}</div>
             ${u.bio ? `<p class="profile-bio">${linkify(u.bio)}</p>` : ""}
             <div class="meta-chips">
@@ -2883,7 +2871,6 @@ async function viewProfile(view, username) {
           <button type="button" class="stat" data-stat="videos"><b>${d.videoCount ?? d.counts.videos ?? 0}</b><span>Videos</span></button>
         </div>
         ${friendsStrip}
-        <button type="button" class="profile-more-btn" id="p-more" aria-label="More about this profile">${icon("dots")}</button>
         <div class="row profile-actions">${actions}</div>
       </div>
     </div>
@@ -2901,12 +2888,13 @@ async function viewProfile(view, username) {
     paintSeg(view);
     sub.classList.remove("sub-enter"); void sub.offsetWidth; sub.classList.add("sub-enter");
     if (t === "posts") {
-      sub.innerHTML = (photoPosts.length ? `<section class="card photo-grid-card">
+      sub.innerHTML = (rel.isMe ? composerHtml() : "") +
+        (photoPosts.length ? `<section class="card photo-grid-card">
             <div class="photo-grid-head"><h3>Photos</h3><span class="meta">${photoPosts.length} photo${photoPosts.length === 1 ? "" : "s"}</span></div>
             <div class="photo-grid">${photoPosts.slice(0, 9).map((p) =>
               `<button type="button" class="photo-cell" data-photo-post="${p.id}" aria-label="Open photo post">
                  <img src="${photoUrl(p.photoId)}" alt="Profile photo post" loading="lazy" decoding="async" fetchpriority="low"></button>`).join("")}</div>
-          </section>` : "") + (rel.isMe ? composerHtml() : "") +
+          </section>` : "") +
         `<div id="profileposts">${d.posts.length ? d.posts.map(postCard).join("") :
           `<div class="card">${emptyState("image", rel.isMe ? "No posts yet.<br>Share your first moment above" : "No posts yet.")}</div>`}</div>`;
       sub.querySelectorAll("[data-photo-post]").forEach((b) => b.onclick = () => {
@@ -2918,23 +2906,6 @@ async function viewProfile(view, username) {
         if (list.querySelector(".empty")) list.innerHTML = "";
         list.insertAdjacentHTML("afterbegin", postCard(post));
       });
-    } else if (t === "photos") {
-      sub.innerHTML = photoPosts.length ? `<section class="card photo-grid-card">
-          <div class="photo-grid">${photoPosts.map((p) =>
-            `<button type="button" class="photo-cell" data-photo-post="${p.id}" aria-label="Open photo post">
-               <img src="${photoUrl(p.photoId)}" alt="Profile photo post" loading="lazy" decoding="async" fetchpriority="low"></button>`).join("")}</div>
-        </section>` : `<div class="card">${emptyState("image", "No photos yet.")}</div>`;
-      sub.querySelectorAll("[data-photo-post]").forEach((b) => b.onclick = () => {
-        location.hash = "#/post/" + encodeURIComponent(b.dataset.photoPost);
-      });
-    } else if (t === "friends") {
-      sub.innerHTML = `<section class="card profile-friends-card">
-        <div class="photo-grid-head"><h3>Friends</h3><span class="meta">${fmtCount(d.counts.friends)} friends</span></div>
-        ${friends.length ? friends.map((f) => `<div class="person" onclick="location.hash='${profileLink(f)}'">
-          ${avatarHtml(f)}<div class="who"><div class="name">${esc(f.displayName)}${aiBadge(f)}</div>
-          <div class="meta">@${esc(f.username)}</div></div></div>`).join("") : emptyState("users", "No friends yet.")}
-        <button type="button" class="btn gray" id="profile-all-friends">See all friends</button></section>`;
-      document.getElementById("profile-all-friends").onclick = () => openFollowList(u, "friends");
     } else if (t === "videos") {
       sub.innerHTML = `<section class="card profile-videos-card">
         <div class="photo-grid-head"><h3>Videos</h3><span class="meta" id="profile-video-count"></span>
@@ -2992,8 +2963,6 @@ async function viewProfile(view, username) {
     if (e.target.closest("[data-edit-cover]")) return;
     openPhotoViewer((rel.isMe ? me.coverPhotoId : u.coverPhotoId), u.displayName + " — cover photo");
   };
-  const pMore = document.getElementById("p-more");
-  if (pMore) pMore.onclick = () => showSub("about");
   const pUp = document.getElementById("p-upload-video");
   if (pUp) pUp.onclick = () => openUploadReel(() => showSub("videos"));
   const edit = document.getElementById("p-edit");
@@ -3091,9 +3060,10 @@ async function viewNotifications(view) {
   unreadN = d.unread || 0; updateBadges();
   const text = { like: "liked your post", reaction: "reacted to your post", comment: "commented on your post", friend_request: "sent you a friend request",
     friend_accept: "accepted your friend request", follow: "started following you" };
-  const nIcon = { like: "like", reaction: "heart", comment: "comment", friend_request: "users", friend_accept: "check", follow: "plus" };
-  const nBg = { like: "#2563eb", reaction: "#dc2626", comment: "#15803d",
-    friend_request: "#2563eb", friend_accept: "#d97706", follow: "#0f1d38" };
+  const nEmoji = { like: "👍", reaction: "❤️", comment: "💬", friend_request: "👥", friend_accept: "🎉", follow: "➕" };
+  const nBg = { like: "linear-gradient(135deg,#1877f2,#0ea5e9)", reaction: "linear-gradient(135deg,#f33e58,#fb7185)",
+    comment: "linear-gradient(135deg,#10b981,#34d399)", friend_request: "linear-gradient(135deg,#1877f2,#6366f1)",
+    friend_accept: "linear-gradient(135deg,#f59e0b,#fbbf24)", follow: "linear-gradient(135deg,#8b5cf6,#6366f1)" };
   const target = (n) => (n.type === "like" || n.type === "reaction" || n.type === "comment") && n.entityId
     ? "#/post/" + encodeURIComponent(n.entityId) : profileLink(n.actor);
   let filter = "all";
@@ -3101,7 +3071,7 @@ async function viewNotifications(view) {
       <div class="notif fb-notif ntf-row ${n.isRead ? "" : "unread"}" style="--i:${Math.min(i, 12)}"
         data-notif-go="${esc(target(n))}" role="button" tabindex="0"
         aria-label="${esc(n.actor.displayName)} ${esc(text[n.type] || n.type)}${n.isRead ? "" : ", unread"}">
-        <span class="notif-ava fb-notif-ava ntf-ava">${avatarHtml(n.actor)}<span class="notif-emoji fb-notif-badge ntf-badge" style="background:${nBg[n.type] || nBg.like}">${icon(nIcon[n.type] || "bell")}</span></span>
+        <span class="notif-ava fb-notif-ava ntf-ava">${avatarHtml(n.actor)}<span class="notif-emoji fb-notif-badge ntf-badge" style="background:${nBg[n.type] || nBg.like}">${nEmoji[n.type] || "🔔"}</span></span>
         <div class="fb-notif-body ntf-body"><span class="fb-notif-text ntf-text"><b>${esc(n.actor.displayName)}</b>${aiBadge(n.actor)} ${esc(text[n.type] || n.type)}</span>
         <div class="fb-notif-time ntf-time ${n.isRead ? "" : "unread-time"}"><span class="ntf-clock">${icon("clock")}</span>${timeAgo(n.createdAt)}</div></div>
         ${n.isRead ? `<span class="ntf-chev" aria-hidden="true">›</span>` : `<span class="fb-unread-dot ntf-dot" aria-label="Unread"></span>`}</div>`;
@@ -3198,10 +3168,9 @@ async function viewMessages(view) {
   // Shell first: search, chips and New message are visible immediately,
   // even while loading or with zero conversations (never a blank inbox).
   view.innerHTML = `<div class="inbox">
-    <div class="inbox-head"><h1>Messages</h1>
-      <span class="inbox-head-actions"><button type="button" class="inbox-new-btn" id="inbox-new" aria-label="New message">${icon("edit")}<span>New message</span></button><button type="button" class="inbox-more-btn" id="inbox-more" aria-label="Archived chats">${icon("dots")}</button></span></div>
-    <div class="inbox-search">${icon("search")}<input id="inbox-q" placeholder="Search messages" autocomplete="off" aria-label="Search chats"></div>
-    <div class="inbox-active" id="inbox-active" hidden></div>
+    <div class="inbox-head"><h1>Chats</h1>
+      <button type="button" class="inbox-new-btn" id="inbox-new" aria-label="New message">${icon("edit")}<span>New message</span></button></div>
+    <div class="inbox-search">${icon("search")}<input id="inbox-q" placeholder="Search Messenger" autocomplete="off" aria-label="Search chats"></div>
     <div class="inbox-chips" role="tablist">
       ${[["all","All"],["unread","Unread"],["archived","Archived"]].map(([k,l]) =>
         `<button type="button" class="inbox-chip ${k==="all"?"active":""}" data-filter="${k}">${l}</button>`).join("")}
@@ -3211,12 +3180,6 @@ async function viewMessages(view) {
     </div></div>`;
   const list = document.getElementById("inbox-list");
   document.getElementById("inbox-new").onclick = openNewMessageSheet;
-  document.getElementById("inbox-more").onclick = () => {
-    filter = filter === "archived" ? "all" : "archived";
-    view.querySelectorAll("[data-filter]").forEach((b) => b.classList.toggle("active", b.dataset.filter === filter));
-    lastListSig = ""; renderList();
-    toast(filter === "archived" ? "Archived chats" : "All chats");
-  };
   let lastListSig = "";
   const renderList = () => {
     const sig = filter + "|" + query + "|" + JSON.stringify(d.conversations.map((c) =>
@@ -3227,26 +3190,12 @@ async function viewMessages(view) {
       (filter === "archived" ? c.archived : !c.archived) &&
       (filter !== "unread" || c.unread > 0) &&
       (!query || (c.user.displayName + " @" + c.user.username).toLowerCase().includes(query)));
-    const activeBox = document.getElementById("inbox-active");
-    if (activeBox) {
-      const actives = d.conversations.filter((c) => c.user.online && !c.archived).slice(0, 12);
-      activeBox.hidden = false;
-      activeBox.innerHTML = `<div class="inbox-active-title">Active now</div><div class="inbox-active-row">
-        <button type="button" class="inbox-active-person" data-active-new><span class="inbox-active-plus">${icon("plus")}</span><span>You</span></button>
-        ${actives.map((c) => `<button type="button" class="inbox-active-person" data-active-chat="${c.user.id}">
-          <span class="ava-wrap">${avatarHtml(c.user)}<span class="online-dot"></span></span>
-          <span>${esc(c.user.displayName.split(" ")[0])}</span></button>`).join("")}</div>`;
-      activeBox.querySelector("[data-active-new]").onclick = openNewMessageSheet;
-      activeBox.querySelectorAll("[data-active-chat]").forEach((b) =>
-        b.onclick = () => { location.hash = "#/chat/" + b.dataset.activeChat; });
-    }
     list.innerHTML = rows.length ? rows.map((c) => `
       <div class="convo-row ${c.unread ? "unread" : ""}" data-chat="${c.user.id}" role="button" tabindex="0">
         <span class="ava-wrap convo-ava">${avatarHtml(c.user)}${c.user.online ? '<span class="online-dot" aria-label="Active now"></span>' : ""}</span>
         <div class="who"><div class="name">${esc(c.user.displayName)}${aiBadge(c.user)}${c.muted ? ' <span class="convo-muted" title="Muted">🔕</span>' : ""}</div>
-        <div class="convo-preview ${c.typing ? "typing-text" : ""}">${esc(convoPreview(c).slice(0, 70))}<span class="convo-time-inline"> · ${timeAgo(c.lastAt)}</span></div></div>
-        <span class="convo-side"><span class="convo-time">${timeAgo(c.lastAt)}</span>
-        ${c.unread ? `<span class="convo-unread-count" aria-label="${c.unread} unread">${c.unread > 99 ? "99+" : c.unread}</span>` : ""}</span>
+        <div class="convo-preview ${c.typing ? "typing-text" : ""}">${esc(convoPreview(c).slice(0, 70))} · ${timeAgo(c.lastAt)}</div></div>
+        ${c.unread ? `<span class="convo-unread-dot" aria-label="${c.unread} unread"></span>` : ""}
         <button type="button" class="iconbtn convo-delete-btn" data-delete-chat="${c.user.id}" aria-label="Delete chat with ${esc(c.user.displayName)}" title="Delete chat">${icon("trash")}</button>
         <button type="button" class="iconbtn convo-menu-btn" data-menu="${c.user.id}" aria-label="Chat options">${icon("dots")}</button>
       </div>`).join("")
@@ -3401,9 +3350,9 @@ async function viewChat(view, userId) {
         <input type="file" id="chat-photo" accept="image/*" hidden></label>
       <div class="chat-pill">
         <input id="chat-input" placeholder="Aa" maxlength="4000" autocomplete="off" aria-label="Message">
-        <button type="button" class="chat-emoji-btn" id="emoji-btn" aria-label="Emoji">${icon("smile")}</button>
+        <button type="button" class="chat-emoji-btn" id="emoji-btn" aria-label="Emoji">😊</button>
       </div>
-      <button class="chat-send" id="chat-send" type="submit" aria-label="Send like">${icon("like")}</button>
+      <button class="chat-send" id="chat-send" type="submit" aria-label="Send like">👍</button>
     </form></div>`;
   const box = document.getElementById("chat-msgs");
   const input = document.getElementById("chat-input");
@@ -3589,7 +3538,7 @@ async function viewChat(view, userId) {
   chatTimer = setInterval(() => poll().catch(() => {}), pollMs(2500, 5000));
   const paintSend = () => {
     const has = input.value.trim().length > 0;
-    sendBtn.innerHTML = has ? icon("send") : icon("like");
+    sendBtn.innerHTML = has ? icon("send") : "👍";
     sendBtn.setAttribute("aria-label", has ? "Send" : "Send like");
     sendBtn.classList.toggle("thumb", !has);
   };
@@ -3851,8 +3800,7 @@ if ("serviceWorker" in navigator) {
   });
   (async () => {
     try {
-      // updateViaCache:"none" — SW script HTTP cache theke ashbe na,
-      // tai notun release phone-e atke thakbe na (v91 force update).
+      // v91 force update (v95-eo thakbe): SW HTTP cache bypass + version check.
       const reg = await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
       reg.addEventListener("updatefound", () => {
         const w = reg.installing;
@@ -3863,7 +3811,6 @@ if ("serviceWorker" in navigator) {
       });
       const check = () => {
         reg.update().catch(() => {});
-        // Version check: server version boro hole cache-bust reload.
         fetch("/version.json?ts=" + Date.now(), { cache: "no-store" })
           .then((r) => (r.ok ? r.json() : null))
           .then((d) => {

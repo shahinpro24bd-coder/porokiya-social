@@ -659,6 +659,7 @@ function shell(active) {
   };
   loadSuggestions();
   scheduleAiFriendRequests();
+  triggerAiActivityOnce();
   if (!badgeTimer) badgeTimer = setInterval(() => { if (!document.hidden) refreshBadges(); }, 10000);
 }
 async function logout() {
@@ -3427,6 +3428,14 @@ async function viewAdmin(view) {
 
 
 /* ---------- AI friend requests + daily posts ---------- */
+// v77: explicit activity trigger once per session (background feed
+// runs alone never reliably replaced old comments on owner posts).
+let aiActivityTriggeredFor = null;
+function triggerAiActivityOnce() {
+  if (!me || me.isAi || aiActivityTriggeredFor === me.id) return;
+  aiActivityTriggeredFor = me.id;
+  postJson("/api/ai/activity", {}).catch(() => { aiActivityTriggeredFor = null; });
+}
 let aiFriendTimer = null, aiFriendStartedFor = null;
 function stopAiSchedulers() {
   if (aiFriendTimer) { clearTimeout(aiFriendTimer); clearInterval(aiFriendTimer); aiFriendTimer = null; }

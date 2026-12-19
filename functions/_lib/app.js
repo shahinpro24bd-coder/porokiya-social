@@ -1044,7 +1044,7 @@ async function ensureAiDailyPosts(env, opts = {}) {
 // Combinatorial openers/modes/closers + slot-filled topic templates mean
 // comments on the same post vary in length and angle instead of repeating
 // a small generic pool. Persona city/interest is used only when relevant.
-const AI_COMMENT_VERSION = "v76";
+const AI_COMMENT_VERSION = "v77";
 const AI_DETAIL_RULES = [
   ["rain", "বৃষ্টি", "weather", /বৃষ্টি|brishti|rain/],
   ["sky", "আকাশ", "weather", /আকাশ|akash|sky/],
@@ -1248,7 +1248,7 @@ const AI_FB_COMMENTS = {
          ["ভাই ট্রিট কই? 😋","দেখেই খিদা পেয়ে গেল","আমাকে রেখে খাইলা?","একদিন খাওয়াবা নাকি?","রেসিপিটা দিও তো"],
          ["kothay khaila eta?","dam kemon porlo?","bashay banano naki hotel er?","treat kobe diba?"],
          ["কোথায় খাইলা এটা?","বাসায় বানানো নাকি হোটেলের?","ট্রিট কবে দিবা?"]],
-  travel: [["mashallah jaigata sundor","amake niye gela na? 😄","ghurte giye moja paiso mone hoy","joss trip hoise","jaigata kothay vai?","abar jaba naki?","chobigula sei hoise","ekdin amrao jabo inshallah"],
+  travel: [["mashallah jaigata sundor","amake niye gela na? 😄","ghurte giye moja paiso mone hoy, jaigata joss","joss trip hoise, jaigata sei","jaigata kothay vai?","abar ghurte jaba naki?","jaigar chobigula sei hoise","ekdin amrao jabo inshallah"],
            ["মাশাআল্লাহ জায়গাটা সুন্দর","আমাকে নিয়ে গেলা না? 😄","জায়গাটা কোথায় ভাই?","আবার যাবা নাকি?","একদিন আমরাও যাবো ইনশাআল্লাহ"],
            ["jaigata kothay?","koydin chila?","khoroch kemon porlo?","kar sathe gela?"],
            ["জায়গাটা কোথায়?","কয়দিন ছিলা?","খরচ কেমন পড়লো?"]],
@@ -1256,7 +1256,7 @@ const AI_FB_COMMENTS = {
           ["হাহা সেই হইছে 😂","হাসতে হাসতে শেষ 🤣","মিমটা জোস","বন্ধুকে ট্যাগ দিতে হবে","আরো এমন দিও"],
           ["eta koi paiso? 😂","aro ache naki emon?","kar kotha mone porlo?"],
           ["এটা কই পাইছো? 😂","আরো আছে নাকি এমন?"]],
-  sad: [["ki hoise vai?","mon kharap koiro na","allah vorosha, thik hoye jabe","kosto ta bujhi","dhoirjo rakho vai","pashe achi","inshallah valo din asbe","tension nio na"],
+  sad: [["ki hoise vai?","mon kharap koiro na","allah vorosha, thik hoye jabe","kosto ta bujhi, allah vorosha","dhoirjo rakho vai","pashe achi, mon kharap koiro na","inshallah valo din asbe","tension nio na, thik hoye jabe"],
         ["কী হইছে ভাই?","মন খারাপ কইরো না","আল্লাহ ভরসা, ঠিক হয়ে যাবে","ধৈর্য রাখো ভাই","ইনশাআল্লাহ ভালো দিন আসবে"],
         ["ki hoise bolo to?","ekhn kemon acho?","kisu lagle bolo?"],
         ["কী হইছে বলো তো?","এখন কেমন আছো?"]],
@@ -1337,6 +1337,8 @@ function aiLogicalComment(post, actor, i, attempt = 0, forceQuestion = false) {
     if (main && seed % 2 === 0 && !forceQuestion && fbType !== "sad") {
       text = S([`${d} ta joss chilo`, `${d} shunlei valo lage`, `${d} niye thik bolsila`, `amar o ${d} valo lage`],
         [`${d}টা জোস ছিল`, `${d} শুনলেই ভালো লাগে`, `${d} নিয়ে ঠিক বলছিলা`, `আমারও ${d} ভালো লাগে`]);
+      // v77: detail + FB-type pattern ekshathe (logical + type match)
+      text += ", " + pick(pool[bn ? 1 : 0]).replace(/\?/g, "");
     } else {
       text = pick(pool[forceQuestion ? (bn ? 3 : 2) : (bn ? 1 : 0)]);
     }
@@ -1590,20 +1592,38 @@ function aiActivityOffset(postId, kind, i, total) {
   return mins * 60000;
 }
 let aiActivityAt = 0;
-async function ensureAiActivity(env, { throttle = false, throttleMs = 60000 } = {}) {
-  if (throttle && now() - aiActivityAt < throttleMs)
+async function ensureAiActivity(env, { throttle = false, throttleMs = 60000, postId = null } = {}) {
+  // v77: a focused postId run (comments opened) is never throttled —
+  // opening a post synchronously replaces its old illogical AI comments.
+  if (!postId && throttle && now() - aiActivityAt < throttleMs)
     return { posts: 0, reactionsAdded: 0, commentsAdded: 0, repliesAdded: 0, aiSeeded: aiSeedCache.count, throttled: true };
-  aiActivityAt = now();
+  if (!postId) aiActivityAt = now();
   const seeded = await seedAiProfiles(env, { throttle: true });
   const t = now(), since = t - 7 * 86400000;
-  // Prioritised sample: newest 20 real + newest 20 AI + oldest 20 AI
-  // (catch-up), so 100 daily AI posts never bury owner/real/older posts.
-  const posts = (await env.DB.prepare(
+  const POST_COLS = `p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai, COALESCE(u.is_admin,0) AS author_admin, u.username AS author_username, u.display_name AS author_name`;
+  // v77 GUARANTEED replacement queue: every post still containing a
+  // pre-v77 AI comment/reply, owner posts first, then oldest first.
+  // Replaced posts drop out of this query, so successive runs drain
+  // ALL posts — no 7-day window, no sampling luck. (Root cause of
+  // "same illogical comments": v76 only sampled last-7-days posts in
+  // a 5-min-throttled background run the client never triggered.)
+  const stalePosts = postId ? [] : (await env.DB.prepare(
+    `SELECT ${POST_COLS} FROM posts p JOIN users u ON u.id=p.user_id
+     WHERE EXISTS (SELECT 1 FROM comments c WHERE c.post_id=p.id AND
+       ((c.id LIKE 'ai-comment-%' AND c.id NOT LIKE ?) OR
+        (c.id LIKE 'ai-reply-%' AND c.id NOT LIKE ?)))
+     ORDER BY (u.username=? OR COALESCE(u.is_admin,0)=1) DESC, p.created_at ASC LIMIT 60`)
+    .bind(`ai-comment-${AI_COMMENT_VERSION}-%`, `ai-reply-${AI_COMMENT_VERSION}-%`, OWNER_USERNAME).all()).results;
+  const focusPosts = postId ? (await env.DB.prepare(
+    `SELECT ${POST_COLS} FROM posts p JOIN users u ON u.id=p.user_id WHERE p.id=?`)
+    .bind(postId).all()).results : [];
+  // Prioritised sample: owner/real first (no age limit), then AI.
+  const posts = postId ? focusPosts : (await env.DB.prepare(
     `SELECT * FROM (
        SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai, COALESCE(u.is_admin,0) AS author_admin, u.username AS author_username, u.display_name AS author_name
        FROM posts p JOIN users u ON u.id=p.user_id
-       WHERE p.created_at >= ? AND p.created_at <= ? AND COALESCE(u.is_ai,0)=0
-       ORDER BY p.created_at DESC LIMIT 20)
+       WHERE p.created_at <= ? AND COALESCE(u.is_ai,0)=0
+       ORDER BY (u.username='shahin_alom87' OR COALESCE(u.is_admin,0)=1) DESC, p.created_at DESC LIMIT 20)
      UNION ALL
      SELECT * FROM (
        SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai, COALESCE(u.is_admin,0) AS author_admin, u.username AS author_username, u.display_name AS author_name
@@ -1615,8 +1635,8 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000 } = 
        SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai, COALESCE(u.is_admin,0) AS author_admin, u.username AS author_username, u.display_name AS author_name
        FROM posts p JOIN users u ON u.id=p.user_id
        WHERE p.created_at >= ? AND p.created_at <= ? AND u.is_ai=1
-       ORDER BY p.created_at ASC LIMIT 20)`).bind(since, t, since, t, since, t).all()).results;
-  const uniqPosts = [...new Map(posts.map((x) => [x.id, x])).values()];
+       ORDER BY p.created_at ASC LIMIT 20)`).bind(t, since, t, since, t).all()).results;
+  const uniqPosts = [...new Map([...stalePosts, ...posts].map((x) => [x.id, x])).values()];
   if (!uniqPosts.length) return { posts: 0, reactionsAdded: 0, commentsAdded: 0, repliesAdded: 0 };
   const ids = uniqPosts.map((p) => p.id), ph = ids.map(() => "?").join(",");
   const existingR = new Set(((await env.DB.prepare(
@@ -2350,7 +2370,7 @@ async function route(req, env, url, method, seg, ctx) {
     background(ctx, (async () => {
       await ensureAiDailyPosts(env, { throttle: true });
       await ensureAiSocial(env, { throttle: true, chunk: 25 });
-      await ensureAiActivity(env, { throttle: true, throttleMs: 300000 });
+      await ensureAiActivity(env, { throttle: true, throttleMs: 60000 });
     })());
     const limit = Math.min(30, Math.max(1, parseInt(url.searchParams.get("limit") || "20", 10) || 20));
     const cursor = url.searchParams.get("cursor") || "";
@@ -2421,6 +2441,9 @@ async function route(req, env, url, method, seg, ctx) {
       return json(await reactionSummary(db, post.id, me.id));
     }
     if (method === "GET" && seg[2] === "comments") {
+      // v77: replace this post's old AI comments before returning, so
+      // the owner never sees illogical leftovers on a post he opens.
+      try { await ensureAiActivity(env, { postId: post.id }); } catch {}
       const rows = (await db.prepare(
         `SELECT c.id, c.body, c.created_at, c.parent_id,
                 (SELECT COUNT(*) FROM comments r WHERE r.parent_id=c.id) AS reply_count,

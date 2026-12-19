@@ -768,11 +768,11 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: _headers no-cache shell/code + SW v50/assets v50",
+check("cache: _headers no-cache shell/code + SW v51/assets v51",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v50") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=50"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v51") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=51"));
 check("sw update: check on load/visible + guarded controllerchange reload",
   appJs.includes("hadController") && appJs.includes("dnjbook-sw-reload") &&
   appJs.includes("visibilitychange") && appJs.includes("reg.update()"));
@@ -1045,7 +1045,7 @@ check("UI: AI badge everywhere + chatbot fab/panel + localStorage + scheduler 10
 check("ai badge tiny: plain AI text, no background pill", (() => {
   const css = readFileSync(root + "public/styles.css", "utf8");
   const js = readFileSync(root + "public/app.js", "utf8");
-  return css.includes(".ai-badge{display:inline;vertical-align:super;font-size:9px") &&
+  return css.includes(".ai-badge{display:inline;vertical-align:super;font-size:7px") && css.includes("Georgia") && css.includes("font-style:italic") &&
     css.includes("background:none") && js.includes('>AI</span>') && !js.includes(">🤖 AI</span>");
 })());
 console.log(`\n${passed} passed, ${failed} failed`);

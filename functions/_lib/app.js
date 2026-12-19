@@ -568,6 +568,14 @@ const AI_BOY_LAST = "ইসলাম হাসান আহমেদ রহম�
 const AI_GIRL_LAST = "জাহান আক্তার সুলতানা ইসলাম ফেরদৌস রানী রহমান খাতুন বেগম দাস রায় চৌধুরী খান সরকার তালুকদার".split(" ");
 const AI_CITIES = "ঢাকা চট্টগ্রাম খুলনা সিলেট রাজশাহী বরিশাল কুমিল্লা ময়মনসিংহ নারায়ণগঞ্জ গাজীপুর রংপুর কক্সবাজার যশোর টাঙ্গাইল বগুড়া দিনাজপুর".split(" ");
 const AI_INTERESTS = ["ক্রিকেট","ফুটবল","ছবি তোলা","গান","ভ্রমণ","বই পড়া","সিনেমা","চা-আড্ডা","প্রকৃতি","রান্না","বাগান করা","কোডিং"];
+// Chat personalities (v65), deterministic by per-gender index:
+// female 80% attitude / 20% friendly; male 70% friendly / 30% arrogant.
+// Derived from index, so existing rows need no migration/rewrite.
+function aiTraitAt(gender, i) {
+  const r = ((i % 10) + 10) % 10;
+  return gender === "girl" ? (r < 8 ? "attitude" : "friendly")
+                           : (r < 7 ? "friendly" : "arrogant");
+}
 // Interleaved boy/girl by index (even=boy, odd=girl) so any even-sized
 // rotating subset stays 50/50. Deterministic + lazy: O(1) per profile.
 
@@ -616,6 +624,7 @@ function aiProfileAt(index) {
   const interest = AI_INTERESTS[(i * 5 + (gender === "girl" ? 3 : 0)) % AI_INTERESTS.length];
   const city = AI_CITIES[(i * 7 + (gender === "girl" ? 5 : 0)) % AI_CITIES.length];
   return { index, id: `ai-user-${username.slice(3)}`, username, name, interest, gender, city,
+    trait: aiTraitAt(gender, i),
     avatar: aiAvatarUrl(username, gender, i),
     cover: `https://picsum.photos/seed/dnjbook-${username}/960/356` };
 }
@@ -660,7 +669,7 @@ async function seedAiProfiles(env, { throttle = false, chunk = AI_SEED_CHUNK } =
       rows.push(`(${sqlLit(a.id)},${sqlLit(a.username)},${sqlLit(a.username + "@dnjbook.ai")},` +
         `${sqlLit(a.name)},'AI-NO-LOGIN','AI-NO-LOGIN',20000,${sqlLit(AI_BIOS[index % AI_BIOS.length](a))},0,1,` +
         `${sqlLit(a.avatar)},${sqlLit(a.cover)},` +
-        `${sqlLit(JSON.stringify({ gender: a.gender, interest: a.interest, city: a.city, v: 64, i: index }))},` +
+        `${sqlLit(JSON.stringify({ gender: a.gender, interest: a.interest, city: a.city, trait: a.trait, v: 64, i: index }))},` +
         `${base + index * 60000})`);
     }
     stmts.push(env.DB.prepare(
@@ -1382,7 +1391,7 @@ const pickBySeed = (arr, seedText) => arr[seedHash(seedText) % arr.length];
 function aiPersonaOf(user) {
   try { return JSON.parse(user.ai_persona || "{}"); } catch { return {}; }
 }
-function aiProfileReply(user, message, history = [], senderName = "") {
+function aiProfileReplyBase(user, message, history = [], senderName = "") {
   const p = aiPersonaOf(user), first = (user.display_name || "Bondhu").split(" ")[0];
   const you = (senderName || "").split(" ")[0];
   const lang = detectLang(message), m = " " + message.toLowerCase().trim() + " ";
@@ -1733,6 +1742,45 @@ function aiProfileReply(user, message, history = [], senderName = "") {
     `Haha, you're fun to talk to 😂 What's your plan now?`,
     `I'm listening 👂 What was the best moment of your day?`,
   ]);
+}
+
+function aiTraitOf(user, p) {
+  if (["attitude", "friendly", "arrogant"].includes(p.trait)) return p.trait;
+  const idx = Number.isInteger(p.i) ? p.i : 0;
+  const gender = p.gender || (idx % 2 === 0 ? "boy" : "girl");
+  return aiTraitAt(gender, Math.floor(idx / 2));
+}
+// Personality tone layer over the natural reply engine. Attitude =
+// short, confident, teasing (never rude); friendly = warm; arrogant =
+// proud (never insulting). Sad/angry messages and the honest-AI answer
+// stay soft/unchanged — no mood-off.
+function aiProfileReply(user, message, history = [], senderName = "") {
+  const base = aiProfileReplyBase(user, message, history, senderName);
+  const m = " " + message.toLowerCase().trim() + " ";
+  if (/(tumi ki (ai|robot|bot)|are you (an? )?(ai|robot|bot|real|human)|তুমি কি (ai|রোবট|মানুষ)|real manush|asol manush|manush naki|robot naki)/.test(m)) return base;
+  if (/(mon kharap|sad|depress|kosto|kanna|মন খারাপ|কষ্ট|কান্না|rag|gali|রাগ|good night|shuvo ratri|শুভ রাত্রি|bye|allah hafez|বিদায়)/.test(m)) return base;
+  const trait = aiTraitOf(user, aiPersonaOf(user));
+  const en = detectLang(message) === "en";
+  const seed = message + "|" + user.username + "|" + history.length + "|trait";
+  const sentences = base.split(/(?<=[.!?।])\s+/).filter(Boolean);
+  if (trait === "attitude") {
+    const core = (sentences[0] || base).slice(0, 110);
+    const tail = pickBySeed(en
+      ? ["Impress me then 😌", "Go on, I'm listening 😌", "Hmm, interesting 😌", "Try a little harder 😏"]
+      : ["বুঝলে? 😌", "বলো, শুনছি 😌", "হুম, মন্দ না 😌", "আরেকটু চেষ্টা করো 😏", "আমাকে ইমপ্রেস করো দেখি 😌"], seed);
+    return core.includes("😌") || core.includes("😏") ? core : `${core} ${tail}`;
+  }
+  if (trait === "arrogant") {
+    const core = sentences.slice(0, 2).join(" ");
+    const lead = pickBySeed(en
+      ? ["Well, I'm kind of a big deal 😎", "Obviously, I have great taste 😎", "Naturally, I'm the best company here 😎"]
+      : ["আমি তো এমনিতেই সেরা 😎", "আমার রুচি তো সবার সেরা 😎", "আমার সাথে আড্ডা মানেই লেভেল আলাদা 😎"], seed);
+    return `${lead} ${core}`;
+  }
+  const lead = pickBySeed(en
+    ? ["Aww, glad you messaged 💚", "Hey hey, happy to chat 😊", "Lovely to hear from you 💚"]
+    : ["আরে, মেসেজ পেয়ে খুশি হলাম 💚", "হেই, আড্ডা দিতে পেরে ভালো লাগছে 😊", "তোমার মেসেজ মানেই মুড ভালো 💚"], seed);
+  return base.startsWith(lead) ? base : `${lead} ${base}`;
 }
 function aiAssistantReply(message, name) {
   const lang = detectLang(message), m = message.toLowerCase();

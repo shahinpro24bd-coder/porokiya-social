@@ -768,12 +768,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v64/assets v64",
+check("cache: shell no-cache, versioned code immutable + SW v65/assets v65",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v64") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=64"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v65") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=65"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1197,6 +1197,43 @@ check("suggestions sampled (<=8, includes AI, not 80000)", r.status === 200 &&
   r.data.users.length <= 8 && r.data.users.some((u) => u.isAi), JSON.stringify(r.data.users.map((u) => u.username)));
 r = await call("GET", "/api/users/search?q=ai.&limit=5&offset=5", { cookie: shahinC });
 check("search paginates AI results", r.status === 200 && r.data.users.length === 5 && r.data.limit === 5 && r.data.offset === 5);
+
+// --- AI chat personalities v65: female 80% attitude/20% friendly, male 70% friendly/30% arrogant ---
+const traitStats = sqlite.prepare(
+  `SELECT
+     SUM(CASE WHEN ai_persona LIKE '%"gender":"girl"%' AND ai_persona LIKE '%"trait":"attitude"%' THEN 1 ELSE 0 END) AS girlAtt,
+     SUM(CASE WHEN ai_persona LIKE '%"gender":"girl"%' AND ai_persona LIKE '%"trait":"friendly"%' THEN 1 ELSE 0 END) AS girlFri,
+     SUM(CASE WHEN ai_persona LIKE '%"gender":"boy"%' AND ai_persona LIKE '%"trait":"friendly"%' THEN 1 ELSE 0 END) AS boyFri,
+     SUM(CASE WHEN ai_persona LIKE '%"gender":"boy"%' AND ai_persona LIKE '%"trait":"arrogant"%' THEN 1 ELSE 0 END) AS boyArr
+   FROM users WHERE is_ai=1`).get();
+check("AI traits exact: girl 32000 attitude/8000 friendly, boy 28000 friendly/12000 arrogant",
+  traitStats.girlAtt === 32000 && traitStats.girlFri === 8000 &&
+  traitStats.boyFri === 28000 && traitStats.boyArr === 12000, JSON.stringify(traitStats));
+check("AI trait derived by index (existing rows, no migration)",
+  readFileSync(root + "functions/_lib/app.js", "utf8").includes("function aiTraitAt(gender, i)") &&
+  readFileSync(root + "functions/_lib/app.js", "utf8").includes("function aiTraitOf(user, p)"));
+const traitUser = (gender, trait) => sqlite.prepare(
+  "SELECT id FROM users WHERE is_ai=1 AND ai_persona LIKE ? AND ai_persona LIKE ? LIMIT 1")
+  .get(`%"gender":"${gender}"%`, `%"trait":"${trait}"%`).id;
+const traitChat = async (id, body) => (await call("POST", `/api/messages/${id}`, { cookie: shahinC, body: { body } })).data.aiReply.body;
+const attReply = await traitChat(traitUser("girl", "attitude"), "Hi, kemon acho? Ki koro ekhon?");
+check("attitude girl: short confident teasing, Bangla, no AI volunteered",
+  /😌|😏/.test(attReply) && /[\u0980-\u09FF]/.test(attReply) && !/\bAI\b|robot/i.test(attReply) &&
+  attReply.length < 180, attReply);
+const friReply = await traitChat(traitUser("girl", "friendly"), "Hi, kemon acho? Ki koro ekhon?");
+check("friendly girl: warm opener, Bangla, no AI volunteered",
+  /💚|খুশি হলাম|ভালো লাগছে/.test(friReply) && /[\u0980-\u09FF]/.test(friReply) && !/\bAI\b/i.test(friReply), friReply);
+const boyFriReply = await traitChat(traitUser("boy", "friendly"), "Hi, kemon acho?");
+check("friendly boy: warm tone", /💚|খুশি হলাম|ভালো লাগছে/.test(boyFriReply), boyFriReply);
+const arrReply = await traitChat(traitUser("boy", "arrogant"), "Hi, kemon acho? Ki koro ekhon?");
+check("arrogant boy: proud but not insulting, Bangla",
+  /😎/.test(arrReply) && /সেরা|লেভেল আলাদা/.test(arrReply) && !/faltu|baje|gali/i.test(arrReply), arrReply);
+const attSad = await traitChat(traitUser("girl", "attitude"), "Ajke mon kharap lagche");
+check("attitude softens on sad message (no teasing, empathetic)",
+  !/😌|😏/.test(attSad) && /মন|কষ্ট|শুনছি|আড্ডা/.test(attSad), attSad);
+const arrHonest = await traitChat(traitUser("boy", "arrogant"), "Tumi ki AI?");
+check("arrogant honest only when asked, no mood-off", /AI/.test(arrHonest) && !/😎/.test(arrHonest), arrHonest);
+
 ac = await aiChat("Kemon acho? Ki koro ekhon?");
 check("AI chat Roman Bangla -> Bangla script reply (sob Bangla)",
   /[\u0980-\u09FF]/.test(ac.aiReply.body) && !/\bAI\b/.test(ac.aiReply.body), ac.aiReply.body);

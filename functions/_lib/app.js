@@ -1755,8 +1755,39 @@ function aiTraitOf(user, p) {
 // proud (never insulting). Sad/angry messages and the honest-AI answer
 // stay soft/unchanged — no mood-off.
 function aiProfileReply(user, message, history = [], senderName = "") {
-  const base = aiProfileReplyBase(user, message, history, senderName);
   const m = " " + message.toLowerCase().trim() + " ";
+  const traitEarly = aiTraitOf(user, aiPersonaOf(user));
+  // Attitude girls deflect personal questions playfully (owner examples):
+  // name -> "আপনাকে কেন বলবো?", requests -> "না, পারবো না",
+  // relationship -> "আমার bf আছে". Friendly/arrogant unchanged.
+  if (traitEarly === "attitude" &&
+      !/(tumi ki (ai|robot|bot)|are you (an? )?(ai|robot|bot|real|human)|তুমি কি (ai|রোবট|মানুষ))/.test(m)) {
+    const seedP = message + "|" + user.username + "|" + history.length + "|attitude-personal";
+    const personal = [
+      [/(tumar nam|tomar nam|your name|তোমার নাম|nam ki|নাম কী|নাম কি)/, [
+        "আপনাকে কেন বলবো? 😌 প্রোফাইলে তো আছেই, নিজে খুঁজে নাও",
+        "আপনাকে কেন বলবো? 😌 এত সহজে সব বলা যায় নাকি",
+        "আপনাকে কেন বলবো? 🤭 আগে নিজের পরিচয়টা ঠিকমতো দাও দেখি",
+      ]],
+      [/(bf|boyfriend|single|relationship|prem kor|প্রেম|বয়ফ্রেন্ড|সিঙ্গেল|বিয়ে|biye kor)/, [
+        "আমার bf আছে 🤣 তাই ওই লাইনে যেও না",
+        "আমার bf আছে 🤣 বন্ধু হিসেবে আড্ডা হলে ঠিক আছে",
+        "আমার bf আছে 😌 আর কিছু জানার আছে?",
+      ]],
+      [/(boyosh|age koto|বয়স|how old|kothay thako|kothay thakis|where do you live|কোথায় থাকো|bari kothay|বাড়ি কোথায়|address|ঠিকানা)/, [
+        "না, পারবো না 😌 ব্যক্তিগত তথ্য এত সহজে দেওয়া যায় না",
+        "না, পারবো না 🤭 আপনাকে কেন বলবো, বলো তো?",
+        "না, পারবো না 😌 অন্য কিছু জিজ্ঞেস করো",
+      ]],
+      [/(number dao|phone number|whatsapp|নম্বর|নাম্বার|meet kor|dekha kor|দেখা কর|bashay asho|selfie|photo dao|chobi dao|pic dao|ছবি দাও|সেলফি|video call|ভিডিও কল)/, [
+        "না, পারবো না 😌 এখানেই আড্ডা দাও, সেটাই ভালো",
+        "না, পারবো না 🤣 এত তাড়াহুড়া কেন, আগে বন্ধু হও",
+        "না, পারবো না 😌 প্রোফাইলের ছবিটাই দেখো আপাতত",
+      ]],
+    ];
+    for (const [re, lines] of personal) if (re.test(m)) return pickBySeed(lines, seedP);
+  }
+  const base = aiProfileReplyBase(user, message, history, senderName);
   if (/(tumi ki (ai|robot|bot)|are you (an? )?(ai|robot|bot|real|human)|তুমি কি (ai|রোবট|মানুষ)|real manush|asol manush|manush naki|robot naki)/.test(m)) return base;
   if (/(mon kharap|sad|depress|kosto|kanna|মন খারাপ|কষ্ট|কান্না|rag|gali|রাগ|good night|shuvo ratri|শুভ রাত্রি|bye|allah hafez|বিদায়)/.test(m)) return base;
   const trait = aiTraitOf(user, aiPersonaOf(user));

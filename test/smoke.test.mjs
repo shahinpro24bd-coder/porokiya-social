@@ -768,12 +768,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v65/assets v65",
+check("cache: shell no-cache, versioned code immutable + SW v66/assets v66",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v65") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=65"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v66") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=66"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1233,6 +1233,24 @@ check("attitude softens on sad message (no teasing, empathetic)",
   !/😌|😏/.test(attSad) && /মন|কষ্ট|শুনছি|আড্ডা/.test(attSad), attSad);
 const arrHonest = await traitChat(traitUser("boy", "arrogant"), "Tumi ki AI?");
 check("arrogant honest only when asked, no mood-off", /AI/.test(arrHonest) && !/😎/.test(arrHonest), arrHonest);
+const attId = traitUser("girl", "attitude");
+const attName = await traitChat(attId, "Tomar nam ki?");
+check("attitude girl name question: apnake keno bolbo", attName.includes("আপনাকে কেন বলবো?"), attName);
+const attAge = await traitChat(attId, "Boyosh koto tomar?");
+check("attitude girl age question: nah parbo na", attAge.includes("না, পারবো না"), attAge);
+const attWhere = await traitChat(attId, "Kothay thako tumi?");
+check("attitude girl where question: nah parbo na", attWhere.includes("না, পারবো না"), attWhere);
+const attNumber = await traitChat(attId, "Tomar number dao");
+check("attitude girl number request: nah parbo na", attNumber.includes("না, পারবো না"), attNumber);
+const attPhoto = await traitChat(attId, "Ekta selfie photo dao");
+check("attitude girl photo request: nah parbo na", attPhoto.includes("না, পারবো না"), attPhoto);
+const attMeet = await traitChat(attId, "Dekha korba amar sathe?");
+check("attitude girl meet request: nah parbo na", attMeet.includes("না, পারবো না"), attMeet);
+const attBf = await traitChat(attId, "Tumi ki single? Prem korba?");
+check("attitude girl relationship: amar bf ase", attBf.includes("আমার bf আছে"), attBf);
+const friName = await traitChat(traitUser("girl", "friendly"), "Tomar nam ki?");
+check("friendly girl name question unchanged (no attitude deflect)",
+  !friName.includes("আপনাকে কেন বলবো") && !friName.includes("আমার bf আছে"), friName);
 
 ac = await aiChat("Kemon acho? Ki koro ekhon?");
 check("AI chat Roman Bangla -> Bangla script reply (sob Bangla)",

@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 93;
+const APP_VERSION = 94;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -32,6 +32,8 @@ function toggleTheme() { applyTheme(currentTheme() === "dark" ? "light" : "dark"
 /* ---------- inline SVG icons ---------- */
 const ICONS = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
+  userPlus: '<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.8-3.2 3.3-5 6.5-5 1.6 0 3 .5 4.1 1.4"/><path d="M18 15v6M15 18h6"/>',
+  verified: '<path d="M12 2.5 14.6 4.6l3.3-.5.9 3.2 3 1.5-1.3 3.1 1.3 3.1-3 1.5-.9 3.2-3.3-.5L12 21.5 9.4 19.2l-3.3.5-.9-3.2-3-1.5L3.5 11.9 2.2 8.8l3-1.5.9-3.2 3.3.5Z" fill="currentColor" stroke="none"/><path d="m9.2 12.2 2 2 3.8-4" stroke="#fff" stroke-width="1.8"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 5.9M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/>',
   chat: '<path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12Z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01" stroke-width="2.2"/>',
   bell: '<path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
@@ -2839,7 +2841,7 @@ async function viewProfile(view, username) {
     if (rel.friendStatus === "incoming") actions += `<button class="btn profile-main-btn" id="p-accept">${icon("check")} Confirm request</button>`;
     if (rel.friendStatus === "friends") actions += `<button class="btn gray profile-main-btn" id="p-unfriend">${icon("check")} Friends</button>`;
     actions += `<button class="btn gray" onclick="location.hash='#/chat/${u.id}'">${icon("chat")} Message</button>
-      <button class="btn ${rel.following ? "gray" : "follow-btn"}" id="p-follow">${rel.following ? "Following" : "Follow"}</button>`;
+      <button class="btn ${rel.following ? "gray" : "follow-btn"}" id="p-follow">${icon("userPlus")} ${rel.following ? "Following" : "Follow"}</button>`;
   }
   const friends = d.friendsPreview || [];
   const friendsStrip = friends.length ? `
@@ -2862,7 +2864,7 @@ async function viewProfile(view, username) {
             ${rel.isMe ? `<button type="button" class="ava-camera" data-ava-camera aria-label="Change profile picture">${icon("camera")}</button>` : ""}
           </span>
           <div class="grow">
-            <h1>${esc(u.displayName)}${aiBadge(u, "ai-badge-profile")}</h1>
+            <h1>${esc(u.displayName)}${u.isAdmin ? `<span class="verified-badge" title="Verified">${icon("verified")}</span>` : ""}${aiBadge(u, "ai-badge-profile")}</h1>
             <div class="profile-handle">@${esc(u.username)}${u.online ? ` <span class="online-pill"><span class="online-pulse"></span>Online</span>` : ""}</div>
             ${u.bio ? `<p class="profile-bio">${linkify(u.bio)}</p>` : ""}
             <div class="meta-chips">
@@ -2881,6 +2883,7 @@ async function viewProfile(view, username) {
           <button type="button" class="stat" data-stat="videos"><b>${d.videoCount ?? d.counts.videos ?? 0}</b><span>Videos</span></button>
         </div>
         ${friendsStrip}
+        <button type="button" class="profile-more-btn" id="p-more" aria-label="More about this profile">${icon("dots")}</button>
         <div class="row profile-actions">${actions}</div>
       </div>
     </div>
@@ -2989,6 +2992,8 @@ async function viewProfile(view, username) {
     if (e.target.closest("[data-edit-cover]")) return;
     openPhotoViewer((rel.isMe ? me.coverPhotoId : u.coverPhotoId), u.displayName + " — cover photo");
   };
+  const pMore = document.getElementById("p-more");
+  if (pMore) pMore.onclick = () => showSub("about");
   const pUp = document.getElementById("p-upload-video");
   if (pUp) pUp.onclick = () => openUploadReel(() => showSub("videos"));
   const edit = document.getElementById("p-edit");
@@ -3194,7 +3199,7 @@ async function viewMessages(view) {
   // even while loading or with zero conversations (never a blank inbox).
   view.innerHTML = `<div class="inbox">
     <div class="inbox-head"><h1>Messages</h1>
-      <button type="button" class="inbox-new-btn" id="inbox-new" aria-label="New message">${icon("edit")}<span>New message</span></button></div>
+      <span class="inbox-head-actions"><button type="button" class="inbox-new-btn" id="inbox-new" aria-label="New message">${icon("edit")}<span>New message</span></button><button type="button" class="inbox-more-btn" id="inbox-more" aria-label="Archived chats">${icon("dots")}</button></span></div>
     <div class="inbox-search">${icon("search")}<input id="inbox-q" placeholder="Search messages" autocomplete="off" aria-label="Search chats"></div>
     <div class="inbox-active" id="inbox-active" hidden></div>
     <div class="inbox-chips" role="tablist">
@@ -3206,6 +3211,12 @@ async function viewMessages(view) {
     </div></div>`;
   const list = document.getElementById("inbox-list");
   document.getElementById("inbox-new").onclick = openNewMessageSheet;
+  document.getElementById("inbox-more").onclick = () => {
+    filter = filter === "archived" ? "all" : "archived";
+    view.querySelectorAll("[data-filter]").forEach((b) => b.classList.toggle("active", b.dataset.filter === filter));
+    lastListSig = ""; renderList();
+    toast(filter === "archived" ? "Archived chats" : "All chats");
+  };
   let lastListSig = "";
   const renderList = () => {
     const sig = filter + "|" + query + "|" + JSON.stringify(d.conversations.map((c) =>

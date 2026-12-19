@@ -328,3 +328,18 @@ searchbox abar visible, Profile/Messages-e topbar nai (cover/title
 theke shuru), Home-e stories>composer>post (reels shelf feed-er
 niche), Profile-e Follow+Message+chhoto friend icon, Reels-e plain
 icon rail + dark bottom bar + full creator name. SW/assets v93.
+
+## Pixel audit UI (v94)
+Owner: 100% mile na, 0.1% o alada na, color theke sob kichu.
+Reference phone 390px map kore pixel fix: Inter font sotti load,
+open-book logo + navy wordmark, bell red dot, stories 74x120 r14,
+composer/post r16 padding16, AI chip 12px, bottom nav floating
+bad diye full-bleed white bar (active blue pill), profile cover172
+avatar96 ring4 name24 verified (admin) stats17 dividers buttons44
+Follow userPlus icon, friend/more tool avatar row-te, tabs15,
+photo grid gap4 r8, messages title28 compose+dots search44
+Active56 green dot, row72 avatar56 name16 preview14 unread22,
+reels title24 orange underline36 camera28 rail filled30 count13
+creator40 Follow34 caption15. Colors: Primary #2563eb, Navy
+#0f1d38, Accent #ff7a1a, Surface #ffffff, Border #e5eaf2,
+Field #f2f4f8, Muted #64748b. SW/assets v94.

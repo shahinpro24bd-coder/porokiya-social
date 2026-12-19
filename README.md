@@ -367,3 +367,21 @@ UI files (styles.css, app.js UI, index.html, logo) f58ba7b (v89,
 UI change-er age) theke restore. Login fix (v92: auth retry x3,
 stateless session) ar force update (v91: version.json, skipWaiting,
 updateViaCache none, cache-bust reload) rakha hoise. SW/assets v95.
+
+## AI reply instant (v97)
+Owner v96 live-er poreo: "Reply kore na". Live diagnose: health/read
+thik (0.4s) kintu write path slow (login probe 11.7s) — D1 write
+quota/lock. Message POST-e ~10ta sequential D1 op (prefs, insert
+batch, re-select, history, is_read UPDATE, friendship, reply INSERT,
+re-select) + chat poll-e proti 2.5s is_read UPDATE churn + background
+AI seed write protijogita korto; client message-send 1 attempt 15s
+timeout-e abort kore message/reply hariye jeto. Fix: sob read
+parallel, user message + AI reply + ancillary EK batch write,
+reply delay cap 1.5s instant (fast ~0.5s, slow/attitude/busy ~1.5s,
+sobar alada), typing/seen variation thake, photo-only message-eo
+reply, clientMsgId idempotent (retry/queue-te duplicate na, ager
+reply fire ashe), client message-send 3 attempt 25s + fail hole
+queue auto-retry (message screen-e thake), poll-e is_read sudhu
+sotti unread thakle, chat route-e background seed bondho, schema
+heal sob route-e 3s fail-open, inbox list 100. Gali/emotion/rag/
+seen/block/prem/attitude training ager motoi. SW/assets v97.

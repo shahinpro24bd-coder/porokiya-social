@@ -786,8 +786,8 @@ check("cache: shell no-cache, versioned code immutable + SW v89/assets v89",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v96") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=96"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v97") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=97"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1749,7 +1749,7 @@ check("v80 chat variation: replies/typing/seen/delay sobar alada, no dumb fallba
   new Set(humanChats.map((c) => c.aiTypingMs)).size >= 10 &&
   new Set(humanChats.map((c) => c.aiSeenMs)).size >= 10 &&
   new Set(humanChats.map((c) => c.aiReplyDelayMs)).size >= 10 &&
-  humanChats.some((c) => c.aiReplyDelayMs > 3000) && humanChats.every((c) => c.aiReplyDelayMs <= 6000) &&
+  humanChats.some((c) => c.aiReplyDelayMs > 900) && humanChats.every((c) => c.aiReplyDelayMs <= 1500) &&
   humanChats.some((c) => c.aiReply.body.includes("?")),
   JSON.stringify(humanChats.slice(0, 6).map((c) => [c.u, c.aiReply.body, c.aiTypingMs, c.aiSeenMs, c.aiReplyDelayMs])));
 check("v80 question back frequently (normal chat-e prosno)",
@@ -1810,17 +1810,17 @@ for (const u of humanSampleIds.slice(0, 16)) {
   for (let k = 0; k < 5; k++)
     d = (await call("POST", `/api/messages/${u.id}`, { cookie: shahinCookie, body: { body: "hm" } })).data;
   if (d.aiGhosted && !d.aiReply) ghostSeen++;
-  if (d.aiReplyDelayMs > 4000) lateSeen++;
+  if (d.aiReplyDelayMs > 900) lateSeen++;
 }
-check("v83 ghost rare, late reply variation ache",
+check("v97 ghost rare, instant reply variation ache (delay <=1.5s)",
   ghostSeen <= 2 && lateSeen >= 1, JSON.stringify({ ghostSeen, lateSeen }));
 // Late reply thread-e age leak hoy na, seen-o age dekhay na
-const lateOne = humanChats.find((c) => c.aiReplyDelayMs > 4000);
+const lateOne = humanChats.find((c) => c.aiReplyDelayMs > 900);
 if (lateOne) {
   const uid80 = humanSampleIds.find((u) => u.username === lateOne.u).id;
   const th = await call("GET", `/api/messages/${uid80}?sync=1`, { cookie: shahinCookie });
-  check("v80 late reply + seen future leak na",
-    !th.data.messages.some((m) => m.id === lateOne.aiReply.id) &&
+  check("v97 instant reply sync poll-ei visible, seen future leak na",
+    th.data.messages.some((m) => m.id === lateOne.aiReply.id) &&
     th.data.messages.filter((m) => m.fromMe).every((m) => !m.readAt || m.readAt <= Date.now() + 1000),
     JSON.stringify(th.data.messages.map((m) => [m.body, m.readAt])));
 }
@@ -2188,7 +2188,7 @@ check("v86 boot splash in index: logo/spinner/watchdog reload, never blank", (()
   const idx = readFileSync(root + "public/index.html", "utf8");
   return idx.includes('id="boot-splash"') && idx.includes("boot-spin") &&
     idx.includes("__dnjBootTimer") && idx.includes('id="boot-reload"') &&
-    idx.includes("styles.css?v=96") && idx.includes("config.js?v=96");
+    idx.includes("styles.css?v=97") && idx.includes("config.js?v=97");
 })());
 check("v86 api timeout + me retry + booted flag on first paint", (() => {
   return appJs.includes("AbortController") && appJs.includes("timeoutMs = 15000") &&
@@ -2202,8 +2202,8 @@ check("v86 guest reels: retry, error+Retry, No videos only on true empty", (() =
 })());
 check("v86 SW resilient install + navigation falls back to cached shell", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
-  return sw.includes("dnjbook-shell-v96") && sw.includes("Promise.allSettled") &&
-    sw.includes('caches.match("/index.html")') && sw.includes("/app.js?v=96");
+  return sw.includes("dnjbook-shell-v97") && sw.includes("Promise.allSettled") &&
+    sw.includes('caches.match("/index.html")') && sw.includes("/app.js?v=97");
 })());
 check("v86 server cold-start: parallel PRAGMA, marker stays 85 (no full reseed)", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
@@ -2219,11 +2219,11 @@ check("v87 slow-net adapt: connection detect, poll/limit scale down", (() => {
     appJs.includes("pollMs(10000, 25000)") && appJs.includes("pollMs(2500, 5000)") &&
     appJs.includes("pageLimit(20, 8)") && appJs.includes("pageLimit(12, 6)");
 })());
-check("v87 SW photo+image runtime cache, shell v96", (() => {
+check("v87 SW photo+image runtime cache, shell v97", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
   return sw.includes("dnjbook-img-v90") && sw.includes('url.pathname.startsWith("/api/photo/")') &&
     sw.includes('e.request.destination === "image"') && sw.includes("trimImgCache") &&
-    sw.includes("/app.js?v=96") && sw.includes("/styles.css?v=96");
+    sw.includes("/app.js?v=97") && sw.includes("/styles.css?v=97");
 })());
 check("v87 cached feed instant paint + save", (() =>
   appJs.includes("dnjbook-feed-cache") && appJs.includes("cached.userId === me.id"))());
@@ -2238,7 +2238,7 @@ check("v87 lazy images + smaller avatar/photo on slow net", (() =>
 check("v87 preload + headers long-cache static", (() => {
   const idx = readFileSync(root + "public/index.html", "utf8");
   const hdrs = readFileSync(root + "public/_headers", "utf8");
-  return idx.includes('rel="preload" href="/app.js?v=96"') &&
+  return idx.includes('rel="preload" href="/app.js?v=97"') &&
     hdrs.includes("/icons/*") && hdrs.includes("max-age=604800");
 })());
 r = await call("GET", "/api/me?lite=1", { cookie: shahinCookie });
@@ -2290,9 +2290,9 @@ check("v88 daily posts: mundane FB style, motivational poster na",
   !v88daily.some((b) => /পরিশ্রম কখনো|ছোট ছোট খুশি|নিজের যত্ন নাও|ধৈর্য ধরো|তোমরা কী বলো\?$/.test(b)) &&
   new Set(v88daily).size >= 15,
   JSON.stringify(v88daily.slice(0, 5)));
-check("v89 guards: SW/assets v96 + comment version v88 (no replace flood) + audit rule",
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v96") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=96") &&
+check("v89 guards: SW/assets v97 + comment version v88 (no replace flood) + audit rule",
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v97") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=97") &&
   readFileSync(root + "functions/_lib/app.js", "utf8").includes('AI_COMMENT_VERSION = "v88"') &&
   readFileSync(root + "README.md", "utf8").includes("Human audit (v88)"));
 
@@ -2341,21 +2341,21 @@ check("v89 budget reported in activity response",
 check("v91 force update: SW skipWaiting/claim/postMessage + version.json", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
   const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
-  return sw.includes("const VERSION = 96") && sw.includes("self.skipWaiting()") &&
+  return sw.includes("const VERSION = 97") && sw.includes("self.skipWaiting()") &&
     sw.includes("self.clients.claim()") && sw.includes('"dnjbook-update"') &&
     sw.includes('e.data.type === "SKIP_WAITING"') &&
-    sw.includes('cache: "reload"') && ver.version === 96;
+    sw.includes('cache: "reload"') && ver.version === 97;
 })());
 check("v91 force update: inline version check + cache-bust reload guard", (() => {
   const idx = readFileSync(root + "public/index.html", "utf8");
-  return idx.includes("window.__dnjVersion=96") &&
+  return idx.includes("window.__dnjVersion=97") &&
     idx.includes('fetch("/version.json?ts="') && idx.includes('cache:"no-store"') &&
     idx.includes("dnjbook-force-") && idx.includes('location.replace("/?v="') &&
     idx.includes('updateViaCache:"none"') &&
-    idx.indexOf("__dnjVersion") < idx.indexOf('<script src="/app.js?v=96">');
+    idx.indexOf("__dnjVersion") < idx.indexOf('<script src="/app.js?v=97">');
 })());
 check("v91 force update: app.js updateViaCache none + periodic version check", (() =>
-  appJs.includes("const APP_VERSION = 96") &&
+  appJs.includes("const APP_VERSION = 97") &&
   appJs.includes('register("/sw.js", { updateViaCache: "none" })') &&
   appJs.includes("updatefound") && appJs.includes('postMessage({ type: "SKIP_WAITING" })') &&
   appJs.includes("Number(d.version) > APP_VERSION"))());
@@ -2399,14 +2399,14 @@ check("v92 guards: fail-open rate limit + stateless session + auth retry x3", ((
 }
 
 // --- v93: standard UI, cartoon na (reference image match) ---
-check("v96 guards: SW/assets/version 96", (() => {
+check("v97 guards: SW/assets/version 97", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
   const idx = readFileSync(root + "public/index.html", "utf8");
   const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
-  return sw.includes("const VERSION = 96") && sw.includes("dnjbook-shell-v96") &&
-    sw.includes("/styles.css?v=96") && sw.includes("/app.js?v=96") &&
-    idx.includes("window.__dnjVersion=96") && idx.includes("styles.css?v=96") &&
-    appJs.includes("const APP_VERSION = 96") && ver.version === 96;
+  return sw.includes("const VERSION = 97") && sw.includes("dnjbook-shell-v97") &&
+    sw.includes("/styles.css?v=97") && sw.includes("/app.js?v=97") &&
+    idx.includes("window.__dnjVersion=97") && idx.includes("styles.css?v=97") &&
+    appJs.includes("const APP_VERSION = 97") && ver.version === 97;
 })());
 
 // --- v95: ager UI back (owner: "Ager Ui back an") ---
@@ -2446,9 +2446,9 @@ check("v96 chat remove: optimistic + tombstone + retry + queue guards", (() => {
       body: { body: "hai, kemon acho? ajke ki korla" } });
     talks.push({ status: rr.status, error: rr.data.error || null, ...rr.data });
   }
-  check("v96 AI kotha bolbei: normal message-e sobai reply, delay <=6s",
+  check("v97 AI kotha bolbei: normal message-e sobai reply, delay <=1.5s",
     talks.every((d) => d.aiReply && d.aiReply.body.length >= 2 && !d.aiGhosted &&
-      d.aiReplyDelayMs <= 6000),
+      d.aiReplyDelayMs <= 1500),
     JSON.stringify(talks.map((d) => [d.status, d.error, d.aiReply?.body || null, d.aiReplyDelayMs, d.aiGhosted])));
   const gali96 = [];
   for (const id of talkIds.slice(0, 8))
@@ -2466,6 +2466,42 @@ check("v96 chat remove: optimistic + tombstone + retry + queue guards", (() => {
     r.status === 200 && r.data.deleted === true &&
     !conv96.data.conversations.some((c) => c.user.username === "rina"),
     JSON.stringify(r.data));
+}
+
+// --- v97: AI reply instant + D1 slow holeo hariye jabe na ---
+check("v97 guards: ek batch write + idempotent retry + poll write churn nai", (() => {
+  const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
+  return srv.includes("v97 instant reply") && srv.includes("ai-reply-\" + id") &&
+    srv.includes("clientMsgId") && srv.includes("poll-e write churn bondho") &&
+    srv.includes('seg[1] !== "messages"') &&
+    appJs.includes("isMsgSend") && appJs.includes("payload.clientMsgId") &&
+    appJs.includes("message queue-te ase, auto jabe");
+})());
+{
+  const id97 = traitUserN("boy", "friendly", 300);
+  const first97 = await call("POST", `/api/messages/${id97}`, { cookie: shahinC,
+    body: { body: "hai vai, kemon acho?", clientMsgId: "ctest97abc123" } });
+  const retry97 = await call("POST", `/api/messages/${id97}`, { cookie: shahinC,
+    body: { body: "hai vai, kemon acho?", clientMsgId: "ctest97abc123" } });
+  const thread97 = await call("GET", `/api/messages/${id97}?sync=1`, { cookie: shahinC });
+  const mine97 = thread97.data.messages.filter((m) => m.id === "ctest97abc123");
+  const replies97 = thread97.data.messages.filter((m) => m.id === "ai-reply-ctest97abc123");
+  check("v97 instant reply: delay <=1.5s + sync poll-e sathe sathe visible",
+    first97.status === 201 && !!first97.data.aiReply &&
+    first97.data.aiReplyDelayMs <= 1500 && replies97.length === 1,
+    JSON.stringify([first97.status, first97.data.aiReply?.body, first97.data.aiReplyDelayMs]));
+  check("v97 idempotent retry: duplicate message/reply na, ager reply fire",
+    retry97.status === 201 && retry97.data.aiReply?.id === first97.data.aiReply.id &&
+    retry97.data.aiReply?.body === first97.data.aiReply.body &&
+    mine97.length === 1 && replies97.length === 1,
+    JSON.stringify([retry97.data.aiReply?.body, mine97.length, replies97.length]));
+  // Photo-only message-eo AI reply (caption nai)
+  const id97b = traitUserN("girl", "friendly", 300);
+  const photo97 = await call("POST", `/api/messages/${id97b}`, { cookie: shahinC,
+    body: { body: "", photoId, clientMsgId: "ctest97photo1" } });
+  check("v97 photo-only message-eo AI reply",
+    photo97.status === 201 && !!photo97.data.aiReply && photo97.data.aiReply.body.length >= 2,
+    JSON.stringify([photo97.status, photo97.data.error, photo97.data.aiReply?.body]));
 }
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

@@ -3359,11 +3359,14 @@ export async function handleRequest(req, env, ctx) {
   }
   try {
     const isAuthOrHealth = seg[1] === "auth" || seg[1] === "health";
-    if (isAuthOrHealth) {
-      // v92: schema heal atke geleo login/health cholbe (table achei).
-      try { await withTimeout(ensureSchema(env), 4000); } catch {}
-    } else await ensureSchema(env);
-    if (!isAuthOrHealth) background(ctx, (async () => {
+    // v97: schema heal kono route-ei request atkabe na (table achei,
+    // marker read D1 slow hole message POST-o atke jeto, AI reply
+    // ashto na). 3s por fail-open.
+    try { await withTimeout(ensureSchema(env), 3000); } catch {}
+    // v97: chat route-e background AI seed write cholbe na — chat poll
+    // 2.5s por por, seed write D1 quota/lock niye message write-er
+    // sathe protijogita korto. Seed onno route-ei hobe.
+    if (!isAuthOrHealth && seg[1] !== "messages") background(ctx, (async () => {
       // v89: only seed fill writes in background (250/60s, quota-claimed).
       // Avatar/followers/friends/presence are virtual — zero writes.
       if (aiSeedCache.count < AI_TOTAL)
@@ -4006,7 +4009,7 @@ async function route(req, env, url, method, seg, ctx) {
          (SELECT expires_at FROM chat_typing t WHERE t.user_id=u.id AND t.other_id=?) AS typing_until
        FROM users u WHERE u.id != ? AND EXISTS(
          SELECT 1 FROM messages m WHERE ((m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)) AND NOT ((m.sender_id=? AND COALESCE(m.deleted_by_sender,0)=1) OR (m.receiver_id=? AND COALESCE(m.deleted_by_receiver,0)=1)))
-       ORDER BY last_at DESC LIMIT 50`)
+       ORDER BY last_at DESC LIMIT 100`)
       .bind(...Array(30).fill(me.id)).all()).results;
     return json({ conversations: rows.map((r) => ({ user: { id: r.id, username: r.username, displayName: r.display_name, avatarPhotoId: r.avatar_photo_id || null, isAi: !!r.is_ai, avatarUrl: avatarUrlFor(r.username, r.is_ai, r.avatar_url), online: r.is_ai ? !!(aiPresenceForUsername(r.username) || {}).online : !!(r.last_seen_at && now() - r.last_seen_at < 360000) },
       lastBody: r.last_unsent ? "" : r.last_body, lastPhoto: !!r.last_photo && !r.last_unsent,
@@ -4119,17 +4122,26 @@ async function route(req, env, url, method, seg, ctx) {
            AND NOT ((m.sender_id=? AND COALESCE(m.deleted_by_sender,0)=1) OR (m.receiver_id=? AND COALESCE(m.deleted_by_receiver,0)=1))
            ORDER BY m.created_at ASC LIMIT 200`).bind(me.id, other.id, other.id, me.id, after, now() + 2500, me.id, me.id).all()).results;
       }
-      await db.prepare("UPDATE messages SET is_read=1, read_at=COALESCE(read_at,?) WHERE sender_id=? AND receiver_id=? AND is_read=0")
-        .bind(now(), other.id, me.id).run();
-      let reactions = [];
-      if (rows.length) {
-        reactions = (await db.prepare(
-          `SELECT message_id, type, user_id FROM message_reactions WHERE message_id IN (${rows.map(() => "?").join(",")})`)
-          .bind(...rows.map((m) => m.id)).all()).results;
+      // v97: poll-e write churn bondho — age proti 2.5s poll-e is_read
+      // UPDATE cholto (unread na thakleo), D1 write quota/lock kheye
+      // message pathano atke dito. Ekhn sudhu sotti unread thakle,
+      // tao best-effort timeout-e; baki read gula parallel.
+      if (rows.some((m) => m.sender_id === other.id && !m.is_read)) {
+        try {
+          await withTimeout(db.prepare("UPDATE messages SET is_read=1, read_at=COALESCE(read_at,?) WHERE sender_id=? AND receiver_id=? AND is_read=0")
+            .bind(now(), other.id, me.id).run(), 2000);
+          for (const m of rows) if (m.sender_id === other.id && !m.is_read) { m.is_read = 1; m.read_at = m.read_at || now(); }
+        } catch {}
       }
-      const typing = await db.prepare("SELECT expires_at FROM chat_typing WHERE user_id=? AND other_id=?").bind(other.id, me.id).first();
-      const blockedMe = await db.prepare("SELECT blocked FROM conversation_prefs WHERE user_id=? AND other_id=?").bind(other.id, me.id).first();
-      return json({ user: publicUser(other), prefs: await prefsOf(other.id),
+      const [reactions, typing, blockedMe, myPrefs] = await Promise.all([
+        rows.length ? db.prepare(
+          `SELECT message_id, type, user_id FROM message_reactions WHERE message_id IN (${rows.map(() => "?").join(",")})`)
+          .bind(...rows.map((m) => m.id)).all().then((x) => x.results) : Promise.resolve([]),
+        db.prepare("SELECT expires_at FROM chat_typing WHERE user_id=? AND other_id=?").bind(other.id, me.id).first(),
+        db.prepare("SELECT blocked FROM conversation_prefs WHERE user_id=? AND other_id=?").bind(other.id, me.id).first(),
+        prefsOf(other.id),
+      ]);
+      return json({ user: publicUser(other), prefs: myPrefs,
         blockedByThem: !!(blockedMe && blockedMe.blocked),
         typing: !!(typing && typing.expires_at > now()),
         messages: rows.map((m) => shapeMsg(m, reactions)) });
@@ -4138,50 +4150,64 @@ async function route(req, env, url, method, seg, ctx) {
       // v96: 300/hour khub kom chilo — onek AI-r sathe kotha bollei
       // limit-e atke "AI kotha koy na" mone hoto. 3000/hour.
       if (!(await rateLimit(env, `msg:${me.id}`, 3000, 3600, { memory: true }))) return err(429, "Messaging too fast, try later");
-      const mine = await prefsOf(other.id);
-      const theirs = await db.prepare("SELECT blocked FROM conversation_prefs WHERE user_id=? AND other_id=?").bind(other.id, me.id).first();
-      if (mine.blocked) return err(403, "You blocked this person. Unblock to message.");
-      if (theirs && theirs.blocked) return err(403, "You can't message this person.");
       const b = await bodyJson(req), body = clean(b.body, 4000);
       const photoId = clean(b.photoId, 64) || null;
       if (!body && !photoId) return err(400, "Write a message first");
-      if (photoId && !(await env.PHOTOS.get(`photo:${photoId}`))) return err(400, "Photo not found");
+      // v97 idempotency: client retry (D1 slow/timeout) hole eki
+      // clientMsgId — duplicate message/reply hobe na, ager tai fire
+      // ashbe. Reply id-o deterministic (ai-reply-<msgId>).
+      const clientMsgId = /^[A-Za-z0-9-]{8,64}$/.test(clean(b.clientMsgId, 64)) ? clean(b.clientMsgId, 64) : null;
+      const id = clientMsgId || uid(), t = now();
       let replyToId = clean(b.replyToId, 64) || null;
-      if (replyToId) {
-        const target = await db.prepare("SELECT id FROM messages WHERE id=? AND ((sender_id=? AND receiver_id=?) OR (sender_id=? AND receiver_id=?))")
-          .bind(replyToId, me.id, other.id, other.id, me.id).first();
-        if (!target) replyToId = null;
-      }
-      const id = uid(), t = now();
-      // v96: message pathanor write gula ek batch-e — D1 slow holeo
-      // AI reply atke jabe na (age 3ta sequential write chilo).
-      // New message un-archives for both sides; typing clears.
-      await db.batch([
-        db.prepare("INSERT INTO messages(id,sender_id,receiver_id,body,is_read,created_at,photo_id,reply_to_id) VALUES(?,?,?,?,0,?,?,?)")
-          .bind(id, me.id, other.id, body, t, photoId, replyToId),
-        db.prepare("UPDATE conversation_prefs SET archived=0 WHERE archived=1 AND ((user_id=? AND other_id=?) OR (user_id=? AND other_id=?))")
-          .bind(me.id, other.id, other.id, me.id),
-        db.prepare("DELETE FROM chat_typing WHERE user_id=? AND other_id=?").bind(me.id, other.id),
-      ]);
-      const row = await db.prepare(`${MSG_SELECT} WHERE m.id=?`).bind(id).first();
-      let aiReply = null, aiReply2 = null, aiTypingMs = 0, aiReplyDelayMs = 0, aiSeenMs = 0, aiGhosted = false, aiBlocked = false;
-      if (other.is_ai && body) {
-        const histRows = (await db.prepare(
+      // v97: sob read parallel (age ~10ta sequential D1 op chilo, D1
+      // slow hole client 15s timeout-e abort kore dito — message-o
+      // jeto na, AI reply-o ashto na, owner: "Reply kore na").
+      const [mine, theirs, photoOk, replyTarget, existing, histRows, fr82] = await Promise.all([
+        prefsOf(other.id),
+        db.prepare("SELECT blocked FROM conversation_prefs WHERE user_id=? AND other_id=?").bind(other.id, me.id).first(),
+        photoId ? env.PHOTOS.get(`photo:${photoId}`) : Promise.resolve(true),
+        replyToId ? db.prepare("SELECT id, body, photo_id, sender_id, unsent_at FROM messages WHERE id=? AND ((sender_id=? AND receiver_id=?) OR (sender_id=? AND receiver_id=?))")
+          .bind(replyToId, me.id, other.id, other.id, me.id).first() : Promise.resolve(null),
+        clientMsgId ? db.prepare(`${MSG_SELECT} WHERE m.id=? AND m.sender_id=? AND m.receiver_id=?`)
+          .bind(id, me.id, other.id).first() : Promise.resolve(null),
+        other.is_ai ? db.prepare(
           `SELECT sender_id, body FROM messages WHERE ((sender_id=? AND receiver_id=?) OR (sender_id=? AND receiver_id=?)) AND id<>? AND unsent_at IS NULL
            AND NOT ((sender_id=? AND COALESCE(deleted_by_sender,0)=1) OR (receiver_id=? AND COALESCE(deleted_by_receiver,0)=1))
-           ORDER BY created_at DESC LIMIT 40`).bind(me.id, other.id, other.id, me.id, id, me.id, me.id).all()).results.reverse();
+           ORDER BY created_at DESC LIMIT 40`).bind(me.id, other.id, other.id, me.id, id, me.id, me.id).all()
+          .then((x) => x.results.reverse()) : Promise.resolve([]),
+        other.is_ai ? db.prepare(
+          "SELECT status FROM friendships WHERE ((requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?)) AND status='accepted'")
+          .bind(me.id, other.id, other.id, me.id).first() : Promise.resolve(null),
+      ]);
+      if (mine.blocked) return err(403, "You blocked this person. Unblock to message.");
+      if (theirs && theirs.blocked) return err(403, "You can't message this person.");
+      if (photoId && !photoOk) return err(400, "Photo not found");
+      if (replyToId && !replyTarget) replyToId = null;
+      if (existing) { // retry: ager message + reply-i fire dao
+        const prevReply = other.is_ai
+          ? await db.prepare(`${MSG_SELECT} WHERE m.id=?`).bind("ai-reply-" + id).first() : null;
+        return json({ message: shapeMsg(existing, []),
+          aiReply: prevReply ? shapeMsg(prevReply, []) : null, aiReply2: null,
+          aiTypingMs: 0, aiReplyDelayMs: 0, aiSeenMs: 0,
+          aiGhosted: !!(other.is_ai && !prevReply), aiBlocked: false }, 201);
+      }
+      let aiReply = null, aiReply2 = null, aiTypingMs = 0, aiReplyDelayMs = 0, aiSeenMs = 0, aiGhosted = false, aiBlocked = false;
+      const stmts = [];
+      // Photo-only message-eo AI reply dibe (caption na thakleo).
+      const aiInput = body || (photoId ? "chobi pathaisi, dekho" : "");
+      if (other.is_ai && aiInput) {
         const history = histRows.map((h) => ({ fromAi: h.sender_id === other.id, body: h.body || "" }));
         // v80 human timing: sobar seen/typing/reply speed alada.
-        // Fast manush sathe sathe seen+reply, slow manush onek pore,
-        // busy/klanto mood-e late, majhe majhe seen kore reply-i dey
-        // na (ghost — sudhu low-value message-e, prosno/gali/sorry/
-        // honest-e kokhono na, prothom kothay-o na).
+        // v97 instant reply: delay cap 1.5s (v96-e 6s chilo, tar age
+        // 42s — owner bar bar "reply kore na"). Human variation,
+        // attitude/busy late vab thake, sudhu instant range-e.
+        // Gali/emotion/rag/seen/block training ager motoi.
         const hp = aiHumanProfile(other.username);
         const trait80 = aiTraitOf(other, aiPersonaOf(other));
         const mood80 = aiMoodOf(other.username, t, trait80);
-        const roll80 = seedHash("timing80:" + other.username + ":" + body + ":" + history.length + ":" + t) % 100;
-        const lowValue80 = /^\s*(hm|hmm|accha|ok|okay|ha|hae|tai naki|thanks|dhonnobad|bye|হুম|আচ্ছা|হ্যাঁ|ধন্যবাদ)\s*[.!?]*\s*$/i.test(body) ||
-          /^[\p{Emoji}\s]+$/u.test(body.trim());
+        const roll80 = seedHash("timing80:" + other.username + ":" + aiInput + ":" + history.length + ":" + t) % 100;
+        const lowValue80 = /^\s*(hm|hmm|accha|ok|okay|ha|hae|tai naki|thanks|dhonnobad|bye|হুম|আচ্ছা|হ্যাঁ|ধন্যবাদ)\s*[.!?]*\s*$/i.test(aiInput) ||
+          /^[\p{Emoji}\s]+$/u.test(aiInput.trim());
         const pres80 = aiPresenceForUsername(other.username);
         const speedBase = { fast: 700, normal: 1800, slow: 4500, veryslow: 9000 }[hp.replySpeed];
         let delay80 = speedBase * (0.5 + roll80 / 100);
@@ -4192,67 +4218,72 @@ async function route(req, env, url, method, seg, ctx) {
         if (pres80 && !pres80.online) delay80 *= 1.4;
         if (!history.length) // prothom kothay ektu druto, tobu sobar alada
           delay80 = Math.min(delay80, { fast: 1400, normal: 2600, slow: 5000, veryslow: 8000 }[hp.replySpeed] * (0.55 + roll80 / 220));
-        // v96 AI kotha bolbei: reply delay max 6s (age 42s porjonto
-        // hoto, owner bollo "AI kotha koy na"). Human variation,
-        // attitude late, busy late — sob-i thake, sudhu cap boslo.
-        // Gali/emotion/rag/seen/block training ager motoi.
-        delay80 = Math.min(delay80, 6000);
-        const ghostPct80 = hp.ghostPct + (trait80 === "attitude" ? 28 : trait80 === "arrogant" ? 14 : 0) +
-          (mood80 === "busy" || mood80 === "rag" ? 15 : 0);
-        // Ghost sudhu tokhn-i jokhn por por 3+ low-value message
-        // (hm/accha/ok) ashe — normal kotha/prosno/gali-te kokhono na.
+        // Instant range-e scale: fast manush ~0.5s, slow/attitude/busy
+        // ~1.5s — sobar delay alada thake, keu 1.5s-er beshi na.
+        delay80 = 450 + Math.min(1050, delay80 / 6);
         const userHist80 = history.filter((h) => !h.fromAi).map((h) => h.body || "");
         const lowRe80 = /^\s*(hm|hmm|accha|ok|okay|হুম|আচ্ছা)\s*[.!?]*\s*$/i;
         let lowStreak80 = lowValue80 ? 1 : 0;
         for (let k = userHist80.length - 1; k >= 0 && lowRe80.test(userHist80[k]); k--) lowStreak80++;
-        const recentHostile80 = userHist80.slice(-4).some((b) => AI_HOSTILE_RE.test(b.toLowerCase()));
+        const recentHostile80 = userHist80.slice(-4).some((x) => AI_HOSTILE_RE.test(x.toLowerCase()));
         // v81 ghost khub rare: por por 6+ low-value + kom chance.
         aiGhosted = lowValue80 && lowStreak80 >= 6 && history.length >= 8 &&
           !recentHostile80 && roll80 < 12;
-        // Seen delay: keu age seen kore onek pore reply, keu reply-r
-        // thik age seen kore.
         aiSeenMs = Math.round(delay80 * (trait80 === "attitude"
           ? 0.05 + (seedHash("seen80:" + other.username + ":" + t) % 25) / 100
           : 0.15 + (seedHash("seen80:" + other.username + ":" + t) % 70) / 100));
-        await db.prepare("UPDATE messages SET is_read=1, read_at=? WHERE id=?").bind(t + aiSeenMs, id).run();
         if (!aiGhosted) {
-          const fr82 = await db.prepare(
-            "SELECT status FROM friendships WHERE ((requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?)) AND status='accepted'")
-            .bind(me.id, other.id, other.id, me.id).first();
           const friendly82 = history.filter((h) => !h.fromAi && !AI_HOSTILE_RE.test((h.body || "").toLowerCase())).length;
           const rel82 = { friend: !!fr82, close: !!fr82 && friendly82 >= 10 };
-          const plan80 = aiProfileReplyPlan(other, body, history, me.display_name, rel82);
+          const plan80 = aiProfileReplyPlan(other, aiInput, history, me.display_name, rel82);
           if (plan80.action === "seen") { // meye seen kore reply dilo na
             aiGhosted = true;
-            return json({ message: shapeMsg(row, []), aiReply, aiReply2, aiTypingMs, aiReplyDelayMs, aiSeenMs, aiGhosted, aiBlocked }, 201);
-          }
-          if (plan80.action === "block") { // sotti block: prefs-e boshe gelo
-            aiBlocked = true;
-            await db.prepare(`INSERT INTO conversation_prefs(user_id,other_id,muted,archived,blocked,updated_at) VALUES(?,?,0,0,1,?)
-              ON CONFLICT(user_id,other_id) DO UPDATE SET blocked=1, updated_at=excluded.updated_at`)
-              .bind(other.id, me.id, t).run();
-          }
-          const replyBody = plan80.body;
-          aiTypingMs = Math.max(400, Math.min(3800,
-            300 + replyBody.length * hp.typingMsPerChar + (seedHash(replyBody + "|type|" + t) % 500)));
-          aiReplyDelayMs = Math.round(Math.max(aiTypingMs + 300, delay80));
-          const rid = uid(), rt = t + aiReplyDelayMs;
-          await db.prepare("INSERT INTO messages(id,sender_id,receiver_id,body,is_read,created_at) VALUES(?,?,?,?,0,?)")
-            .bind(rid, other.id, me.id, replyBody, rt).run();
-          const rrow = await db.prepare(`${MSG_SELECT} WHERE m.id=?`).bind(rid).first();
-          aiReply = shapeMsg(rrow, []);
-          // v81 double-text random na — sudhu plan followUp thakle
-          // (ekhn plan followUp dey na, tai ekta coherent reply-i).
-          if (plan80.followUp && !AI_HOSTILE_RE.test(body.toLowerCase())) {
-            const follow80 = plan80.followUp;
-            const rid2 = uid(), rt2 = rt + 1400 + (roll80 * 37) % 2600;
-            await db.prepare("INSERT INTO messages(id,sender_id,receiver_id,body,is_read,created_at) VALUES(?,?,?,?,0,?)")
-              .bind(rid2, other.id, me.id, follow80, rt2).run();
-            const rrow2 = await db.prepare(`${MSG_SELECT} WHERE m.id=?`).bind(rid2).first();
-            aiReply2 = shapeMsg(rrow2, []);
+          } else {
+            if (plan80.action === "block") { // sotti block: prefs-e boshe gelo
+              aiBlocked = true;
+              stmts.push(db.prepare(`INSERT INTO conversation_prefs(user_id,other_id,muted,archived,blocked,updated_at) VALUES(?,?,0,0,1,?)
+                ON CONFLICT(user_id,other_id) DO UPDATE SET blocked=1, updated_at=excluded.updated_at`)
+                .bind(other.id, me.id, t));
+            }
+            const replyBody = plan80.body;
+            aiTypingMs = Math.round(Math.max(400, Math.min(1150,
+              350 + replyBody.length * 6 + (seedHash(replyBody + "|type|" + other.username) % 650))));
+            aiReplyDelayMs = Math.round(Math.max(450, Math.min(1500, delay80)));
+            aiTypingMs = Math.min(aiTypingMs, aiReplyDelayMs);
+            const rid = "ai-reply-" + id, rt = t + aiReplyDelayMs;
+            stmts.push(db.prepare("INSERT OR IGNORE INTO messages(id,sender_id,receiver_id,body,is_read,created_at) VALUES(?,?,?,?,0,?)")
+              .bind(rid, other.id, me.id, replyBody, rt));
+            aiReply = shapeMsg({ id: rid, sender_id: other.id, receiver_id: me.id, body: replyBody,
+              photo_id: null, reply_to_id: null, is_read: 0, read_at: null, unsent_at: null, created_at: rt }, []);
+            if (plan80.followUp && !AI_HOSTILE_RE.test(aiInput.toLowerCase())) {
+              const rid2 = "ai-reply2-" + id, rt2 = rt + 900 + (roll80 * 37) % 900;
+              stmts.push(db.prepare("INSERT OR IGNORE INTO messages(id,sender_id,receiver_id,body,is_read,created_at) VALUES(?,?,?,?,0,?)")
+                .bind(rid2, other.id, me.id, plan80.followUp, rt2));
+              aiReply2 = shapeMsg({ id: rid2, sender_id: other.id, receiver_id: me.id, body: plan80.followUp,
+                photo_id: null, reply_to_id: null, is_read: 0, read_at: null, unsent_at: null, created_at: rt2 }, []);
+            }
           }
         }
       }
+      // v97: user message + AI reply + ancillary sob EK batch write-e
+      // (age 4ta sequential write + re-select). Batch timeout hole
+      // client eki clientMsgId diye retry kore, INSERT OR IGNORE-e
+      // duplicate hoy na. AI seen-o insert-ei boshe (alada UPDATE na).
+      const seenAt = other.is_ai ? t + aiSeenMs : null;
+      await withTimeout(db.batch([
+        db.prepare("INSERT OR IGNORE INTO messages(id,sender_id,receiver_id,body,is_read,read_at,created_at,photo_id,reply_to_id) VALUES(?,?,?,?,?,?,?,?,?)")
+          .bind(id, me.id, other.id, body, seenAt ? 1 : 0, seenAt, t, photoId, replyToId),
+        ...stmts,
+        db.prepare("UPDATE conversation_prefs SET archived=0 WHERE archived=1 AND ((user_id=? AND other_id=?) OR (user_id=? AND other_id=?))")
+          .bind(me.id, other.id, other.id, me.id),
+        db.prepare("DELETE FROM chat_typing WHERE user_id=? AND other_id=?").bind(me.id, other.id),
+      ]), 8000);
+      const row = { id, sender_id: me.id, receiver_id: other.id, body, photo_id: photoId,
+        reply_to_id: replyToId, reply_body: replyTarget ? replyTarget.body : null,
+        reply_photo: replyTarget ? replyTarget.photo_id : null,
+        reply_sender: replyTarget ? replyTarget.sender_id : null,
+        reply_unsent: replyTarget ? replyTarget.unsent_at : null,
+        is_read: seenAt ? 1 : 0, read_at: seenAt, unsent_at: null, created_at: t };
       return json({ message: shapeMsg(row, []), aiReply, aiReply2, aiTypingMs, aiReplyDelayMs, aiSeenMs, aiGhosted, aiBlocked }, 201);
     }
   }

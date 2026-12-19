@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 96;
+const APP_VERSION = 97;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -131,11 +131,14 @@ async function api(path, opts = {}) {
   return data;
 }
 const postJson = async (path, body, method = "POST") => {
-  // v92 login fix + v96 chat remove: auth/delete 3 attempt, backoff,
-  // lomba timeout — D1 write slow/hang holeo remove atkabe na.
+  // v92 login fix + v96 chat remove + v97 AI reply: auth/delete/
+  // message-send 3 attempt, backoff, lomba timeout — D1 write slow
+  // hole message abort hoye AI reply hariye jabe na (clientMsgId
+  // idempotent, retry-te duplicate na).
   const isAuth = path.startsWith("/api/auth/");
   const isDelete = path.includes("/delete-chat") || path.startsWith("/api/messages/delete/");
-  const retryable = isAuth || isDelete;
+  const isMsgSend = /^\/api\/messages\/[^/]+$/.test(path);
+  const retryable = isAuth || isDelete || isMsgSend;
   const attempts = retryable ? 3 : 1;
   let lastErr;
   for (let i = 0; i < attempts; i++) {
@@ -3591,11 +3594,14 @@ async function viewChat(view, userId) {
     input.value += b.dataset.emoji; paintSend(); input.focus();
   });
   const sendMessage = async (payload, optimistic) => {
+    // v97: idempotent send — retry/queue flush-e duplicate na.
+    if (!payload.clientMsgId)
+      payload.clientMsgId = "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
     const temp = { id: "tmp-" + Date.now(), fromMe: true, body: optimistic.body || "",
       photoId: optimistic.photoId || null, replyTo: replyTo ? { id: replyTo.id, body: replyTo.body, photoId: replyTo.photoId, fromMe: replyTo.fromMe } : null,
       reactions: [], readAt: null, unsent: false, createdAt: Date.now() };
     messages.push(temp); renderAll(true);
-    if (!navigator.onLine && !payload.photoId) { // v87 offline queue (message)
+    if (!navigator.onLine) { // v87 offline queue (message)
       queueOffline(`/api/messages/${userId}`, payload, "message");
       return;
     }
@@ -3610,7 +3616,7 @@ async function viewChat(view, userId) {
       if (aiSeenMs) setTimeout(() => poll().catch(() => {}), Math.min(aiSeenMs + 300, 120000));
       if (aiGhosted) { /* seen kore reply dilo na — manusher motoi */ }
       else if (aiReply) {
-        const delay = Math.max(450, aiReplyDelayMs || aiTypingMs || 900);
+        const delay = Math.min(1500, Math.max(450, aiReplyDelayMs || aiTypingMs || 900));
         const typingFor = Math.min(delay, Math.max(450, aiTypingMs || 900));
         setTimeout(() => { typingShown = true; renderAll(true); }, Math.max(0, delay - typingFor));
         setTimeout(() => { typingShown = false;
@@ -3621,8 +3627,16 @@ async function viewChat(view, userId) {
           renderAll(true); }, delay + Math.max(600, aiReply2.createdAt - aiReply.createdAt));
       }
     } catch (err) {
-      messages = messages.filter((m) => m.id !== temp.id); renderAll(false);
-      toast(err.message); throw err;
+      // v97: server slow/error hole message hariye jabe na — screen-e
+      // thakbe, queue theke auto retry hobe (eki clientMsgId), AI
+      // reply poll-e eshe jabe. Blocked hole queue na, sotti error.
+      if (/blocked|message this person/i.test(err.message)) {
+        messages = messages.filter((m) => m.id !== temp.id); renderAll(false);
+        toast(err.message); throw err;
+      }
+      queueOffline(`/api/messages/${userId}`, payload, "message", true);
+      toast("Network slow — message queue-te ase, auto jabe");
+      setTimeout(() => flushOfflineQueue().then(() => poll().catch(() => {})), 4000);
     }
   };
   document.getElementById("chat-photo").onchange = async (e) => {

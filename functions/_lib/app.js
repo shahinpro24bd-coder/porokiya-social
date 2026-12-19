@@ -1148,7 +1148,7 @@ async function route(req, env, url, method, seg) {
       const b = await bodyJson(req);
       const hostUrl = clean(b.url, 300), caption = clean(b.caption, 500);
       const uploadKey = /^[A-Za-z0-9-]{8,64}$/.test(String(b.uploadId || "")) ? String(b.uploadId) : "";
-      if (!/^https:\/\/(files\.catbox\.moe|pomf2\.lain\.la\/f)\/[A-Za-z0-9._-]+\.(mp4|webm)$/.test(hostUrl))
+      if (!/^https:\/\/(files\.catbox\.moe|pomf2\.lain\.la\/f|u\.pone\.rs)\/[A-Za-z0-9._-]+\.(mp4|webm)$/.test(hostUrl))
         return err(400, "That video link is not from the supported upload host.");
       if (!(await rateLimit(env, `reelupload:${me.id}`, 60, 3600)))
         return err(429, "Upload limit reached. Try later.");
@@ -1178,17 +1178,22 @@ async function route(req, env, url, method, seg) {
       return err(400, "Only MP4 or WebM videos can be uploaded. MOV and other formats may not play — convert to MP4 first.");
     if (!req.body) return err(400, "Choose a video file first.");
     // Multi-host fallback (client re-sends file per attempt, same upload-id):
-    // catbox = permanent direct; lain = indefinite direct (verified live).
-    // Excluded: uguu 3h, litterbox 72h, qu.ax referer-gated, 0x0 disabled.
+    // pone = permanent direct 1GB (6MB live-verified 2026-12-19, range OK);
+    // lain = indefinite direct (6MB verified); catbox = permanent but 520s.
+    // Excluded: uguu 3h, litterbox 72h, qu.ax referer-gated, 0x0 disabled,
+    // fileditch hotlink paid, IPFS/Archive/PeerTube need account/key.
     const HOSTS = {
       catbox: { url: "https://catbox.moe/user/api.php", fields: [["reqtype", "fileupload"]],
         fileField: "fileToUpload",
         parse: (t) => (/^https:\/\/files\.catbox\.moe\/[A-Za-z0-9._-]+\.(mp4|webm)$/.test(t) ? t : "") },
+      pone: { url: "https://pone.rs/upload.php", fields: [], fileField: "files[]",
+        parse: (t) => { try { const u = JSON.parse(t)?.files?.[0]?.url || "";
+          return /^https:\/\/u\.pone\.rs\/[A-Za-z0-9._-]+\.(mp4|webm)$/.test(u) ? u : ""; } catch { return ""; } } },
       lain: { url: "https://pomf.lain.la/upload.php", fields: [], fileField: "files[]",
         parse: (t) => { try { const u = JSON.parse(t)?.files?.[0]?.url || "";
           return /^https:\/\/pomf2\.lain\.la\/f\/[A-Za-z0-9._-]+\.(mp4|webm)$/.test(u) ? u : ""; } catch { return ""; } } },
     };
-    const host = HOSTS[String(req.headers.get("x-upload-host") || "catbox").toLowerCase()] || HOSTS.catbox;
+    const host = HOSTS[String(req.headers.get("x-upload-host") || "pone").toLowerCase()] || HOSTS.pone;
     // Peek only the first bytes for the magic check, then stream the rest.
     const reader = req.body.getReader();
     const headChunks = []; let headLen = 0;

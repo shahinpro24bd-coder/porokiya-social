@@ -1718,7 +1718,7 @@ function openUploadReel(onDone) {
     const caption = bd.querySelector("#upload-caption").value.trim();
     const uploadId = (crypto.randomUUID ? crypto.randomUUID() :
       "up-" + Date.now() + "-" + Math.random().toString(16).slice(2));
-    const HOST_CHAIN = ["catbox", "lain", "catbox"]; // fallback hosts, same upload-id
+    const HOST_CHAIN = ["pone", "lain", "catbox", "pone"]; // fallback hosts, same upload-id
     const stageErrors = [];
     let attempt = 0;
     const sendOnce = () => {

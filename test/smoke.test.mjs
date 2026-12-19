@@ -768,11 +768,11 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: _headers no-cache shell/code + SW v45/assets v45",
+check("cache: _headers no-cache shell/code + SW v46/assets v46",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v45") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=45"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v46") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=46"));
 check("sw update: check on load/visible + guarded controllerchange reload",
   appJs.includes("hadController") && appJs.includes("dnjbook-sw-reload") &&
   appJs.includes("visibilitychange") && appJs.includes("reg.update()"));
@@ -814,7 +814,7 @@ env.__fetch = async (url, opts) => {
 };
 const kvBefore = kvStore.size;
 r = await call("POST", "/api/reels/upload", { cookie: rinaC, raw: uploadRaw(mp4Bytes),
-  headers: uploadHeaders("my clip.mp4", "amar video", { "x-upload-id": "test-upload-1" }) });
+  headers: uploadHeaders("my clip.mp4", "amar video", { "x-upload-id": "test-upload-1", "x-upload-host": "catbox" }) });
 check("member upload succeeds via external host", r.status === 201 && r.data.reel.kind === "video" &&
   r.data.reel.embedUrl === "https://files.catbox.moe/abc123.mp4", JSON.stringify(r.data));
 check("upload creator = uploader + caption saved", r.data.reel.creatorName === "Rina Akter" &&
@@ -851,7 +851,7 @@ r = await call("POST", "/api/reels/upload", { cookie: rinaC,
 check("oversize declared length rejected 413", r.status === 413 && /50MB/.test(r.data.error), JSON.stringify(r.data));
 env.__fetch = async () => { throw new Error("offline in tests"); };
 r = await call("POST", "/api/reels/upload", { cookie: rinaC, raw: uploadRaw(mp4Bytes),
-  headers: uploadHeaders("my clip.mp4", "amar video", { "x-upload-id": "test-upload-1" }) });
+  headers: uploadHeaders("my clip.mp4", "amar video", { "x-upload-id": "test-upload-1", "x-upload-host": "catbox" }) });
 check("auto-retry duplicate upload-id returns same reel, no dupe row",
   r.status === 200 && r.data.duplicate === true &&
   sqlite.prepare("SELECT COUNT(*) AS n FROM reels WHERE embed_url=?").get("https://files.catbox.moe/abc123.mp4").n === 1,
@@ -886,10 +886,20 @@ env.__fetch = async () => new Response("bad", { status: 520 });
 r = await call("POST", "/api/reels/upload", { cookie: rinaC, raw: uploadRaw(mp4Bytes),
   headers: uploadHeaders("x.mp4", "", { "x-upload-host": "lain" }) });
 check("lain 520 = 502 stage for client fallback", r.status === 502 && /520/.test(r.data.error), JSON.stringify(r.data));
+let poneSeen = null;
+env.__fetch = async (url, opts) => { poneSeen = { url, isStream: !!opts.body?.getReader };
+  return new Response(JSON.stringify({ success: true, files: [{ url: "https://u.pone.rs/pone123.mp4" }] }), { status: 200 }); };
+r = await call("POST", "/api/reels/upload", { cookie: rinaC, raw: uploadRaw(mp4Bytes),
+  headers: uploadHeaders("pone.mp4", "pone cap", { "x-upload-host": "pone", "x-upload-id": "test-pone-1" }) });
+check("pone upload success + zero KV", r.status === 201 && r.data.reel.embedUrl === "https://u.pone.rs/pone123.mp4" &&
+  poneSeen.url === "https://pone.rs/upload.php" && poneSeen.isStream && kvStore.size === kvBefore, JSON.stringify(r.data));
+r = await call("POST", "/api/reels/upload/register", { cookie: rinaC,
+  body: { url: "https://u.pone.rs/reg123.mp4", caption: "pone reg", uploadId: "test-register-pone" } });
+check("register pone URL allowed", r.status === 201, JSON.stringify(r.data));
 check("upload UI: member Upload button + sheet + progress",
   appJs.includes('id="upload-reel-btn"') && appJs.includes("openUploadReel") &&
   appJs.includes("/api/reels/upload") && appJs.includes("xhr.upload.onprogress") &&
-  appJs.includes("trying another server automatically") && appJs.includes('HOST_CHAIN = ["catbox", "lain", "catbox"]') && appJs.includes("X-Upload-Host") && appJs.includes("X-Upload-Id") &&
+  appJs.includes("trying another server automatically") && appJs.includes('HOST_CHAIN = ["pone", "lain", "catbox", "pone"]') && appJs.includes("X-Upload-Host") && appJs.includes("X-Upload-Id") &&
   appJs.includes("xhr.send(f)") && appJs.includes("saving on video server") &&
   appJs.includes('accept="video/mp4,video/webm,.mp4,.webm"') &&
   cssText.includes(".upload-progress span{"));

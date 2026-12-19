@@ -116,7 +116,9 @@ CREATE TABLE IF NOT EXISTS messages (
   photo_id TEXT,
   reply_to_id TEXT,
   read_at INTEGER,
-  unsent_at INTEGER
+  unsent_at INTEGER,
+  deleted_by_sender INTEGER NOT NULL DEFAULT 0,
+  deleted_by_receiver INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_messages_pair ON messages(sender_id, receiver_id, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_messages_receiver ON messages(receiver_id, is_read, created_at DESC);

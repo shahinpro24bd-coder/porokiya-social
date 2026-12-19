@@ -704,8 +704,9 @@ async function refreshBadges() {
       } catch {}
       showSystemNotification("dnjbook", body, "/notifications");
     }
-    if (newM && page === "messages") route();
-    if (newN && page === "notifications") route();
+    // v84 stable inbox: kokhono full route() rerender na (flash) —
+    // inbox nijer list in-place refresh kore signature bodlalei.
+    if (newM && page === "messages" && window.__inboxRefresh) window.__inboxRefresh();
   } catch {}
 }
 function fetchSuggestions() {
@@ -3049,7 +3050,12 @@ async function viewMessages(view) {
     </div></div>`;
   const list = document.getElementById("inbox-list");
   document.getElementById("inbox-new").onclick = openNewMessageSheet;
+  let lastListSig = "";
   const renderList = () => {
+    const sig = filter + "|" + query + "|" + JSON.stringify(d.conversations.map((c) =>
+      [c.user.id, c.lastAt, c.lastBody, c.unread, c.typing, c.user.online, c.muted, c.archived, c.blocked]));
+    if (sig === lastListSig) return; // same data = no DOM touch, no flash
+    lastListSig = sig;
     const rows = d.conversations.filter((c) =>
       (filter === "archived" ? c.archived : !c.archived) &&
       (filter !== "unread" || c.unread > 0) &&
@@ -3093,11 +3099,19 @@ async function viewMessages(view) {
     view.querySelectorAll("[data-filter]").forEach((x) => x.classList.toggle("active", x === b));
     if (loaded) renderList();
   });
-  try {
-    d = await api("/api/messages/conversations");
+  const loadConvos = async () => {
+    const nd = await api("/api/messages/conversations");
+    d = nd; loaded = true;
     unreadM = d.conversations.reduce((a, c) => a + (c.unread || 0), 0); updateBadges();
-    loaded = true;
     if (document.getElementById("inbox-list") === list) renderList();
+  };
+  window.__inboxRefresh = () => { if (document.getElementById("inbox-list") === list) loadConvos().catch(() => {}); };
+  if (chatTimer) clearInterval(chatTimer);
+  chatTimer = setInterval(() => {
+    if (!document.hidden && document.getElementById("inbox-list") === list) loadConvos().catch(() => {});
+  }, 10000);
+  try {
+    await loadConvos();
   } catch (e) {
     if (/log in/i.test(e.message)) throw e;
     if (document.getElementById("inbox-list") === list) {
@@ -3223,7 +3237,7 @@ async function viewChat(view, userId) {
       ${!m.fromMe ? `<span class="msg-ava">${groupedNext ? "" : avatarHtml(other)}</span>` : ""}
       <div class="msg ${m.fromMe ? "mine" : ""} ${m.unsent ? "unsent" : ""} ${m.photoId && !m.body && !m.unsent ? "photo-only" : ""}"
         title="${new Date(m.createdAt).toLocaleString()}">${inner}${reacts}</div>
-      ${m.unsent ? "" : `<button type="button" class="msg-act-btn" data-act-for="${m.id}" aria-label="Message options">⋯</button>`}
+      <button type="button" class="msg-act-btn" data-act-for="${m.id}" aria-label="Message options" title="Message options">⋯</button>
     </div>`;
   };
   const renderAll = (forceBottom) => {
@@ -3254,13 +3268,14 @@ async function viewChat(view, userId) {
   };
   const openMsgActions = (msgId) => {
     const m = messages.find((x) => x.id === msgId);
-    if (!m || m.unsent) return;
+    if (!m) return;
     const root = overlayRoot();
     root.innerHTML = `<div class="fb-backdrop"><div class="fb-sheet chat-sheet" role="dialog" aria-label="Message options">
       <div class="msg-react-bar">${REACTIONS.map((r) =>
         `<button type="button" data-react="${r.type}" aria-label="${r.label}">${r.emoji}</button>`).join("")}</div>
-      <button type="button" class="sheet-item" data-act="reply">↩️ Reply</button>
-      ${m.fromMe ? `<button type="button" class="sheet-item danger" data-act="unsend">🗑️ Unsend</button>` : ""}
+      ${m.unsent ? "" : `<button type="button" class="sheet-item" data-act="reply">↩️ Reply</button>`}
+      ${m.fromMe && !m.unsent ? `<button type="button" class="sheet-item danger" data-act="delete-everyone">🗑️ Remove for everyone</button>` : ""}
+      <button type="button" class="sheet-item danger" data-act="delete-me">🗑️ Remove for me</button>
       <button type="button" class="sheet-item" data-act="cancel">Cancel</button>
     </div></div>`;
     document.body.classList.add("overlay-open");
@@ -3273,12 +3288,29 @@ async function viewChat(view, userId) {
       } catch (e) { toast(e.message); }
     });
     root.querySelectorAll("[data-act]").forEach((b) => b.onclick = async () => {
-      closeOverlay();
-      if (b.dataset.act === "reply") setReply(m);
-      if (b.dataset.act === "unsend") {
-        try { await postJson(`/api/messages/unsend/${msgId}`, {});
-          m.unsent = true; m.body = ""; m.photoId = null; m.reactions = []; renderAll(false); toast("Message unsent"); }
-        catch (e) { toast(e.message); }
+      const act = b.dataset.act;
+      if (act === "cancel") { closeOverlay(); return; }
+      if (act === "reply") { closeOverlay(); setReply(m); return; }
+      if (act === "delete-me" || act === "delete-everyone") {
+        const everyone = act === "delete-everyone";
+        // Confirm sheet: bhul kore remove na hoy.
+        root.innerHTML = `<div class="fb-backdrop"><div class="fb-sheet chat-sheet" role="dialog" aria-label="Remove message">
+          <div class="sheet-head"><div><b>Remove message?</b><div class="meta">${everyone
+            ? "Everyone will see that a message was removed."
+            : "This message will be removed only for you."}</div></div></div>
+          <button type="button" class="sheet-item danger" data-confirm="yes">🗑️ ${everyone ? "Remove for everyone" : "Remove for me"}</button>
+          <button type="button" class="sheet-item" data-confirm="no">Cancel</button></div></div>`;
+        root.querySelector(".fb-backdrop").onclick = (e) => { if (e.target === e.currentTarget) closeOverlay(); };
+        root.querySelectorAll("[data-confirm]").forEach((c) => c.onclick = async () => {
+          closeOverlay();
+          if (c.dataset.confirm !== "yes") return;
+          try {
+            await postJson(`/api/messages/delete/${msgId}`, { scope: everyone ? "everyone" : "me" });
+            if (everyone) { m.unsent = true; m.body = ""; m.photoId = null; m.reactions = []; }
+            else messages = messages.filter((x) => x.id !== msgId);
+            renderAll(false); toast(everyone ? "Message removed for everyone" : "Message removed");
+          } catch (e) { toast(e.message); }
+        });
       }
     });
   };
@@ -3317,15 +3349,32 @@ async function viewChat(view, userId) {
     input.placeholder = prefs.blocked ? "You blocked this person" : blockedByThem ? "You can't message this person" : "Aa";
     sendBtn.disabled = blocked;
   };
+  let lastHeadSig = "", lastMsgSig = "";
+  const msgSig = (arr, typing) => JSON.stringify(arr.map((m) =>
+    [m.id, m.body, m.photoId, m.unsent, m.reactions, m.replyTo && m.replyTo.id])) + "|" + typing;
   const poll = async () => {
     if (document.hidden && !first) return;
     const d = await api(`/api/messages/${userId}?sync=1`);
     other = d.user; prefs = d.prefs; blockedByThem = d.blockedByThem;
-    const changed = JSON.stringify(d.messages) !== JSON.stringify(messages) || d.typing !== typingShown;
+    const headSig = JSON.stringify([other.id, other.displayName, other.online, other.avatarUrl,
+      other.avatarPhotoId, prefs.muted, prefs.blocked, blockedByThem]);
+    const sig = msgSig(d.messages, d.typing);
+    const changed = sig !== lastMsgSig;
     messages = d.messages; typingShown = d.typing;
-    if (first) { paintHead(); paintComposerState(); first = false; updateBadges(); renderAll(true); return; }
-    paintHead();
-    if (changed) renderAll(false);
+    if (first) { lastHeadSig = headSig; lastMsgSig = sig; paintHead(); paintComposerState();
+      first = false; updateBadges(); renderAll(true); return; }
+    if (headSig !== lastHeadSig) { lastHeadSig = headSig; paintHead(); paintComposerState(); }
+    if (changed) { lastMsgSig = sig; renderAll(false); }
+    else { // seen tick sudhu in-place, full rerender/flash na
+      const lastMine = [...messages].reverse().find((m) => m.fromMe && !m.unsent);
+      const seenEl = box.querySelector(".seen-line");
+      if (seenEl && lastMine) {
+        const txt = lastMine.readAt
+          ? "✓✓ Seen " + new Date(lastMine.readAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+          : "✓ Sent";
+        if (seenEl.textContent !== txt) seenEl.textContent = txt;
+      }
+    }
   };
   await poll();
   chatTimer = setInterval(() => poll().catch(() => {}), 2500);

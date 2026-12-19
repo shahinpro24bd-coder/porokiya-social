@@ -176,3 +176,8 @@ seen kore reply-i dey na, keu block warning diye repeat-e sotti
 block kore dey (conversation_prefs-e blocked boshe, pore ar message
 jay na), keu attitude jhogra kore. Bucket prottek profile-er jonno
 fixed. Close friend-er moja gali ar sorry-te seen/block na.
+
+
+## Message remove + rag seen/block (v84)
+- Every message row always shows a visible ⋯ button (mobile too, no hover needed); long-press/right-click also opens options. Own message: **Remove for everyone** + **Remove for me**; other's message: **Remove for me**. Both ask confirm first. Remove-for-me hides it only from your chat/list/unread; remove-for-everyone clears body/photo for both sides.
+- Rag rule: AI never announces whether its anger decreased ("rag komse" phrases removed). After unresolved gali/insult without sorry, neutral messages get **seen with no reply** from some AI, or a **block warning then real block** from others. Sorry before block still gets maf.

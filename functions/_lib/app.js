@@ -2447,7 +2447,7 @@ function aiEmotionReply(user, message, history, trait, lang, rel, genderAction =
       ? s(["hm thik ase, oporichito hoye ar gali dio na 😤", "accha maf korlam, kintu chini na tomake, ar emon koiro na"],
           ["হুম ঠিক আছে, অপরিচিত হয়ে আর গালি দিও না 😤", "আচ্ছা মাফ করলাম, কিন্তু চিনি না তোমাকে, আর এমন কইরো না"])
       : (recentHostile || lastWasHostile)
-      ? s(["hm thik ase, ar emon bolba na 😤", "accha maf korlam, ar bolba na kintu", "hm, rag komlo. ar emon koiro na"],
+      ? s(["hm thik ase, ar emon bolba na 😤", "accha maf korlam, ar bolba na kintu", "maf korlam, ar emon koiro na"],
           ["হুম ঠিক আছে, আর এমন বলবা না 😤", "আচ্ছা মাফ করলাম, আর বলবা না কিন্তু"])
       : s(["accha thik ase 🙂", "hm, bepar na"], ["আচ্ছা ঠিক আছে 🙂", "হুম, ব্যাপার না"]);
   // "gali dio na" bolle gali na, thanda reply.
@@ -2651,10 +2651,10 @@ function aiEmotionReply(user, message, history, trait, lang, rel, genderAction =
        message.trim().length <= 30)) {
     const pron = aiPronounOf((history[unresolvedAt] || {}).body || "");
     if (pron === "tui")
-      return s(["hm bol, rag komse na ekhono 😤 age sorry bol", "age sorry bol, tarpor kotha", "gali diye ekhn hai? age sorry bol, naile block 😤"],
-        ["হুম বল, রাগ কমে নাই এখনো 😤 আগে সরি বল", "আগে সরি বল, তারপর কথা", "গালি দিয়ে এখন হাই? আগে সরি বল, নাইলে ব্লক 😤"]);
-    return s(["hm bolo, rag komse na ekhono 😤 age sorry bolo", "age sorry bolo, tarpor kotha", "gali diye ekhn hai? age sorry bolo 😤"],
-      ["হুম বলো, রাগ কমে নাই এখনো 😤 আগে সরি বলো", "আগে সরি বলো, তারপর কথা", "গালি দিয়ে এখন হাই? আগে সরি বলো 😤"]);
+      return s(["age sorry bol, naile seen kore chere dibo 😤", "age sorry bol, tarpor kotha", "gali diye ekhn hai? age sorry bol, naile block 😤"],
+        ["আগে সরি বল, নাইলে সিন করে ছেড়ে দিবো 😤", "আগে সরি বল, তারপর কথা", "গালি দিয়ে এখন হাই? আগে সরি বল, নাইলে ব্লক 😤"]);
+    return s(["age sorry bolo, naile seen kore chere dibo 😤", "age sorry bolo, tarpor kotha", "gali diye ekhn hai? age sorry bolo 😤"],
+      ["আগে সরি বলো, নাইলে সিন করে ছেড়ে দিবো 😤", "আগে সরি বলো, তারপর কথা", "গালি দিয়ে এখন হাই? আগে সরি বলো 😤"]);
   }
   // Prem/valobasha: love/flirt/crush/breakup — attitude girl-er
   // "amar bf ase", friendly norom lojja + prosno back, breakup-e
@@ -2760,9 +2760,8 @@ function aiProfileReplyRaw(user, message, history = [], senderName = "", rel = n
       message + "|" + user.username + "|arrogant") + base;
   // Purano gali unresolved + substantive prosno: rag-o thake, direct
   // uttor-o age — sorry na bolle bhalo behave na, uttor bhul-o na.
-  if (!honest && aiUnresolvedHostile(history) >= 0 && !AI_APOLOGY_RE.test(m))
-    base = (lang === "bn" ? "রাগ কমে নাই কিন্তু 😤 " : "rag komse na kintu 😤 ") +
-      base.charAt(0).toLowerCase() + base.slice(1);
+  // v84: rag thakle "rag komse ki na" nije bole na — plan layer-e
+  // seen kore chere dey nahole block dey, sorry na bolle.
   return base;
 }
 // v81 COHERENCE wrapper (owner: "ulta palta kotha koy", "proshner
@@ -2771,7 +2770,33 @@ function aiProfileReplyRaw(user, message, history = [], senderName = "", rel = n
 // dialect/typo/memory/interest injection, NO fragment cut, NO dry
 // reply diye substantive kotha ignore, double/emoji-only khub kom.
 // Human thake: per-person slang/emoji/laugh/mood + timing layer.
+// v84 RAG rule (owner: "AI rag kore nijei bole rag komse ki na -
+// chai na. Rag hole seen kore chere dibe nahole block dibe"):
+// unresolved gali + sorry na -> neutral message-e keu seen kore
+// reply-i dey na, keu block warning diye porer bar sotti block.
+// Sorry bolle (block-er age) maf. "Rag komse" phrase kokhono na.
+function aiRagAction(user, message, history = []) {
+  const m = " " + String(message || "").toLowerCase().trim() + " ";
+  if (AI_APOLOGY_RE.test(m) || AI_HOSTILE_RE.test(m)) return null;
+  const at = aiUnresolvedHostile(history);
+  if (at < 0) return null;
+  const neutrals = history.slice(at + 1).filter((h) => !h.fromAi &&
+    !AI_HOSTILE_RE.test((h.body || "").toLowerCase()) &&
+    !AI_APOLOGY_RE.test((h.body || "").toLowerCase())).length;
+  const bucket = seedHash("rag84:" + user.username) % 100;
+  if (bucket < 55) return "seen";
+  return neutrals >= 1 ? "block" : "warning";
+}
 function aiProfileReplyPlan(user, message, history = [], senderName = "", rel = null) {
+  const ragAction = aiRagAction(user, message, history);
+  if (ragAction === "seen") return { body: null, followUp: null, mood: "rag", action: "seen" };
+  if (ragAction === "block" || ragAction === "warning") {
+    const bn84 = aiChatLang(message) === "bn";
+    return { body: ragAction === "block"
+        ? (bn84 ? "ব্লক করে দিলাম, আর মেসেজ দিও না 😤" : "block kore dilam, ar msg dio na 😤")
+        : (bn84 ? "সরি না বললে ব্লক করে দিবো, শেষ সতর্ক 😤" : "sorry na bolle block kore dibo, last warning 😤"),
+      followUp: null, mood: "rag", action: ragAction === "block" ? "block" : "warning" };
+  }
   // v83 female mess: keu seen kore reply dey na, keu repeat-e block.
   const genderAction = aiFemaleMessAction(user, message, history, rel);
   if (genderAction === "seen") return { body: null, followUp: null, mood: "rag", action: "seen" };
@@ -2905,7 +2930,7 @@ const SCHEMA = [
  "CREATE INDEX IF NOT EXISTS idx_reel_comments_reel ON reel_comments(reel_id, created_at ASC)"
 ];
 let schemaDone = false;
-const SCHEMA_VERSION = "73";
+const SCHEMA_VERSION = "84"; // v84: message delete-for-me columns
 // Columns added after launch. NEVER trust the marker alone: a previous
 // deploy wrote marker 70 while comments.parent_id was still missing on
 // the live DB (ALTER errors were swallowed), so every comment query
@@ -2934,6 +2959,8 @@ const MIGRATED_COLUMNS = [
   ["messages", "reply_to_id", "ALTER TABLE messages ADD COLUMN reply_to_id TEXT"],
   ["messages", "read_at", "ALTER TABLE messages ADD COLUMN read_at INTEGER"],
   ["messages", "unsent_at", "ALTER TABLE messages ADD COLUMN unsent_at INTEGER"],
+  ["messages", "deleted_by_sender", "ALTER TABLE messages ADD COLUMN deleted_by_sender INTEGER NOT NULL DEFAULT 0"],
+  ["messages", "deleted_by_receiver", "ALTER TABLE messages ADD COLUMN deleted_by_receiver INTEGER NOT NULL DEFAULT 0"],
   ["comments", "parent_id", "ALTER TABLE comments ADD COLUMN parent_id TEXT"],
 ];
 async function ensureColumns(env) {
@@ -3110,7 +3137,7 @@ async function route(req, env, url, method, seg, ctx) {
       await db.prepare("UPDATE users SET last_seen_at=? WHERE id=?").bind(now(), me.id).run();
     }
     const unread = await db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND is_read=0").bind(me.id).first();
-    const unreadMsg = await db.prepare(`SELECT COUNT(*) AS n FROM messages m WHERE m.receiver_id=? AND m.is_read=0
+    const unreadMsg = await db.prepare(`SELECT COUNT(*) AS n FROM messages m WHERE m.receiver_id=? AND m.is_read=0 AND COALESCE(m.deleted_by_receiver,0)=0
       AND NOT EXISTS(SELECT 1 FROM conversation_prefs cp WHERE cp.user_id=? AND cp.other_id=m.sender_id AND cp.muted=1)`).bind(me.id, me.id).first();
     return json({ user: { ...publicUser(me), email: me.email }, unreadNotifications: unread.n, unreadMessages: unreadMsg.n });
   }
@@ -3595,33 +3622,47 @@ async function route(req, env, url, method, seg, ctx) {
     const rows = (await db.prepare(
       `SELECT u.id, u.username, u.display_name, u.avatar_photo_id, u.is_ai, u.avatar_url, u.last_seen_at,
          (SELECT body FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)
-          AND m.created_at <= ${now() + 2500} ORDER BY m.created_at DESC LIMIT 1) AS last_body,
+          AND m.created_at <= ${now() + 2500} AND NOT ((m.sender_id=? AND COALESCE(m.deleted_by_sender,0)=1) OR (m.receiver_id=? AND COALESCE(m.deleted_by_receiver,0)=1)) ORDER BY m.created_at DESC LIMIT 1) AS last_body,
          (SELECT photo_id FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)
-          ORDER BY m.created_at DESC LIMIT 1) AS last_photo,
+          AND NOT ((m.sender_id=? AND COALESCE(m.deleted_by_sender,0)=1) OR (m.receiver_id=? AND COALESCE(m.deleted_by_receiver,0)=1)) ORDER BY m.created_at DESC LIMIT 1) AS last_photo,
          (SELECT unsent_at FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)
-          ORDER BY m.created_at DESC LIMIT 1) AS last_unsent,
+          AND NOT ((m.sender_id=? AND COALESCE(m.deleted_by_sender,0)=1) OR (m.receiver_id=? AND COALESCE(m.deleted_by_receiver,0)=1)) ORDER BY m.created_at DESC LIMIT 1) AS last_unsent,
          (SELECT sender_id FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)
-          ORDER BY m.created_at DESC LIMIT 1) AS last_sender,
-         (SELECT MAX(created_at) FROM messages m WHERE ((m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)) AND m.created_at <= ${now() + 2500}) AS last_at,
-         (SELECT COUNT(*) FROM messages m WHERE m.sender_id=u.id AND m.receiver_id=? AND m.is_read=0 AND m.created_at <= ${now() + 2500}) AS unread,
+          AND NOT ((m.sender_id=? AND COALESCE(m.deleted_by_sender,0)=1) OR (m.receiver_id=? AND COALESCE(m.deleted_by_receiver,0)=1)) ORDER BY m.created_at DESC LIMIT 1) AS last_sender,
+         (SELECT MAX(created_at) FROM messages m WHERE ((m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)) AND m.created_at <= ${now() + 2500} AND NOT ((m.sender_id=? AND COALESCE(m.deleted_by_sender,0)=1) OR (m.receiver_id=? AND COALESCE(m.deleted_by_receiver,0)=1))) AS last_at,
+         (SELECT COUNT(*) FROM messages m WHERE m.sender_id=u.id AND m.receiver_id=? AND m.is_read=0 AND COALESCE(m.deleted_by_receiver,0)=0 AND m.created_at <= ${now() + 2500}) AS unread,
          (SELECT muted FROM conversation_prefs cp WHERE cp.user_id=? AND cp.other_id=u.id) AS muted,
          (SELECT archived FROM conversation_prefs cp WHERE cp.user_id=? AND cp.other_id=u.id) AS archived,
          (SELECT blocked FROM conversation_prefs cp WHERE cp.user_id=? AND cp.other_id=u.id) AS blocked,
          (SELECT expires_at FROM chat_typing t WHERE t.user_id=u.id AND t.other_id=?) AS typing_until
        FROM users u WHERE u.id != ? AND EXISTS(
-         SELECT 1 FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id))
+         SELECT 1 FROM messages m WHERE ((m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)) AND NOT ((m.sender_id=? AND COALESCE(m.deleted_by_sender,0)=1) OR (m.receiver_id=? AND COALESCE(m.deleted_by_receiver,0)=1)))
        ORDER BY last_at DESC LIMIT 50`)
-      .bind(me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id).all()).results;
+      .bind(...Array(30).fill(me.id)).all()).results;
     return json({ conversations: rows.map((r) => ({ user: { id: r.id, username: r.username, displayName: r.display_name, avatarPhotoId: r.avatar_photo_id || null, isAi: !!r.is_ai, avatarUrl: avatarUrlFor(r.username, r.is_ai, r.avatar_url), online: r.is_ai ? !!(aiPresenceForUsername(r.username) || {}).online : !!(r.last_seen_at && now() - r.last_seen_at < 120000) },
       lastBody: r.last_unsent ? "" : r.last_body, lastPhoto: !!r.last_photo && !r.last_unsent,
       lastUnsent: !!r.last_unsent, lastFromMe: r.last_sender === me.id,
       lastAt: r.last_at, unread: r.unread, muted: !!r.muted, archived: !!r.archived,
       blocked: !!r.blocked, typing: !!(r.typing_until && r.typing_until > now()) })) });
   }
-  // Message-level actions: /api/messages/react/:msgId, /api/messages/unsend/:msgId
-  if (method === "POST" && seg[0] === "messages" && (seg[1] === "react" || seg[1] === "unsend") && seg[2]) {
+  // Message-level actions: react / unsend / delete (v84 remove:
+  // scope "everyone" = unsend own, scope "me" = delete for me only)
+  if (method === "POST" && seg[0] === "messages" && (seg[1] === "react" || seg[1] === "unsend" || seg[1] === "delete") && seg[2]) {
     const msg = await db.prepare("SELECT * FROM messages WHERE id=?").bind(seg[2]).first();
     if (!msg || (msg.sender_id !== me.id && msg.receiver_id !== me.id)) return err(404, "Message not found");
+    if (seg[1] === "delete") {
+      const b = await bodyJson(req), scope = clean(b.scope, 10) || "me";
+      if (scope === "everyone") {
+        if (msg.sender_id !== me.id) return err(403, "You can only delete your own message for everyone");
+        if (!msg.unsent_at)
+          await db.prepare("UPDATE messages SET unsent_at=?, body='', photo_id=NULL WHERE id=?").bind(now(), msg.id).run();
+        await db.prepare("DELETE FROM message_reactions WHERE message_id=?").bind(msg.id).run();
+        return json({ ok: true, id: msg.id, deleted: true, scope });
+      }
+      const col = msg.sender_id === me.id ? "deleted_by_sender" : "deleted_by_receiver";
+      await db.prepare(`UPDATE messages SET ${col}=1 WHERE id=?`).bind(msg.id).run();
+      return json({ ok: true, id: msg.id, deleted: true, scope: "me" });
+    }
     if (seg[1] === "unsend") {
       if (msg.sender_id !== me.id) return err(403, "You can only unsend your own message");
       if (!msg.unsent_at)
@@ -3672,12 +3713,14 @@ async function route(req, env, url, method, seg, ctx) {
         rows = (await db.prepare(
           `SELECT * FROM (${MSG_SELECT} WHERE ((m.sender_id=? AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=?))
            AND m.created_at <= ?
+           AND NOT ((m.sender_id=? AND COALESCE(m.deleted_by_sender,0)=1) OR (m.receiver_id=? AND COALESCE(m.deleted_by_receiver,0)=1))
            ORDER BY m.created_at DESC, m.id DESC LIMIT 200) ORDER BY created_at ASC, id ASC`)
-          .bind(me.id, other.id, other.id, me.id, now() + 2500).all()).results;
+          .bind(me.id, other.id, other.id, me.id, now() + 2500, me.id, me.id).all()).results;
       } else {
         rows = (await db.prepare(
           `${MSG_SELECT} WHERE ((m.sender_id=? AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=?)) AND m.created_at > ? AND m.created_at <= ?
-           ORDER BY m.created_at ASC LIMIT 200`).bind(me.id, other.id, other.id, me.id, after, now() + 2500).all()).results;
+           AND NOT ((m.sender_id=? AND COALESCE(m.deleted_by_sender,0)=1) OR (m.receiver_id=? AND COALESCE(m.deleted_by_receiver,0)=1))
+           ORDER BY m.created_at ASC LIMIT 200`).bind(me.id, other.id, other.id, me.id, after, now() + 2500, me.id, me.id).all()).results;
       }
       await db.prepare("UPDATE messages SET is_read=1, read_at=COALESCE(read_at,?) WHERE sender_id=? AND receiver_id=? AND is_read=0")
         .bind(now(), other.id, me.id).run();

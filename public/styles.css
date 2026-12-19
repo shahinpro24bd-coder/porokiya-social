@@ -1571,10 +1571,14 @@ body::before,[data-theme="dark"] body::before{background:var(--bg)}
   box-shadow:0 2px 6px rgba(0,0,0,.16);display:inline-flex;gap:2px;align-items:center;z-index:1}
 .msg-row.mine .msg-reacts{right:auto;left:2px}
 .msg-reacts small{font-size:11px;font-weight:700;color:var(--muted)}
-.msg-act-btn{border:0;background:none;color:var(--muted);font-size:17px;line-height:1;
-  width:28px;height:28px;border-radius:50%;opacity:0;transition:.15s;flex:none;align-self:center}
-.msg-row:hover .msg-act-btn,.msg-row:focus-within .msg-act-btn{opacity:1;background:var(--surface-2)}
-@media(hover:none){.msg-act-btn{opacity:.4}}
+/* v84: message options (remove/reply/react) ALWAYS visible mobile-eo */
+.msg-act-btn{border:1px solid var(--border);background:var(--surface-2);color:var(--text);
+  font-size:19px;font-weight:900;line-height:1;width:36px;height:36px;min-width:36px;
+  border-radius:50%;opacity:1;transition:.15s;flex:none;align-self:center;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent}
+.msg-act-btn:active{transform:scale(.9);background:var(--surface-3)}
+.msg-row:hover .msg-act-btn,.msg-row:focus-within .msg-act-btn{opacity:1;background:var(--surface-3)}
+@media(hover:none){.msg-act-btn{opacity:1}}
 .seen-line{align-self:flex-end;color:var(--muted);font-size:11.5px;font-weight:600;padding:5px 4px 2px}
 .typing-bubble{display:inline-flex;gap:4px;align-items:center;padding:13px 15px !important}
 .typing-bubble span{width:7px;height:7px;border-radius:50%;background:var(--muted);
@@ -1948,3 +1952,16 @@ img{max-width:100%}
 .comment-reply-btn{color:var(--muted);font-size:12.5px;font-weight:700;padding:2px 0;min-height:28px}
 .comment-reply-btn:hover{color:var(--blue)}
 .view-replies-btn{align-self:flex-start;color:var(--blue);font-size:13px;font-weight:700;padding:4px 0;min-height:32px}
+
+/* v84 stable Messenger inbox: no flash, fixed rows, calm polish */
+.inbox-list{contain:layout style}
+.convo-row{min-height:72px;box-sizing:border-box;animation:none !important;transition:background .15s}
+.convo-row .who{min-width:0;flex:1}
+.convo-preview{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.convo-ava,.convo-ava .avatar{width:56px;height:56px;flex:none}
+.convo-ava .avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.chatbox.messenger .chat-head{min-height:64px;box-sizing:border-box}
+.chatbox.messenger .chatmsgs{overscroll-behavior:contain;scroll-behavior:auto}
+.msg-row{animation:none !important}
+.inbox-chip{transition:background .15s,color .15s}
+@media (max-width:900px){.convo-row{min-height:68px;padding:8px 10px}.inbox-head h1{font-size:26px}}

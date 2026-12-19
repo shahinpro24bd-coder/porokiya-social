@@ -774,7 +774,7 @@ check("inbox client: search + All/Unread/Archived chips",
   appJs.includes('id="inbox-q"') && appJs.includes('["unread","Unread"]') && appJs.includes('["archived","Archived"]'));
 check("chat client: seen/typing/reply/unsend/emoji/thumb/photo",
   appJs.includes("Seen ") && appJs.includes("typing-bubble") && appJs.includes("reply-bar") &&
-  appJs.includes("/api/messages/unsend/") && appJs.includes("emoji-picker") &&
+  appJs.includes("/api/messages/delete/") && appJs.includes("emoji-picker") &&
   appJs.includes("Send like") && appJs.includes('id="chat-photo"') && appJs.includes("scroll-bottom"));
 check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chatbox.messenger .msg.mine{background:#0084ff") &&
@@ -782,12 +782,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v83/assets v83",
+check("cache: shell no-cache, versioned code immutable + SW v84/assets v84",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v83") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=83"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v84") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=84"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1323,11 +1323,11 @@ check("jhogra: girl tumi threat -> attitude/block warning or seen-no-reply",
   (tumiThreat === "" || /tumi ke|tomar somossa|block|chini na|mukh samlao/.test(tumiThreat)) &&
   !/\btui\b|\btor\b|ar kotha bolbo na|haha|bujhlam/.test(tumiThreat), tumiThreat);
 const sulky = await traitChat(emoBoy, "hm");
-check("emotion: mood memory, neutral after threat -> sulky/sorry chaye",
-  /rag|সরি|sorry|hm/.test(sulky) && !/haha/.test(sulky), sulky);
+check("emotion: mood memory, neutral after threat -> seen/block-warning",
+  (sulky === "" || /block|সরি|sorry/.test(sulky)) && !/haha|rag kom/.test(sulky), sulky);
 const cooled = await traitChat(emoBoy, "sorry vai, moja kore bolsi");
 check("emotion: sorry -> cool down, maf",
-  /maf|thik ase|rag komlo/.test(cooled), cooled);
+  /maf|thik ase/.test(cooled), cooled);
 const praise = await traitChat(traitUser("girl", "friendly"), "tumi khub valo, tomake valo lage");
 check("emotion: praise -> khushi/lojja", /lojja|khushi|tnx|joss/.test(praise), praise);
 const attPraise = await traitChat(attId, "tumi onek sundor");
@@ -1653,7 +1653,7 @@ check("threading UI guards (nested replies, Reply button, toggle, CSS)", (() => 
     appJs.includes("data-toggle-replies") && appJs.includes("comment-replies") &&
     css.includes(".comment-replies{") && css.includes(".comment-reply-btn{") &&
     srv.includes("aiReplyCount") && srv.includes("parent_id") &&
-    srv.includes('SCHEMA_VERSION = "73"');
+    srv.includes('SCHEMA_VERSION = "84"');
 })());
 for (let i = 0; i < 30; i++) { r = await call("POST", "/api/ai/activity", { cookie: shahinCookie, body: {} }); if (!r.data.commentsAdded && !r.data.reactionsAdded) break; }
 r = await call("POST", "/api/ai/activity", { cookie: shahinCookie, body: {} });
@@ -1961,16 +1961,13 @@ check("v83 no dialect/typo/shortcut ulta-palta words in sample",
 // Long mood: gali -> onek neutral kotha -> Hii teo rag, sorry bolle maf, tarpor friendly
 const moodId = traitUserN("boy", "friendly", 120);
 await cohChat(moodId, "tui ekta faltu beta, toke marbo");
-for (const msg of ["ajke weather valo", "cha khailam", "cricket dekhlam", "bashay gelam", "gan shunlam", "ghumabo ekhn"])
-  await cohChat(moodId, msg);
-const moodHii = await cohChat(moodId, "Hii");
-check("v83 long mood: purano gali bhule na, Hii te rag/sorry chaye",
-  /rag|sorry/.test(moodHii) && !/^haii, bolo bolo/.test(moodHii), moodHii);
-const moodQ = await cohChat(moodId, "ki khaiso ajke?");
-check("v83 long mood substantive prosno: rag prefix + direct uttor",
-  /rag komse na/.test(moodQ) && /bhaat|cha ar biscuit/.test(moodQ), moodQ);
+const moodHiiData = (await call("POST", `/api/messages/${moodId}`, { cookie: rinaC, body: { body: "Hii" } })).data;
+check("v84 rag hole seen/block-warning, rag komse kotha na",
+  (moodHiiData.aiGhosted === true && !moodHiiData.aiReply) ||
+  /block|sorry na bolle/.test(moodHiiData.aiReply?.body || ""),
+  JSON.stringify({ ghost: moodHiiData.aiGhosted, reply: moodHiiData.aiReply?.body }));
 const moodSorry = await cohChat(moodId, "sorry vai, moja kore bolsilam");
-check("v83 sorry bolle maf, rag sesh", /maf|thik ase|rag komlo/.test(moodSorry), moodSorry);
+check("v84 sorry bolle maf (block-er age)", /maf|thik ase/.test(moodSorry), moodSorry);
 const moodAfter = await cohChat(moodId, "Hii");
 check("v83 sorry-r por Hii friendly greeting",
   /haii|bolo|oii/.test(moodAfter) && !/rag|sorry/.test(moodAfter), moodAfter);
@@ -1988,9 +1985,11 @@ const strangerGali = await cohChat(strangerId, "খানকির পোলা,
 check("v83 stranger gali -> shock/chini na/block, friendly khobor na",
   /চিনি|chini|অপরিচিত|oporichito|ব্লক|block|সামনে আয়|খুঁজে বাইর/.test(strangerGali) && strangerGali.includes("?") &&
   !/খবর|khobor|হাহা|বুঝলাম/.test(strangerGali), strangerGali);
-const strangerQ = await cohChat(strangerId, "তুই লোক চিনুস?");
-check("v83 stranger gali-r por 'lok chinus' -> na chini na, ar ki khobor na",
-  /চিনি না|chini na/.test(strangerQ) && !/কী খবর|ki khobor/.test(strangerQ), strangerQ);
+const strangerQData = (await call("POST", `/api/messages/${strangerId}`, { cookie: rinaC, body: { body: "তুই লোক চিনুস?" } })).data;
+check("v84 stranger gali-r por seen/block, ar ki khobor na",
+  (strangerQData.aiGhosted === true && !strangerQData.aiReply) ||
+  /ব্লক|block|সরি না বললে/.test(strangerQData.aiReply?.body || ""),
+  JSON.stringify({ ghost: strangerQData.aiGhosted, reply: strangerQData.aiReply?.body }));
 const strangerMoja = await cohChat(traitUserN("girl", "friendly", 131), "faltu beta haha");
 check("v83 stranger moja gali-teo offended/seen, hashe na",
   (strangerMoja === "" || /chini|oporichito|block|somossa/.test(strangerMoja)) &&
@@ -2050,6 +2049,63 @@ check("v83 gender guards (README + code)",
     return src.includes("aiFemaleMessAction") && src.includes("khuje bair korum") &&
       src.includes("aiGenderOf") && readme.includes("Gender behaviour rule (permanent, v83)"); })());
 
+
+// --- v84: message remove visible + delete me/everyone + rag seen/block ---
+r = await call("POST", `/api/messages/${shahinId}`, { cookie: rinaC, body: { body: "remove me test" } });
+const delMeId = r.data.message.id;
+r = await call("POST", `/api/messages/delete/${delMeId}`, { cookie: charlieCookie, body: { scope: "me" } });
+check("v84 non-participant cannot delete message", r.status === 404);
+r = await call("POST", `/api/messages/delete/${delMeId}`, { cookie: shahinC, body: { scope: "everyone" } });
+check("v84 cannot delete other's message for everyone", r.status === 403);
+r = await call("POST", `/api/messages/delete/${delMeId}`, { cookie: shahinC, body: { scope: "me" } });
+check("v84 delete for me ok", r.status === 200 && r.data.deleted === true && r.data.scope === "me");
+r = await call("GET", `/api/messages/${rinaId}?sync=1`, { cookie: shahinC });
+check("v84 deleted-for-me gone from my chat", !r.data.messages.some((m) => m.id === delMeId));
+r = await call("GET", `/api/messages/${shahinId}?sync=1`, { cookie: rinaC });
+check("v84 delete-for-me still visible to other side",
+  r.data.messages.some((m) => m.id === delMeId && m.body === "remove me test"));
+r = await call("POST", `/api/messages/${shahinId}`, { cookie: rinaC, body: { body: "remove everyone test" } });
+const delAllId = r.data.message.id;
+r = await call("POST", `/api/messages/delete/${delAllId}`, { cookie: rinaC, body: { scope: "everyone" } });
+check("v84 delete for everyone ok", r.status === 200 && r.data.scope === "everyone");
+r = await call("GET", `/api/messages/${rinaId}?sync=1`, { cookie: shahinC });
+check("v84 removed-for-everyone body cleared other side",
+  r.data.messages.some((m) => m.id === delAllId && m.unsent === true && m.body === ""));
+r = await call("GET", "/api/messages/conversations", { cookie: shahinC });
+check("v84 conversations preview not deleted message",
+  !r.data.conversations.some((c) => c.lastBody === "remove me test"));
+check("v84 remove UI visible: always-on ... btn, both options, confirm", (() => {
+  const css = readFileSync(root + "public/styles.css", "utf8");
+  return appJs.includes("Remove for everyone") && appJs.includes("Remove for me") &&
+    appJs.includes("Remove message?") && appJs.includes("/api/messages/delete/") &&
+    css.includes(".msg-act-btn{border:1px") && css.includes("opacity:1") &&
+    !css.includes(".msg-act-btn{opacity:.4}") && !appJs.includes('data-act="unsend"');
+})());
+// Rag: gali -> neutral -> keu seen, keu warning->block; rag komse phrase nai
+const ragOutcomes = [];
+for (let n = 20; n < 44; n++) {
+  const id = traitUserN(n % 2 ? "girl" : "boy", "friendly", n);
+  await cohChat(id, "tui ekta faltu beta, toke marbo");
+  const d1 = (await call("POST", `/api/messages/${id}`, { cookie: rinaC, body: { body: "Hii" } })).data;
+  const d2 = (await call("POST", `/api/messages/${id}`, { cookie: rinaC, body: { body: "ki khaiso ajke?" } })).data;
+  ragOutcomes.push({ d1, d2 });
+}
+check("v84 rag: seen-no-reply ba warning->block, friendly/rag-komse na",
+  ragOutcomes.some((x) => x.d1.aiGhosted && !x.d1.aiReply) &&
+  ragOutcomes.some((x) => x.d2.aiBlocked) &&
+  ragOutcomes.every((x) => [x.d1, x.d2].every((d) => !d.aiReply ||
+    !/rag kom|রাগ কম|haii, bolo|bhaat khaisi/.test(d.aiReply.body))),
+  JSON.stringify(ragOutcomes.slice(0, 6).map((x) => [x.d1.aiReply?.body || "[seen]", x.d2.aiReply?.body || "[seen]", x.d2.aiBlocked])));
+check("v84 guards (README + code, rag komse phrase code-e nai)", (() => {
+  const src = readFileSync(root + "functions/_lib/app.js", "utf8");
+  const readme = readFileSync(root + "README.md", "utf8");
+  return src.includes("aiRagAction") && src.includes("deleted_by_sender") &&
+    !/rag komse na|rag komlo|রাগ কমে নাই/.test(src) &&
+    readme.includes("Message remove + rag seen/block (v84)") &&
+    appJs.includes("__inboxRefresh") && appJs.includes("lastListSig") &&
+    appJs.includes("lastHeadSig") && !appJs.includes('if (newM && page === "messages") route()');
+})());
+
 // --- v72 urgent: marker written but parent_id missing must self-heal ---
 for (const marker of ["70", "72"]) {
   const healDb = new DatabaseSync(":memory:");
@@ -2072,7 +2128,7 @@ for (const marker of ["70", "72"]) {
   const cols = healDb.prepare("PRAGMA table_info(comments)").all().map((c) => c.name);
   const mark = healDb.prepare("SELECT value FROM app_meta WHERE key='schema_version'").get();
   check(`schema heal: marker=${marker} without parent_id -> request ok, column restored`,
-    hr.status === 200 && cols.includes("parent_id") && mark.value === "73",
+    hr.status === 200 && cols.includes("parent_id") && mark.value === "84",
     `status=${hr.status} cols=${cols} marker=${mark && mark.value}`);
   healDb.close();
 }

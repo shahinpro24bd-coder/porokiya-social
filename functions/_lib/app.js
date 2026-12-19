@@ -552,6 +552,7 @@ async function ensureSchema(env) {
         "ALTER TABLE reels ADD COLUMN upload_key TEXT",
         "ALTER TABLE reels ADD COLUMN video_parts TEXT",
         "ALTER TABLE reels ADD COLUMN video_size INTEGER",
+        "ALTER TABLE reels ADD COLUMN video_part_size INTEGER",
         "ALTER TABLE messages ADD COLUMN photo_id TEXT",
         "ALTER TABLE messages ADD COLUMN reply_to_id TEXT",
         "ALTER TABLE messages ADD COLUMN read_at INTEGER",
@@ -1070,10 +1071,10 @@ async function route(req, env, url, method, seg) {
   }
 
   if (method === "GET" && seg[0] === "vstream" && seg[1] && seg[2] === "meta") {
-    const row = await db.prepare("SELECT video_parts, video_size, embed_url FROM reels WHERE id=?").bind(seg[1]).first();
+    const row = await db.prepare("SELECT video_parts, video_size, video_part_size, embed_url FROM reels WHERE id=?").bind(seg[1]).first();
     if (!row || !row.video_parts) return err(404, "Video not found");
     let parts = []; try { parts = JSON.parse(row.video_parts); } catch {}
-    return json({ parts, size: row.video_size || 0, partSize: 80 * 1024 * 1024 });
+    return json({ parts, size: row.video_size || 0, partSize: row.video_part_size || 80 * 1024 * 1024 });
   }
   // ---- reels: ONE global pool for everyone (guest + every account see
   // the same videos; only likedByMe is per-user). Admin adds/removes. ----
@@ -1136,7 +1137,7 @@ async function route(req, env, url, method, seg) {
     // and D1 stores ONLY one tiny row (host URL + caption + creator text).
     // No bytes, no base64, no thumbnail in D1 or KV.
     const MAX_VIDEO = 95 * 1024 * 1024; // Cloudflare free request-body ceiling ~100MB
-    const MAX_TOTAL = 600 * 1024 * 1024; const PART_SIZE = 80 * 1024 * 1024;
+    const MAX_TOTAL = 600 * 1024 * 1024;
     const saveUploadedReel = async (hostUrl, caption, uploadKey) => {
       if (uploadKey) {
         const dup = await db.prepare(`${REEL_SELECT} WHERE r.upload_key = ? AND r.created_by = ?`)
@@ -1161,9 +1162,13 @@ async function route(req, env, url, method, seg) {
       const parts = Array.isArray(b.parts) ? b.parts.map((u) => clean(u, 300)) : [];
       const size = Number(b.size || 0);
       const partOk = (u) => /^https:\/\/(files\.catbox\.moe|pomf2\.lain\.la\/f|u\.pone\.rs)\/[A-Za-z0-9._-]+\.(mp4|webm)$/.test(u);
-      if (parts.length < 2 || parts.length > 8 || !parts.every(partOk) || !(size > MAX_VIDEO) || size > MAX_TOTAL)
+      const partSize = Number(b.partSize || 80 * 1024 * 1024);
+      if (parts.length < 2 || parts.length > 24 || !parts.every(partOk) ||
+          !(size > partSize) || size > MAX_TOTAL ||
+          partSize < 5 * 1024 * 1024 || partSize > MAX_VIDEO ||
+          (b.partSize && parts.length !== Math.ceil(size / partSize)))
         return err(400, "Invalid video parts.");
-      if (!(await rateLimit(env, `reelupload:${me.id}`, 60, 3600)))
+      if (!(await rateLimit(env, `reelupload:${me.id}`, 300, 3600)))
         return err(429, "Upload limit reached. Try later.");
       if (uploadKey) {
         const dup = await db.prepare(`${REEL_SELECT} WHERE r.upload_key = ? AND r.created_by = ?`)
@@ -1173,9 +1178,9 @@ async function route(req, env, url, method, seg) {
       const id = uid(), t = now();
       const profileUrl = `${url.origin}/#/profile/${encodeURIComponent(me.username)}`;
       const avatarUrl = me.avatar_photo_id ? `${url.origin}/api/photo/${me.avatar_photo_id}` : null;
-      await db.prepare(`INSERT INTO reels(id,embed_url,provider,creator_name,creator_profile_url,creator_avatar_url,caption,created_by,created_at,upload_key,video_parts,video_size)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-        .bind(id, parts[0], "direct", me.display_name || me.username, profileUrl, avatarUrl, caption, me.id, t, uploadKey || null, JSON.stringify(parts), size).run();
+      await db.prepare(`INSERT INTO reels(id,embed_url,provider,creator_name,creator_profile_url,creator_avatar_url,caption,created_by,created_at,upload_key,video_parts,video_size,video_part_size)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .bind(id, parts[0], "direct", me.display_name || me.username, profileUrl, avatarUrl, caption, me.id, t, uploadKey || null, JSON.stringify(parts), size, partSize).run();
       const row = await db.prepare(`${REEL_SELECT} WHERE r.id = ?`).bind(me.id, id).first();
       return json({ reel: shapeReel(row) }, 201);
     }
@@ -1185,7 +1190,7 @@ async function route(req, env, url, method, seg) {
       const uploadKey = /^[A-Za-z0-9-]{8,64}$/.test(String(b.uploadId || "")) ? String(b.uploadId) : "";
       if (!/^https:\/\/(files\.catbox\.moe|pomf2\.lain\.la\/f|u\.pone\.rs)\/[A-Za-z0-9._-]+\.(mp4|webm)$/.test(hostUrl))
         return err(400, "That video link is not from the supported upload host.");
-      if (!(await rateLimit(env, `reelupload:${me.id}`, 60, 3600)))
+      if (!(await rateLimit(env, `reelupload:${me.id}`, 300, 3600)))
         return err(429, "Upload limit reached. Try later.");
     return saveUploadedReel(hostUrl, caption, uploadKey);
     }
@@ -1196,7 +1201,7 @@ async function route(req, env, url, method, seg) {
         .bind(me.id, uploadKey, me.id).first();
       if (dup) { try { await req.body?.cancel(); } catch {} return json({ reel: shapeReel(dup), duplicate: true }, 200); }
     }
-    if (!(await rateLimit(env, `reelupload:${me.id}`, 60, 3600)))
+    if (!(await rateLimit(env, `reelupload:${me.id}`, 300, 3600)))
       return err(429, "Upload limit reached. Try later.");
     const declared = Number(req.headers.get("content-length") || 0);
     if (!declared) return err(411, "Upload size missing. Please try again.");
@@ -1414,6 +1419,13 @@ async function route(req, env, url, method, seg) {
       if (!me.is_admin) return err(403, "Admin only");
       await db.prepare("DELETE FROM reels WHERE id=?").bind(reel.id).run();
       return json({ ok: true });
+    }
+    if (method === "PATCH" && seg[2] === "caption") {
+      if (reel.created_by !== me.id && !me.is_admin) return err(403, "Only the uploader can edit this caption");
+      const b = await bodyJson(req), caption = clean(b.caption, 500);
+      await db.prepare("UPDATE reels SET caption=? WHERE id=?").bind(caption, reel.id).run();
+      const row = await db.prepare(`${REEL_SELECT} WHERE r.id = ?`).bind(me.id, reel.id).first();
+      return json({ reel: shapeReel(row) });
     }
     if (method === "POST" && seg[2] === "view") {
       await db.prepare("UPDATE reels SET views = COALESCE(views, 0) + 1 WHERE id=?").bind(reel.id).run();

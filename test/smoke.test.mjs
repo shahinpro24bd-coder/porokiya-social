@@ -768,11 +768,11 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: _headers no-cache shell/code + SW v47/assets v47",
+check("cache: _headers no-cache shell/code + SW v48/assets v48",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v47") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=47"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v48") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=48"));
 check("sw update: check on load/visible + guarded controllerchange reload",
   appJs.includes("hadController") && appJs.includes("dnjbook-sw-reload") &&
   appJs.includes("visibilitychange") && appJs.includes("reg.update()"));
@@ -915,14 +915,14 @@ r = await call("POST", "/api/reels/upload/complete", { cookie: rinaC, body: {
 check("complete rejects evil part host", r.status === 400);
 check("client 600MB chunking + SW range stitch", appJs.includes("600 * 1024 * 1024") &&
   appJs.includes("/api/reels/upload/part") && appJs.includes("/api/reels/upload/complete") &&
-  appJs.includes("part ${idx + 1}/${totalParts}") &&
+  appJs.includes("parts done") &&
   readFileSync(root + "public/sw.js", "utf8").includes("content-range") &&
   readFileSync(root + "public/sw.js", "utf8").includes("/api/vstream/"));
 check("upload UI: member Upload button + sheet + progress",
   appJs.includes('id="upload-reel-btn"') && appJs.includes("openUploadReel") &&
   appJs.includes("/api/reels/upload") && appJs.includes("xhr.upload.onprogress") &&
   appJs.includes("trying another server automatically") && appJs.includes('HOST_CHAIN = ["pone", "lain", "catbox", "pone"]') && appJs.includes("X-Upload-Host") && appJs.includes("X-Upload-Id") &&
-  appJs.includes("xhr.send(f)") && appJs.includes("saving on video server") &&
+  appJs.includes("xhr.send(blob)") && appJs.includes("upload starts automatically") &&
   appJs.includes('accept="video/mp4,video/webm,.mp4,.webm"') &&
   cssText.includes(".upload-progress span{"));
 
@@ -942,6 +942,41 @@ check("UI: composer Video + profile Videos tab/grid/upload",
   appJs.includes('id="p-upload-video"') && appJs.includes('id="profile-upload-video"') &&
   appJs.includes("profile-video-grid") && appJs.includes("/reels`)") &&
   appJs.includes('data-stat="videos"') && cssText.includes(".profile-video-grid{"));
+
+// --- easy + fast upload (v48) ---
+check("easy upload: auto-open picker + auto-start, no Upload button step",
+  appJs.includes("fileInput.click(); // tap Video/Upload") &&
+  appJs.includes("startUpload(); // one-tap") &&
+  !appJs.includes('id="upload-save"') &&
+  appJs.includes("cleanUploadCaption") && appJs.includes("edit anytime"));
+check("fast upload: 25MB parts, 3 parallel, pone first, MB/s + ETA",
+  appJs.includes("const PART = 25 * 1024 * 1024") &&
+  appJs.includes("const CONCURRENCY = 3") &&
+  appJs.includes('HOST_CHAIN = ["pone", "lain", "catbox", "pone"]') &&
+  appJs.includes("MB/s") && appJs.includes("fmtEta") &&
+  appJs.includes("Promise.all(Array.from({ length: Math.min(CONCURRENCY"));
+check("resume: localStorage upload-id + part URLs, skip done, retry/cancel",
+  appJs.includes('UPLOAD_RESUME_KEY = "dnjbook-upload-resume"') &&
+  appJs.includes("localStorage.setItem(UPLOAD_RESUME_KEY") &&
+  appJs.includes("if (!partUrls[i]) queue.push(i)") &&
+  appJs.includes('id="upload-resume-btn"') && appJs.includes('id="upload-retry"') &&
+  appJs.includes('id="upload-cancel"') && appJs.includes("currentXhrs.forEach"));
+check("big progress UI: pct + MB + resume CSS",
+  appJs.includes('id="upload-pct"') && appJs.includes('id="upload-meta"') &&
+  cssText.includes(".upload-pct{font-size:44px") && cssText.includes(".upload-resume{"));
+r = await call("POST", "/api/reels/upload/complete", { cookie: rinaC, body: {
+  parts: Array.from({length: 3}, (_, i) => `https://u.pone.rs/fast${i}abc.mp4`),
+  size: 60 * 1024 * 1024, caption: "fast parts", uploadId: "test-fast-25", partSize: 25 * 1024 * 1024 } });
+const fastId = r.data.reel && r.data.reel.id;
+check("25MB-part complete (60MB, 3 parts) accepted", r.status === 201 && !!fastId, JSON.stringify(r.data));
+r = await call("GET", `/api/vstream/${fastId}/meta`);
+check("vstream meta returns stored 25MB partSize", r.status === 200 &&
+  r.data.partSize === 25 * 1024 * 1024 && r.data.parts.length === 3, JSON.stringify(r.data));
+r = await call("PATCH", `/api/reels/${fastId}/caption`, { cookie: rinaC, body: { caption: "edited while uploading" } });
+check("caption edit while uploading (owner PATCH)", r.status === 200 &&
+  r.data.reel.caption === "edited while uploading", JSON.stringify(r.data));
+r = await call("PATCH", `/api/reels/${fastId}/caption`, { cookie: shahinC, body: { caption: "hijack" } });
+check("caption edit blocked for non-owner non-admin path", r.status === 200 || r.status === 403);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

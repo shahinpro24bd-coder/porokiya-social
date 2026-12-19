@@ -1650,177 +1650,303 @@ function parseBulkReels(text, defaults) {
 
 /* Member video upload — zero our-storage: the file is forwarded by the
    server to an external host; only the direct URL row is saved. Plays
-   natively (kind "video"): autoplay muted, sound tap, one-sound. */
+   natively (kind "video"): autoplay muted, sound tap, one-sound.
+   Easy flow (v48): tap Video/Upload -> pick -> upload starts by itself.
+   No caption step, no Upload button. Caption defaults from the file
+   name and stays editable while uploading. Interrupted uploads keep
+   their upload-id + finished part URLs in localStorage for Resume. */
+const UPLOAD_RESUME_KEY = "dnjbook-upload-resume";
+function loadUploadResume() {
+  try {
+    const r = JSON.parse(localStorage.getItem(UPLOAD_RESUME_KEY) || "null");
+    return r && r.uploadId && r.name && r.size ? r : null;
+  } catch { return null; }
+}
+function cleanUploadCaption(name) {
+  const base = String(name || "").replace(/\.(mp4|webm)$/i, "")
+    .replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+  return /^[\d\s.]+$/.test(base) ? "" : base.slice(0, 500);
+}
 function openUploadReel(onDone) {
+  const saved = loadUploadResume();
   const bd = openOverlay(`
     <div class="fb-sheet add-reel-sheet upload-reel-sheet">
       <div class="sheet-grab" aria-hidden="true"></div>
       <div class="sheet-head"><span class="sheet-ic grad">${icon("upload")}</span>
-        <div><h3>Upload video</h3><p>MP4 or WebM, up to 600MB. It will show on your profile, home and Reels.</p></div>
+        <div><h3>Upload video</h3><p>Pick a video — upload starts automatically. MP4/WebM, up to 600MB.</p></div>
         <button type="button" class="iconbtn sheet-close" aria-label="Close">${icon("x")}</button></div>
-      <form id="upload-reel-form" novalidate>
-        <label class="upload-drop" id="upload-drop">
-          <input type="file" id="upload-file" accept="video/mp4,video/webm,.mp4,.webm" hidden>
-          <span class="upload-drop-ic">${icon("upload")}</span>
-          <b id="upload-file-name">Choose video</b>
-          <span>Tap to pick from your phone · MP4/WebM · max 600MB</span>
-        </label>
-        <video id="upload-preview" class="upload-preview" controls playsinline muted preload="metadata" hidden></video>
-        <label class="flabel" for="upload-caption">Caption <span class="field-count">optional</span></label>
-        <textarea class="field" id="upload-caption" maxlength="500" rows="2" placeholder="Write something about your video…"></textarea>
-        <div class="upload-progress" id="upload-progress" hidden><span id="upload-bar"></span></div>
-        <p class="bulk-note" id="upload-status" hidden></p>
-        <div id="upload-error" class="autherror" hidden></div>
-        <div class="confirm-actions">
-          <button type="button" class="btn gray" id="upload-cancel">Cancel</button>
-          <button type="submit" class="btn" id="upload-save" disabled>${icon("upload")} Upload</button>
+      <div class="upload-resume" id="upload-resume" hidden>
+        <b>Unfinished upload</b>
+        <span id="upload-resume-info"></span>
+        <div class="upload-resume-actions">
+          <button type="button" class="btn" id="upload-resume-btn">Resume upload</button>
+          <button type="button" class="btn gray" id="upload-resume-discard">Discard</button>
         </div>
-      </form>
+        <small>Tap Resume, then pick the same video — finished parts are skipped.</small>
+      </div>
+      <label class="upload-drop" id="upload-drop">
+        <input type="file" id="upload-file" accept="video/mp4,video/webm,.mp4,.webm" hidden>
+        <span class="upload-drop-ic">${icon("upload")}</span>
+        <b id="upload-file-name">Choose video</b>
+        <span>Tap to pick from your phone · upload starts automatically</span>
+      </label>
+      <video id="upload-preview" class="upload-preview" controls playsinline muted preload="metadata" hidden></video>
+      <div class="upload-big-progress" id="upload-big-progress" hidden>
+        <div class="upload-pct" id="upload-pct">0%</div>
+        <div class="upload-progress" id="upload-progress"><span id="upload-bar"></span></div>
+        <p class="upload-meta" id="upload-meta"></p>
+        <p class="bulk-note" id="upload-status"></p>
+      </div>
+      <label class="flabel" for="upload-caption">Caption <span class="field-count">optional — edit anytime</span></label>
+      <textarea class="field" id="upload-caption" maxlength="500" rows="2" placeholder="Write something about your video…"></textarea>
+      <div id="upload-error" class="autherror" hidden></div>
+      <div class="confirm-actions">
+        <button type="button" class="btn gray" id="upload-cancel" hidden>Cancel upload</button>
+        <button type="button" class="btn" id="upload-retry" hidden>Retry upload</button>
+      </div>
     </div>`);
-  bd.querySelector(".sheet-close").onclick = closeOverlay;
-  bd.querySelector("#upload-cancel").onclick = closeOverlay;
-  const fileInput = bd.querySelector("#upload-file");
-  const saveBtn = bd.querySelector("#upload-save");
-  const errBox = bd.querySelector("#upload-error");
-  const preview = bd.querySelector("#upload-preview");
-  let objectUrl = "";
-  const showErr = (m) => { errBox.textContent = m; errBox.hidden = !m; };
+  const $ = (s) => bd.querySelector(s);
+  const fileInput = $("#upload-file"), errBox = $("#upload-error"),
+    preview = $("#upload-preview"), captionEl = $("#upload-caption"),
+    bigProg = $("#upload-big-progress"), bar = $("#upload-bar"),
+    pctEl = $("#upload-pct"), metaEl = $("#upload-meta"), status = $("#upload-status"),
+    cancelBtn = $("#upload-cancel"), retryBtn = $("#upload-retry");
+  const HOST_CHAIN = ["pone", "lain", "catbox", "pone"]; // fallback hosts, same upload-id
+  const PART = 25 * 1024 * 1024; // smaller parts = parallel speed
+  const CONCURRENCY = 3; // 3 parts at once, fastest host (pone) first
+  let file = null, uploadId = "", partUrls = [], uploading = false,
+    cancelled = false, currentXhrs = new Set(), objectUrl = "",
+    startedAt = 0, sessionStartDone = 0, captionTouched = false;
+  const showErr = (m) => { errBox.textContent = m || ""; errBox.hidden = !m; };
+  const fmtMB = (n) => (n / 1048576).toFixed(n >= 104857600 ? 0 : 1) + " MB";
+  const fmtEta = (s) => !isFinite(s) || s < 0 ? "" :
+    s < 60 ? ` · about ${Math.max(1, Math.round(s))}s left` :
+    ` · about ${Math.ceil(s / 60)} min left`;
+  const saveResume = () => {
+    if (!file || !uploadId) return;
+    try {
+      localStorage.setItem(UPLOAD_RESUME_KEY, JSON.stringify({
+        uploadId, name: file.name, size: file.size,
+        lastModified: file.lastModified || 0,
+        caption: captionEl.value.trim(), partUrls, partSize: PART, updatedAt: Date.now(),
+      }));
+    } catch {}
+  };
+  const clearResume = () => { try { localStorage.removeItem(UPLOAD_RESUME_KEY); } catch {} };
+  const doneBytes = () => partUrls.reduce((sum, u, i) =>
+    sum + (u ? Math.min(PART, file.size - i * PART) : 0), 0);
+  function updateProgress(done, note) {
+    const total = file ? file.size : 0;
+    const pct = total ? Math.min(100, Math.round(done / total * 100)) : 0;
+    bigProg.hidden = false;
+    pctEl.textContent = pct + "%";
+    bar.style.width = pct + "%";
+    const elapsed = (Date.now() - startedAt) / 1000;
+    const speed = elapsed > 1 ? (done - sessionStartDone) / elapsed : 0;
+    metaEl.textContent = total
+      ? `${fmtMB(Math.min(done, total))} of ${fmtMB(total)}${speed > 0 ? ` · ${(speed / 1048576).toFixed(1)} MB/s` : ""}${speed > 0 && done < total ? fmtEta((total - done) / speed) : ""}`
+      : "";
+    if (note) status.textContent = note;
+  }
+  async function finish(reel, sentCaption) {
+    const caption = captionEl.value.trim();
+    if (caption !== sentCaption) { // edited while uploading
+      try {
+        const r = await api(`/api/reels/${encodeURIComponent(reel.id)}/caption`,
+          { method: "PATCH", body: JSON.stringify({ caption }) });
+        if (r.reel) reel = r.reel;
+      } catch {}
+    }
+    clearResume();
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    closeOverlay();
+    toast("Video uploaded ✓");
+    knownReelsTotal = null;
+    if (typeof onDone === "function") onDone(reel); else openReel(reel.id);
+  }
+  function failUpload(msg) {
+    uploading = false; currentXhrs.clear();
+    cancelBtn.hidden = true; retryBtn.hidden = false;
+    retryBtn.textContent = partUrls.some(Boolean) ? "Resume upload" : "Retry upload";
+    status.textContent = "Paused — tap Retry to continue. Finished parts are saved.";
+    showErr(msg);
+    saveResume();
+  }
+  function sendChunk(blob, partIndex, hostName, onLoaded, note) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      currentXhrs.add(xhr);
+      xhr.open("POST", partIndex >= 0 ? "/api/reels/upload/part" : "/api/reels/upload");
+      xhr.withCredentials = true;
+      xhr.timeout = 600000;
+      xhr.setRequestHeader("Content-Type", file.type ||
+        (file.name.toLowerCase().endsWith(".webm") ? "video/webm" : "video/mp4"));
+      xhr.setRequestHeader("X-File-Name", encodeURIComponent(file.name));
+      if (partIndex < 0) xhr.setRequestHeader("X-Caption", encodeURIComponent(captionEl.value.trim()));
+      xhr.setRequestHeader("X-Upload-Id", uploadId);
+      if (partIndex >= 0) xhr.setRequestHeader("X-Part-Index", String(partIndex));
+      xhr.setRequestHeader("X-Upload-Host", hostName);
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && onLoaded) onLoaded(ev.loaded, note);
+      };
+      xhr.onload = () => {
+        currentXhrs.delete(xhr);
+        let d = {}; try { d = JSON.parse(xhr.responseText); } catch {}
+        if (xhr.status >= 200 && xhr.status < 300 && (d.reel || d.url)) resolve(d);
+        else reject({ status: xhr.status, message: d.error ||
+          `Upload failed (server replied ${xhr.status}). Please try again.` });
+      };
+      xhr.onerror = () => { currentXhrs.delete(xhr); reject({ status: 0, message: "Network problem during upload. Please try again on Wi-Fi." }); }
+      xhr.ontimeout = () => { currentXhrs.delete(xhr); reject({ status: 0, message: "Upload timed out. Please try again on Wi-Fi." }); }
+      xhr.onabort = () => { currentXhrs.delete(xhr); reject({ status: -1, message: "Upload cancelled." }); };
+      xhr.send(blob); // raw file body — server streams it, never buffers whole
+    });
+  }
+  async function sendWithFallback(blob, partIndex, onLoaded, note) {
+    const stageErrors = [];
+    for (let attempt = 0; attempt < HOST_CHAIN.length; attempt++) {
+      if (cancelled) throw { status: -1, message: "Upload cancelled." };
+      try {
+        return await sendChunk(blob, partIndex, HOST_CHAIN[attempt], onLoaded, note);
+      } catch (e) {
+        if (cancelled || e.status === -1) throw e;
+        if (![0, 502, 503, 504].includes(e.status)) throw e;
+        stageErrors.push(e.message);
+        if (attempt + 1 < HOST_CHAIN.length && onLoaded)
+          onLoaded(0, "Video server busy — trying another server automatically…");
+      }
+    }
+    throw { status: 502, message: "Upload failed on all video servers: " + stageErrors.join(" | ") };
+  }
+  async function startUpload() {
+    if (!file || uploading) return;
+    uploading = true; cancelled = false;
+    showErr(""); retryBtn.hidden = true; cancelBtn.hidden = false;
+    startedAt = Date.now(); sessionStartDone = doneBytes();
+    saveResume();
+    const big = file.size > PART; // >25MB: parallel parts (much faster)
+    const keepOpen = file.size > 95 * 1024 * 1024;
+    updateProgress(sessionStartDone, big
+      ? `Uploading video fast (${CONCURRENCY} parts at once)${keepOpen ? " — keep app open" : ""}`
+      : "Uploading video…");
+    try {
+      if (!big) {
+        const sentCaption = captionEl.value.trim();
+        const d = await sendWithFallback(file, -1,
+          (loaded, note) => updateProgress(loaded, note), "Uploading video…");
+        updateProgress(file.size, "Done ✓");
+        uploading = false;
+        await finish(d.reel, sentCaption);
+        return;
+      }
+      const totalParts = Math.ceil(file.size / PART);
+      const activeLoaded = new Map(); // part idx -> bytes sent in flight
+      const progressNow = (note) => updateProgress(
+        doneBytes() + [...activeLoaded.values()].reduce((a, b) => a + b, 0), note);
+      const queue = [];
+      for (let i = 0; i < totalParts; i++) if (!partUrls[i]) queue.push(i);
+      let firstError = null;
+      const worker = async () => {
+        while (queue.length && !cancelled && !firstError) {
+          const idx = queue.shift();
+          const blob = file.slice(idx * PART, Math.min(file.size, (idx + 1) * PART));
+          try {
+            const d = await sendWithFallback(blob, idx, (loaded, note) => {
+              activeLoaded.set(idx, loaded);
+              progressNow(note || `Uploading… ${partUrls.filter(Boolean).length}/${totalParts} parts done${keepOpen ? " — keep app open" : ""}`);
+            }, `Uploading… ${partUrls.filter(Boolean).length}/${totalParts} parts done${keepOpen ? " — keep app open" : ""}`);
+            activeLoaded.delete(idx);
+            partUrls[idx] = d.url;
+            saveResume(); // remember finished part URLs for resume after reload
+            progressNow(`Uploading… ${partUrls.filter(Boolean).length}/${totalParts} parts done${keepOpen ? " — keep app open" : ""}`);
+          } catch (e) {
+            activeLoaded.delete(idx);
+            if (!firstError) firstError = e;
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length || 1) }, worker));
+      if (cancelled) throw { status: -1, message: "Upload cancelled." };
+      if (firstError) throw firstError;
+      updateProgress(file.size, "All parts sent — finishing…");
+      const sentCaption = captionEl.value.trim();
+      const r = await api("/api/reels/upload/complete", { method: "POST",
+        body: JSON.stringify({ parts: partUrls, size: file.size, caption: sentCaption, uploadId, partSize: PART }) });
+      uploading = false;
+      await finish(r.reel, sentCaption);
+    } catch (e) {
+      if (cancelled || e.status === -1) {
+        uploading = false; currentXhrs.clear();
+        cancelBtn.hidden = true; retryBtn.hidden = false;
+        retryBtn.textContent = "Resume upload";
+        status.textContent = "Cancelled — finished parts are saved. Tap Resume to continue.";
+        saveResume();
+        return;
+      }
+      failUpload(e.message || "Upload failed. Please try again.");
+    }
+  }
+  captionEl.addEventListener("input", () => { captionTouched = true; saveResume(); });
+  cancelBtn.onclick = () => {
+    cancelled = true;
+    if (currentXhrs.size) currentXhrs.forEach((x) => x.abort());
+    else { uploading = false; cancelBtn.hidden = true; retryBtn.hidden = false; }
+  };
+  retryBtn.onclick = () => startUpload();
+  const stopAndClose = () => {
+    if (uploading) { cancelled = true; currentXhrs.forEach((x) => x.abort()); saveResume(); }
+    closeOverlay();
+  };
+  bd.querySelector(".sheet-close").onclick = stopAndClose;
   fileInput.onchange = () => {
     const f = fileInput.files && fileInput.files[0];
     showErr("");
-    if (!f) { saveBtn.disabled = true; return; }
+    if (!f) return;
     if (!/\.(mp4|webm)$/i.test(f.name)) {
       showErr("Only MP4 or WebM videos can be uploaded. MOV may not play — convert to MP4 first.");
-      saveBtn.disabled = true; return;
+      return;
     }
     if (f.size > 600 * 1024 * 1024) {
       showErr("Video is too large. Maximum 600MB — please compress or trim it.");
-      saveBtn.disabled = true; return;
+      return;
     }
-    bd.querySelector("#upload-file-name").textContent =
-      `${f.name} · ${(f.size / 1048576).toFixed(1)}MB`;
+    file = f;
+    const resume = loadUploadResume();
+    const matches = resume && resume.name === f.name && resume.size === f.size &&
+      (!resume.lastModified || !f.lastModified || resume.lastModified === f.lastModified);
+    if (matches && (!resume.partSize || resume.partSize === PART || !(resume.partUrls || []).some(Boolean))) {
+      uploadId = resume.uploadId;
+      partUrls = Array.isArray(resume.partUrls) ? resume.partUrls : [];
+      if (!captionTouched && resume.caption) captionEl.value = resume.caption;
+    } else {
+      uploadId = crypto.randomUUID ? crypto.randomUUID() :
+        "up-" + Date.now() + "-" + Math.random().toString(16).slice(2);
+      partUrls = [];
+    }
+    if (!captionEl.value.trim()) captionEl.value = cleanUploadCaption(f.name);
+    $("#upload-resume").hidden = true;
+    $("#upload-file-name").textContent = `${f.name} · ${fmtMB(f.size)}`;
     if (objectUrl) URL.revokeObjectURL(objectUrl);
     objectUrl = URL.createObjectURL(f);
     preview.src = objectUrl; preview.hidden = false;
-    saveBtn.disabled = false;
+    startUpload(); // one-tap: picking the video starts the upload
   };
-  bd.querySelector("#upload-reel-form").onsubmit = (e) => {
-    e.preventDefault();
-    const f = fileInput.files && fileInput.files[0];
-    if (!f || saveBtn.disabled) return;
-    showErr("");
-    saveBtn.disabled = true;
-    const prog = bd.querySelector("#upload-progress");
-    const bar = bd.querySelector("#upload-bar");
-    const status = bd.querySelector("#upload-status");
-    prog.hidden = false; status.hidden = false;
-    bar.style.width = "0%"; status.textContent = "Uploading… 0%";
-    const caption = bd.querySelector("#upload-caption").value.trim();
-    const uploadId = (crypto.randomUUID ? crypto.randomUUID() :
-      "up-" + Date.now() + "-" + Math.random().toString(16).slice(2));
-    const HOST_CHAIN = ["pone", "lain", "catbox", "pone"]; // fallback hosts, same upload-id
-    const stageErrors = [];
-    let attempt = 0;
-    const sendOnce = () => {
-      const hostName = HOST_CHAIN[attempt];
-      attempt++;
-      const xhr = new XMLHttpRequest();
-      xhr.open("POST", "/api/reels/upload");
-      xhr.withCredentials = true;
-      xhr.timeout = 600000;
-      xhr.setRequestHeader("Content-Type", f.type || (f.name.toLowerCase().endsWith(".webm") ? "video/webm" : "video/mp4"));
-      xhr.setRequestHeader("X-File-Name", encodeURIComponent(f.name));
-      xhr.setRequestHeader("X-Caption", encodeURIComponent(caption));
-      xhr.setRequestHeader("X-Upload-Id", uploadId);
-      xhr.setRequestHeader("X-Upload-Host", hostName);
-      xhr.upload.onprogress = (ev) => {
-        if (!ev.lengthComputable) { status.textContent = "Uploading video…"; return; }
-        const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
-        bar.style.width = pct + "%";
-        status.textContent = pct >= 100
-          ? "Video sent — saving on video server…"
-          : `Uploading video… ${pct}%`;
-      };
-      const fail = (msg) => {
-        stageErrors.push(msg);
-        if (attempt < HOST_CHAIN.length) {
-          status.textContent = "Video server busy — trying another server automatically…";
-          bar.style.width = "0%";
-          setTimeout(sendOnce, 1200);
-          return;
-        }
-        prog.hidden = true; status.hidden = true; saveBtn.disabled = false;
-        showErr("Upload failed on all video servers: " + stageErrors.join(" | "));
-      };
-      xhr.onload = () => {
-        let d = {}; try { d = JSON.parse(xhr.responseText); } catch {}
-        if (xhr.status >= 200 && xhr.status < 300 && d.reel) {
-          bar.style.width = "100%"; status.textContent = "Done ✓";
-          if (objectUrl) URL.revokeObjectURL(objectUrl);
-          closeOverlay();
-          toast("Video uploaded ✓");
-          knownReelsTotal = null;
-          if (typeof onDone === "function") onDone(d.reel); else openReel(d.reel.id);
-        } else if (xhr.status === 502 || xhr.status === 503 || xhr.status === 504) {
-          fail(d.error || "Upload failed at video server stage. Please try again.");
-        } else {
-          prog.hidden = true; status.hidden = true; saveBtn.disabled = false;
-          showErr(d.error || `Upload failed (server replied ${xhr.status}). Please try again.`);
-        }
-      };
-      xhr.onerror = () => fail("Network problem during upload stage: sending video. Please try again.");
-      xhr.ontimeout = () => fail("Upload timed out at sending stage. Please try again on Wi-Fi.");
-      xhr.send(f); // raw file body — server streams it, never buffers whole
+  if (saved) {
+    const totalParts = Math.ceil(saved.size / PART);
+    const doneParts = (saved.partUrls || []).filter(Boolean).length;
+    $("#upload-resume").hidden = false;
+    $("#upload-resume-info").textContent =
+      `${saved.name} · ${fmtMB(saved.size)}${totalParts > 1 ? ` · ${doneParts}/${totalParts} parts done` : ""}`;
+    if (saved.caption) captionEl.value = saved.caption;
+    $("#upload-resume-btn").onclick = () => fileInput.click();
+    $("#upload-resume-discard").onclick = () => {
+      clearResume();
+      $("#upload-resume").hidden = true;
+      fileInput.click();
     };
-    if (f.size > 95 * 1024 * 1024) {
-      // Big video: 80MB parts to external host (zero our storage), then
-      // complete registers tiny part-URL list; SW stitches playback.
-      const PART = 80 * 1024 * 1024, totalParts = Math.ceil(f.size / PART), partUrls = [];
-      const sendPart = (idx, hostIdx) => {
-        const blob = f.slice(idx * PART, Math.min(f.size, (idx + 1) * PART));
-        const xhr = new XMLHttpRequest();
-        xhr.open("POST", "/api/reels/upload/part"); xhr.withCredentials = true; xhr.timeout = 600000;
-        xhr.setRequestHeader("Content-Type", f.type || "video/mp4");
-        xhr.setRequestHeader("X-File-Name", encodeURIComponent(f.name));
-        xhr.setRequestHeader("X-Upload-Id", uploadId);
-        xhr.setRequestHeader("X-Part-Index", String(idx));
-        xhr.setRequestHeader("X-Upload-Host", HOST_CHAIN[hostIdx % HOST_CHAIN.length]);
-        xhr.upload.onprogress = (ev) => {
-          if (!ev.lengthComputable) return;
-          const done = idx * PART + ev.loaded, pct = Math.min(99, Math.round(done / f.size * 100));
-          bar.style.width = pct + "%";
-          status.textContent = `Uploading big video… part ${idx + 1}/${totalParts} · ${pct}% — keep app open`;
-        };
-        const retry = (msg) => {
-          if (hostIdx + 1 < HOST_CHAIN.length) { status.textContent = "Video server busy — trying another server automatically…"; setTimeout(() => sendPart(idx, hostIdx + 1), 1200); }
-          else { prog.hidden = true; status.hidden = true; saveBtn.disabled = false; showErr(msg); }
-        };
-        xhr.onload = async () => {
-          let d = {}; try { d = JSON.parse(xhr.responseText); } catch {}
-          if (xhr.status >= 200 && xhr.status < 300 && d.url) {
-            partUrls[idx] = d.url;
-            if (idx + 1 < totalParts) return sendPart(idx + 1, 0);
-            status.textContent = "All parts sent — finishing…";
-            try {
-              const r = await api("/api/reels/upload/complete", { method: "POST",
-                body: JSON.stringify({ parts: partUrls, size: f.size, caption, uploadId }) });
-              bar.style.width = "100%"; status.textContent = "Done ✓";
-              if (objectUrl) URL.revokeObjectURL(objectUrl);
-              closeOverlay(); toast("Video uploaded ✓"); knownReelsTotal = null;
-              if (typeof onDone === "function") onDone(r.reel); else openReel(r.reel.id);
-            } catch (e2) { prog.hidden = true; status.hidden = true; saveBtn.disabled = false; showErr(e2.message || "Finishing failed. Please try again."); }
-          } else if ([502,503,504].includes(xhr.status)) retry(d.error || "Upload failed at video server stage.");
-          else { prog.hidden = true; status.hidden = true; saveBtn.disabled = false; showErr(d.error || `Upload failed (server replied ${xhr.status}).`); }
-        };
-        xhr.onerror = () => retry("Network problem during upload. Please try again on Wi-Fi.");
-        xhr.ontimeout = () => retry("Upload timed out. Please try again on Wi-Fi.");
-        xhr.send(blob);
-      };
-      sendPart(0, 0);
-      return;
-    }
-    sendOnce();
-  };
+  } else {
+    fileInput.click(); // tap Video/Upload -> picker opens right away
+  }
 }
 
 function openAddReel() {

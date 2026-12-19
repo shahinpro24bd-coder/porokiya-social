@@ -149,7 +149,8 @@ CREATE TABLE IF NOT EXISTS reels (
   created_at INTEGER NOT NULL,
   upload_key TEXT,
   video_parts TEXT,
-  video_size INTEGER
+  video_size INTEGER,
+  video_part_size INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_reels_created ON reels(created_at DESC, id DESC);
 

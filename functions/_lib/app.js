@@ -540,7 +540,7 @@ async function seedAiProfiles(env) {
      ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name, bio=excluded.bio,
        is_ai=1, avatar_url=excluded.avatar_url, cover_url=excluded.cover_url, ai_persona=excluded.ai_persona`)
     .bind(a.id, a.username, `${a.username}@dnjbook.ai`, a.name, "AI-NO-LOGIN", "AI-NO-LOGIN", 20000,
-      `🤖 AI profile (fictional) · ${a.city} · ${a.interest} lover · Protidin post kori, chat-e reply-o dei!`,
+      `${a.city} · ${a.interest} lover · Protidin post kori, chat-e reply-o dei!`,
       a.avatar, a.cover, JSON.stringify({ gender: a.gender, interest: a.interest, city: a.city }),
       base + i * 3600000)));
 }

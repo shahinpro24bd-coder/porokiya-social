@@ -768,11 +768,11 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: _headers no-cache shell/code + SW v51/assets v51",
+check("cache: _headers no-cache shell/code + SW v52/assets v52",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v51") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=51"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v52") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=52"));
 check("sw update: check on load/visible + guarded controllerchange reload",
   appJs.includes("hadController") && appJs.includes("dnjbook-sw-reload") &&
   appJs.includes("visibilitychange") && appJs.includes("reg.update()"));
@@ -984,9 +984,9 @@ const aiFound = r.data.users.filter((u) => u.isAi);
 check("AI profiles seeded + searchable + labeled + photo", aiFound.length >= 10 &&
   aiFound.every((u) => u.avatarUrl && u.avatarUrl.includes("randomuser.me")), JSON.stringify(aiFound.slice(0,2)));
 r = await call("GET", "/api/users/ai.nusrat", { cookie: shahinC });
-check("AI girl profile: isAi, avatar/cover hotlink, bio labeled",
+check("AI girl profile: isAi, avatar/cover hotlink, bio has no AI text (tiny badge only)",
   r.status === 200 && r.data.user.isAi === true && !!r.data.user.avatarUrl && !!r.data.user.coverUrl &&
-  /AI profile/.test(r.data.user.bio), JSON.stringify(r.data.user));
+  !/AI profile|fictional/.test(r.data.user.bio), JSON.stringify(r.data.user));
 const aiGirlId = r.data.user.id;
 r = await call("GET", "/api/users/ai.arif", { cookie: shahinC });
 check("AI boy profile exists (half/half seed)", r.status === 200 && r.data.user.isAi === true);
@@ -1034,13 +1034,12 @@ check("AI friend request cap idempotent (done, no more)", r.data.done === true &
 r = await call("GET", "/api/friends", { cookie: shahinC });
 check("AI requests appear as incoming (accept/reject normal)",
   r.data.incoming.filter((u) => u.isAi).length >= 4, JSON.stringify(r.data.incoming.map((u) => u.username)));
-check("UI: AI badge everywhere + chatbot fab/panel + localStorage + scheduler 10s/60s",
+check("UI: AI badge everywhere + scheduler 10s/60s, floating chatbot removed",
   appJs.includes("ai-badge") && appJs.includes("aiBadge(p.author)") && appJs.includes("aiBadge(u)") &&
-  appJs.includes('id = "ai-fab"') && appJs.includes('id = "ai-panel"') &&
-  appJs.includes("dnjbook-ai-chat-") && appJs.includes("localStorage.setItem(storeKey") &&
-  appJs.includes("/api/ai/chat") && appJs.includes("/api/ai/friend-request/next") &&
+  !appJs.includes("ai-fab") && !appJs.includes("ai-panel") && !appJs.includes("mountAiChatbot") &&
+  appJs.includes("/api/ai/friend-request/next") && appJs.includes("/api/ai/daily") &&
   appJs.includes("setTimeout(step, 10000)") && appJs.includes("setTimeout(step, 60000)") &&
-  cssText.includes(".ai-badge{") && cssText.includes("#ai-fab{") && cssText.includes("#ai-panel{"));
+  cssText.includes(".ai-badge{") && !cssText.includes("#ai-fab{") && !cssText.includes("#ai-panel{"));
 
 check("ai badge tiny: plain AI text, no background pill", (() => {
   const css = readFileSync(root + "public/styles.css", "utf8");

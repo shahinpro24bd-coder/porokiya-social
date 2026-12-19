@@ -657,7 +657,6 @@ function shell(active) {
     if (e.key === "Enter" && e.target.value.trim()) location.hash = "#/search/" + encodeURIComponent(e.target.value.trim());
   };
   loadSuggestions();
-  mountAiChatbot();
   scheduleAiFriendRequests();
   triggerAiDaily();
   if (!badgeTimer) badgeTimer = setInterval(refreshBadges, 10000);
@@ -665,8 +664,6 @@ function shell(active) {
 async function logout() {
   try { await postJson("/api/auth/logout"); } catch {}
   me = null; suggPromise = null; stopTimers(); stopAiSchedulers();
-  document.getElementById("ai-fab")?.remove();
-  document.getElementById("ai-panel")?.remove();
   location.hash = "#/"; renderAuth("login");
 }
 function updateBadges() {
@@ -3254,7 +3251,7 @@ async function viewAdmin(view) {
 }
 
 
-/* ---------- AI chatbot + AI friend requests + daily posts ---------- */
+/* ---------- AI friend requests + daily posts ---------- */
 let aiFriendTimer = null, aiFriendStartedFor = null;
 function stopAiSchedulers() {
   if (aiFriendTimer) { clearTimeout(aiFriendTimer); clearInterval(aiFriendTimer); aiFriendTimer = null; }
@@ -3284,72 +3281,6 @@ function triggerAiDaily() {
   } catch {}
   postJson("/api/ai/daily", {}).catch(() => {});
 }
-function mountAiChatbot() {
-  if (!me || document.getElementById("ai-fab")) return;
-  const fab = document.createElement("button");
-  fab.id = "ai-fab"; fab.type = "button";
-  fab.setAttribute("aria-label", "Open AI assistant chat");
-  fab.innerHTML = `🤖<span>AI</span>`;
-  document.body.appendChild(fab);
-  const panel = document.createElement("section");
-  panel.id = "ai-panel"; panel.hidden = true;
-  panel.setAttribute("aria-label", "dnjbook AI Assistant");
-  panel.innerHTML = `
-    <div class="ai-panel-head">
-      <span class="ai-panel-ava">🤖</span>
-      <div class="grow"><b>dnjbook AI Assistant</b> <span class="ai-badge">AI</span>
-        <div class="meta">Bangla · Roman Bangla · English</div></div>
-      <button type="button" class="iconbtn" id="ai-panel-close" aria-label="Close AI chat">${icon("x")}</button>
-    </div>
-    <div class="ai-panel-msgs" id="ai-panel-msgs"></div>
-    <div class="ai-chips">${["Video upload kivabe korbo?", "Reels ki?", "Friends khujbo kivabe?", "Ekta joke bolo 😄"]
-      .map((q) => `<button type="button" class="ai-chip">${esc(q)}</button>`).join("")}</div>
-    <form class="ai-panel-form" id="ai-panel-form">
-      <input id="ai-panel-input" placeholder="Ask me anything… / Kichu jiggasa koro…" maxlength="1000" autocomplete="off" aria-label="Message AI assistant">
-      <button type="submit" class="chat-send" aria-label="Send">${icon("send")}</button>
-    </form>`;
-  document.body.appendChild(panel);
-  const msgsEl = panel.querySelector("#ai-panel-msgs");
-  const input = panel.querySelector("#ai-panel-input");
-  const storeKey = "dnjbook-ai-chat-" + me.id;
-  let history = [];
-  try { history = JSON.parse(localStorage.getItem(storeKey) || "[]"); } catch {}
-  if (!Array.isArray(history) || !history.length)
-    history = [{ from: "ai", text: `Assalamu alaikum ${me.displayName.split(" ")[0]}! Ami dnjbook AI Assistant 🤖 Upload, reels, friends, profile — ki help lagbe bolo?` }];
-  const paint = () => {
-    msgsEl.innerHTML = history.map((m) =>
-      `<div class="ai-msg ${m.from === "me" ? "mine" : ""}">${m.from === "ai" ? `<span class="ai-msg-ava">🤖</span>` : ""}<div class="ai-bubble">${esc(m.text)}</div></div>`).join("");
-    msgsEl.scrollTop = msgsEl.scrollHeight;
-  };
-  const save = () => { try { localStorage.setItem(storeKey, JSON.stringify(history.slice(-50))); } catch {} };
-  paint();
-  fab.onclick = () => { panel.hidden = !panel.hidden; if (!panel.hidden) { paint(); input.focus(); } };
-  panel.querySelector("#ai-panel-close").onclick = () => { panel.hidden = true; };
-  const ask = async (text) => {
-    const q = String(text || "").trim();
-    if (!q) return;
-    history.push({ from: "me", text: q }); paint(); save();
-    const typing = document.createElement("div");
-    typing.className = "ai-msg"; typing.id = "ai-typing";
-    typing.innerHTML = `<span class="ai-msg-ava">🤖</span><div class="ai-bubble typing-bubble"><span></span><span></span><span></span></div>`;
-    msgsEl.appendChild(typing); msgsEl.scrollTop = msgsEl.scrollHeight;
-    try {
-      const [d] = await Promise.all([
-        postJson("/api/ai/chat", { message: q }),
-        new Promise((r) => setTimeout(r, 700)),
-      ]);
-      history.push({ from: "ai", text: d.reply });
-    } catch (e) {
-      history.push({ from: "ai", text: "Sorry, ekhn reply dite parchi na. Ektu pore abar try koro 🙏" });
-    }
-    typing.remove(); paint(); save();
-  };
-  panel.querySelector("#ai-panel-form").onsubmit = (e) => {
-    e.preventDefault(); const q = input.value; input.value = ""; ask(q);
-  };
-  panel.querySelectorAll(".ai-chip").forEach((b) => b.onclick = () => ask(b.textContent));
-}
-
 /* ---------- router ---------- */
 async function route() {
   // Leaving Reels (or re-entering): destroy every player first so no

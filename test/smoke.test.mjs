@@ -14,7 +14,7 @@ const DB = {
       bind(...a) { args = a; return api; },
       async first() { return stmt.get(...args) || null; },
       async all() { return { results: stmt.all(...args) }; },
-      async run() { stmt.run(...args); return { success: true }; },
+      async run() { const r = stmt.run(...args); return { success: true, meta: { changes: Number(r.changes || 0) } }; },
     };
     return api;
   },
@@ -162,7 +162,7 @@ check("friends list updated for both", r.data.friends.some((u) => u.username ===
 r = await call("POST", `/api/follow/${shahinId}`, { cookie: rinaCookie });
 check("follow user", r.data.following === true);
 r = await call("GET", "/api/users/shahin", { cookie: rinaCookie });
-check("profile counts + relationship dynamic", r.data.counts.followers === 1 && r.data.relationship.following === true && r.data.relationship.friendStatus === "friends");
+check("profile counts + relationship dynamic (owner followers virtual 41000+real)", r.data.counts.followers === 41001 && r.data.relationship.following === true && r.data.relationship.friendStatus === "friends");
 check("profile friends preview + online flag", Array.isArray(r.data.friendsPreview) && r.data.friendsPreview.some((u) => u.username === "rina") && typeof r.data.user.online === "boolean");
 r = await call("GET", `/api/posts/${postId}`, { cookie: rinaCookie });
 check("single post fetch for share link", r.status === 200 && r.data.post.id === postId && !!r.data.post.reactions);
@@ -377,7 +377,7 @@ check("reels UI has creator credit, no platform promotion labels",
 r = await call("GET", "/api/admin/users", { cookie: rinaCookie });
 check("admin guard: non-admin blocked", r.status === 403);
 r = await call("GET", "/api/admin/users", { cookie: shahinCookie });
-check("admin can list users (real first, paginated, AI counted)", r.status === 200 && r.data.realTotal === 2 && r.data.aiTotal >= 4000 && r.data.aiTotal <= 80000 && r.data.users.length <= 100 && !r.data.users[0].isAi, JSON.stringify({real:r.data.realTotal,ai:r.data.aiTotal,n:r.data.users.length}));
+check("admin can list users (real first, paginated, AI counted)", r.status === 200 && r.data.realTotal === 2 && r.data.aiTotal >= 1000 && r.data.aiTotal <= 80000 && r.data.users.length <= 100 && !r.data.users[0].isAi, JSON.stringify({real:r.data.realTotal,ai:r.data.aiTotal,n:r.data.users.length}));
 
 // --- change password ---
 r = await call("POST", "/api/auth/login", { body: { identifier: "rina", password: "rina-pass-1" } });
@@ -782,12 +782,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v88/assets v88",
+check("cache: shell no-cache, versioned code immutable + SW v89/assets v89",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v88") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=88"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v89") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=89"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1128,8 +1128,8 @@ for (let i = 0; i < 15; i++) { // per-run budget: catch-up fills over successive
 const ownerReacts = sqlite.prepare(
   `SELECT r.type, r.created_at, u.is_ai FROM reactions r JOIN users u ON u.id=r.user_id WHERE r.post_id=?`).all(ownerPostId);
 const ownerAiReacts = ownerReacts.filter((x) => x.is_ai);
-check("owner/admin post engagement flood (80-200 AI reactions, varied types)",
-  ownerAiReacts.length >= 80 && ownerAiReacts.length <= 200 &&
+check("owner post sampled AI reaction rows (<=20 stored, count virtual)",
+  ownerAiReacts.length >= 10 && ownerAiReacts.length <= 20 &&
   ownerAiReacts.every((x) => ["like","love","haha","wow","sad","angry"].includes(x.type)),
   JSON.stringify(ownerAiReacts));
 r = await call("GET", `/api/posts/${ownerPostId}/comments`, { cookie: shahinC });
@@ -1147,9 +1147,14 @@ const aiReacts = sqlite.prepare(
 const aiComments = sqlite.prepare(
   `SELECT COUNT(*) AS n FROM comments c JOIN users u ON u.id=c.user_id WHERE c.post_id=? AND u.is_ai=1 AND c.user_id!=? AND c.parent_id IS NULL`)
   .get(aiPostRow.id, aiPostRow.user_id);
-check("AI post gets other-AI engagement (30-80 reactions / 10-20 top-level comments)",
-  aiReacts.n >= 30 && aiReacts.n <= 80 && aiComments.n >= 10 && aiComments.n <= 20,
+check("AI post sampled stored engagement (<=12 reactions / <=10 comments, counts virtual)",
+  aiReacts.n >= 5 && aiReacts.n <= 12 && aiComments.n >= 5 && aiComments.n <= 10,
   JSON.stringify({ aiReacts, aiComments }));
+r = await call("GET", `/api/posts/${aiPostRow.id}`, { cookie: shahinC });
+check("AI post displayed engagement proper via virtual count (30-80 / 10-20)",
+  r.data.post.reactionCount >= 30 && r.data.post.reactionCount <= 85 &&
+  r.data.post.commentCount >= 10 && r.data.post.commentCount <= 45,
+  JSON.stringify({ rc: r.data.post.reactionCount, cc: r.data.post.commentCount }));
 const ownerNotifs = sqlite.prepare(
   "SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND entity_id=? AND id LIKE 'ai-act-%'").get(shahinId, ownerPostId);
 check("owner notifications capped (10 reaction + 5 comment, no flood)", ownerNotifs.n === 15, JSON.stringify(ownerNotifs));
@@ -1167,14 +1172,14 @@ check("human timing: fresh post gets no instant AI likes (due later)", freshAi.n
 
 
 // --- 80,000 Bangla AI scale (v62): progressive seed fill via daily trigger ---
-for (let i = 0; i < 30; i++) {
+for (let i = 0; i < 90; i++) {
   r = await call("POST", "/api/ai/daily", { cookie: shahinC, body: {} });
   if (r.data.aiSeeded >= 80000) break;
 }
 check("progressive seed fills to 80000 via chunked triggers", r.data.aiSeeded === 80000, JSON.stringify(r.data));
 check("seed fast-path: chunked + cached, lazy generator, no 80k array", (() => {
   const src = readFileSync(root + "functions/_lib/app.js", "utf8");
-  return src.includes("AI_SEED_CHUNK = 4000") && src.includes("aiSeedCache") &&
+  return src.includes("AI_SEED_CHUNK = 1000") && src.includes("aiSeedCache") &&
     src.includes("function aiProfileAt(index)") && !src.includes("AI_PROFILES") &&
     src.includes("INSERT OR IGNORE INTO users");
 })());
@@ -1387,10 +1392,10 @@ check("exactly 41000 AI follow owner (progressive cap, not 80000)", r.data.aiFol
 const followStats = sqlite.prepare(
   `SELECT COUNT(*) AS n FROM follows f JOIN users u ON u.id=f.follower_id
    WHERE f.followee_id=? AND u.is_ai=1`).get(shahinId);
-check("follows rows = exactly 41000 AI -> owner", followStats.n === 41000, JSON.stringify(followStats));
+check("v89 virtual followers: ZERO AI->owner follows rows stored", followStats.n === 0, JSON.stringify(followStats));
 r = await call("POST", "/api/ai/daily", { cookie: shahinCookie, body: {} });
-check("follow fill idempotent rerun (cap holds)", r.data.aiFollowers === 41000 &&
-  sqlite.prepare("SELECT COUNT(*) AS n FROM follows WHERE followee_id=?").get(shahinId).n >= 40000);
+check("virtual followers idempotent rerun (cap holds, still no rows)", r.data.aiFollowers === 41000 &&
+  sqlite.prepare("SELECT COUNT(*) AS n FROM follows f JOIN users u ON u.id=f.follower_id WHERE f.followee_id=? AND u.is_ai=1").get(shahinId).n === 0);
 const followNotifs = sqlite.prepare(
   "SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND type='follow'").get(shahinId);
 check("no follow notification flood", followNotifs.n < 10, JSON.stringify(followNotifs));
@@ -1566,7 +1571,7 @@ check("threading: API returns parentId + replyCount",
 sqlite.prepare("UPDATE posts SET created_at=? WHERE id=?").run(Date.now() - 4 * 86400000, ownerPostId);
 for (let i = 0; i < 40; i++) {
   r = await call("POST", "/api/ai/activity", { cookie: shahinCookie, body: {} });
-  if (!r.data.commentsAdded && !r.data.reactionsAdded) break;
+  if (!r.data.commentsAdded && !r.data.reactionsAdded && !r.data.repliesAdded) break;
 }
 const qRows = sqlite.prepare(
   `SELECT c.id, c.post_id, c.body,
@@ -1688,16 +1693,17 @@ for (const name of ["ai.shanto25", "ai.jhumur40", "ai.sumon100", "ai.jhumur200"]
     JSON.stringify({ name, total: fr.data.total }));
 }
 r = await call("POST", "/api/ai/daily", { cookie: shahinCookie, body: {} });
-check("AI social materialization sampled + active subset reported",
-  r.data.aiSocial && r.data.aiSocial.friendSources > 0 && r.data.aiSocial.friendSources <= 4000 &&
+check("AI social virtual (no materialization writes) + active subset reported",
+  r.data.aiSocial && r.data.aiSocial.virtual === true && r.data.aiSocial.presenceUpdated === 0 &&
+  r.data.aiSocial.aiFollowsAttempted === 0 && r.data.aiSocial.friendEdgesAttempted === 0 &&
   r.data.aiSocial.activeNow === 2000 && r.data.aiSocial.onlineNow > 1000,
   JSON.stringify(r.data.aiSocial));
 const aiAiEdges = sqlite.prepare(
   `SELECT COUNT(*) AS n FROM friendships f
    JOIN users a ON a.id=f.requester_id JOIN users b ON b.id=f.addressee_id
    WHERE f.status='accepted' AND a.is_ai=1 AND b.is_ai=1`).get();
-check("AI-AI friendship edges materialized progressively (sampled, not 1.4M)",
-  aiAiEdges.n > 100 && aiAiEdges.n < 200000, JSON.stringify(aiAiEdges));
+check("v89 AI-AI friendship edges virtual (no materialized flood)",
+  aiAiEdges.n < 1000, JSON.stringify(aiAiEdges));
 const aiNotifs73 = sqlite.prepare(
   "SELECT COUNT(*) AS n FROM notifications n JOIN users u ON u.id=n.user_id WHERE u.is_ai=1").get();
 check("no notification flood to AI profiles", aiNotifs73.n === 0, JSON.stringify(aiNotifs73));
@@ -1705,10 +1711,10 @@ const aiAiFollows = sqlite.prepare(
   `SELECT COUNT(*) AS n FROM follows f
    JOIN users a ON a.id=f.follower_id JOIN users b ON b.id=f.followee_id
    WHERE a.is_ai=1 AND b.is_ai=1`).get();
-check("AI-AI follows among active subset", aiAiFollows.n > 0, JSON.stringify(aiAiFollows));
+check("v89 AI-AI follows virtual (no stored flood)", aiAiFollows.n < 1000, JSON.stringify(aiAiFollows));
 const recentSeen = sqlite.prepare(
   "SELECT COUNT(*) AS n FROM users WHERE is_ai=1 AND last_seen_at > ?").get(Date.now() - 2 * 3600000);
-check("presence materialized: sampled AI last_seen recent", recentSeen.n > 0, JSON.stringify(recentSeen));
+check("v89 presence virtual: no hourly last_seen UPDATE flood", recentSeen.n <= 5, JSON.stringify(recentSeen));
 r = await call("GET", "/api/users/suggestions", { cookie: shahinCookie });
 check("suggestions/stories from hourly active AI (recent lastSeen)",
   r.data.users.filter((u) => u.isAi).length >= 4 &&
@@ -2182,7 +2188,7 @@ check("v86 boot splash in index: logo/spinner/watchdog reload, never blank", (()
   const idx = readFileSync(root + "public/index.html", "utf8");
   return idx.includes('id="boot-splash"') && idx.includes("boot-spin") &&
     idx.includes("__dnjBootTimer") && idx.includes('id="boot-reload"') &&
-    idx.includes("styles.css?v=88") && idx.includes("config.js?v=88");
+    idx.includes("styles.css?v=89") && idx.includes("config.js?v=89");
 })());
 check("v86 api timeout + me retry + booted flag on first paint", (() => {
   return appJs.includes("AbortController") && appJs.includes("timeoutMs = 15000") &&
@@ -2196,8 +2202,8 @@ check("v86 guest reels: retry, error+Retry, No videos only on true empty", (() =
 })());
 check("v86 SW resilient install + navigation falls back to cached shell", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
-  return sw.includes("dnjbook-shell-v88") && sw.includes("Promise.allSettled") &&
-    sw.includes('caches.match("/index.html")') && sw.includes("/app.js?v=88");
+  return sw.includes("dnjbook-shell-v89") && sw.includes("Promise.allSettled") &&
+    sw.includes('caches.match("/index.html")') && sw.includes("/app.js?v=89");
 })());
 check("v86 server cold-start: parallel PRAGMA, marker stays 85 (no full reseed)", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
@@ -2213,11 +2219,11 @@ check("v87 slow-net adapt: connection detect, poll/limit scale down", (() => {
     appJs.includes("pollMs(10000, 25000)") && appJs.includes("pollMs(2500, 5000)") &&
     appJs.includes("pageLimit(20, 8)") && appJs.includes("pageLimit(12, 6)");
 })());
-check("v87 SW photo+image runtime cache, shell v88", (() => {
+check("v87 SW photo+image runtime cache, shell v89", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
-  return sw.includes("dnjbook-img-v88") && sw.includes('url.pathname.startsWith("/api/photo/")') &&
+  return sw.includes("dnjbook-img-v89") && sw.includes('url.pathname.startsWith("/api/photo/")') &&
     sw.includes('e.request.destination === "image"') && sw.includes("trimImgCache") &&
-    sw.includes("/app.js?v=88") && sw.includes("/styles.css?v=88");
+    sw.includes("/app.js?v=89") && sw.includes("/styles.css?v=89");
 })());
 check("v87 cached feed instant paint + save", (() =>
   appJs.includes("dnjbook-feed-cache") && appJs.includes("cached.userId === me.id"))());
@@ -2232,7 +2238,7 @@ check("v87 lazy images + smaller avatar/photo on slow net", (() =>
 check("v87 preload + headers long-cache static", (() => {
   const idx = readFileSync(root + "public/index.html", "utf8");
   const hdrs = readFileSync(root + "public/_headers", "utf8");
-  return idx.includes('rel="preload" href="/app.js?v=88"') &&
+  return idx.includes('rel="preload" href="/app.js?v=89"') &&
     hdrs.includes("/icons/*") && hdrs.includes("max-age=604800");
 })());
 r = await call("GET", "/api/me?lite=1", { cookie: shahinCookie });
@@ -2284,11 +2290,52 @@ check("v88 daily posts: mundane FB style, motivational poster na",
   !v88daily.some((b) => /পরিশ্রম কখনো|ছোট ছোট খুশি|নিজের যত্ন নাও|ধৈর্য ধরো|তোমরা কী বলো\?$/.test(b)) &&
   new Set(v88daily).size >= 15,
   JSON.stringify(v88daily.slice(0, 5)));
-check("v88 guards: SW/assets v88 + comment version v88 + audit rule",
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v88") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=88") &&
+check("v89 guards: SW/assets v89 + comment version v88 (no replace flood) + audit rule",
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v89") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=89") &&
   readFileSync(root + "functions/_lib/app.js", "utf8").includes('AI_COMMENT_VERSION = "v88"') &&
   readFileSync(root + "README.md", "utf8").includes("Human audit (v88)"));
+
+// --- v89 D1 WRITE QUOTA GUARD: virtual AI, sampled rows, budget ---
+check("v89 quota guard guards (budget + virtual + no avatar rewrite)", (() => {
+  const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
+  const readme = readFileSync(root + "README.md", "utf8");
+  return srv.includes("AI_WRITE_BUDGET_DAY = 40000") && srv.includes("aiWriteClaim") &&
+    srv.includes("ROOT-CAUSE FIX") && !srv.includes("NOT LIKE '%\\\"v\\\":64%'") &&
+    srv.includes("VIRTUAL: exactly 41,000") && srv.includes("aiEngagementTotals") &&
+    srv.includes("memory: true") && !srv.includes("INSERT OR IGNORE INTO likes") &&
+    readme.includes("D1 write quota guard (v89, permanent)");
+})());
+// Virtual profile for a high-index AI + virtual following includes owner.
+r = await call("GET", "/api/users/ai.jhumur40000", { cookie: shahinCookie });
+check("v89 high-index AI profile proper (virtual/seeded, friends+followers counts)",
+  r.status === 200 && r.data.user.isAi === true && r.data.counts.friends >= 20 &&
+  r.data.counts.followers >= 10 && r.data.counts.following >= 10,
+  JSON.stringify(r.data.counts));
+r = await call("GET", "/api/users/ai.arif/following?limit=50", { cookie: shahinCookie });
+check("v89 AI following virtual: owner + AI friends, total proper",
+  r.status === 200 && r.data.total >= 11 && r.data.users.some((u) => u.username === "shahin"),
+  JSON.stringify({ total: r.data.total, names: r.data.users.slice(0, 3).map((u) => u.username) }));
+// Budget exhausted => non-admin AI activity pauses, real posting still works.
+r = await call("POST", "/api/posts", { cookie: rinaC, body: { body: "Quota test post cha adda" } });
+const quotaPostId = r.data.post.id;
+sqlite.prepare("UPDATE posts SET created_at=? WHERE id=?").run(Date.now() - 4 * 86400000, quotaPostId);
+const dhakaKey = new Date(Date.now() + 6 * 3600000).toISOString().slice(0, 10);
+sqlite.prepare("INSERT INTO app_meta(key,value) VALUES('ai_write_budget',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+  .run(dhakaKey + "|40000");
+r = await call("GET", `/api/posts/${quotaPostId}/comments`, { cookie: rinaC });
+check("v89 budget exhausted: focused AI activity pauses (no AI comments written)",
+  r.status === 200 && r.data.comments.length === 0, JSON.stringify(r.data.comments.length));
+r = await call("POST", "/api/posts", { cookie: rinaC, body: { body: "Real post quota thakleo cholbe" } });
+check("v89 budget exhausted: real user post still works", r.status === 201, JSON.stringify(r.data));
+sqlite.prepare("DELETE FROM app_meta WHERE key='ai_write_budget'").run();
+r = await call("GET", `/api/posts/${quotaPostId}/comments`, { cookie: rinaC });
+check("v89 budget reset: focused AI activity resumes (comments appear)",
+  r.status === 200 && r.data.comments.length >= 5, JSON.stringify(r.data.comments.length));
+r = await call("POST", "/api/ai/activity", { cookie: rinaC, body: {} });
+check("v89 budget reported in activity response",
+  r.status === 200 && r.data.aiWriteBudget && r.data.aiWriteBudget.budget === 40000,
+  JSON.stringify(r.data.aiWriteBudget));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

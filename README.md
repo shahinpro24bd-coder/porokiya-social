@@ -243,3 +243,48 @@ instead of tail-appended, "hm bujhlam" removed from replies too;
 (cha, jam, ghum, bazar dam, bristi, adda), no fragment-cut, no
 appended "tomra ki bolo?". Comment version v88 replaces old comments
 everywhere (owner posts first, comments-open synchronous).
+
+## D1 write quota guard (v89, permanent)
+
+Owner: "SERVER PROBLEM TA PERMANENTLY FIX KORA POSSIBLE?" + "AI features
+sob proper work korbe write komiyeo." Cloudflare D1 free plan allows
+100,000 rows written/day and index rows count too (one AI user insert
+~= 5 writes with indexes). Root causes found: avatar refresh
+re-UPDATEd the same first 1,000-4,000 AI rows on every trigger forever
+(`ai_persona NOT LIKE '%"v":64%'` matched almost every row; avatar is
+derived from username at response time, so the rewrite was pure
+waste), presence wrote 500 UPDATEs/hour, AI-AI follows 200/hour,
+friendship materialization ~70k edges, owner-follow fill 41k rows,
+seed bursts 4k/trigger, activity stored every reaction plus a
+duplicate legacy `likes` row, and rate-limit/heartbeat/typing/view
+writes on every action.
+
+v89 fix, features unchanged: (1) VIRTUAL, zero rows — AI presence,
+AI-AI friend graph, AI following/followers, exactly 41,000 owner
+followers (count + paginated list merge virtual + real stored),
+engagement counts for every post (deterministic totals by post id +
+age; only sampled AI reactions/comments/replies are stored, owner
+comments still 40-60 visible rows), not-yet-seeded AI profiles
+(profile/friends/followers derived; chat/friend/follow materializes
+that one row on demand). (2) QUOTA GUARD — all remaining AI
+background writes (seed fill, daily posts, activity) claim weighted
+units (user 5, post 4, comment 3, reaction/notification 2) from one
+persisted daily budget (`AI_WRITE_BUDGET_DAY = 40000`, atomic
+conditional UPDATE in `app_meta`, so concurrent isolates cannot
+overshoot); exhausted budget pauses AI background until the next
+Dhaka day, real user writes are never blocked. Admin explicit
+daily/activity triggers bypass the claim but stay per-run capped
+(6,000 units; background 900). (3) PACING — seed background
+250/60s (was 1,000/10s), explicit chunk 1,000 (was 4,000), feed
+activity throttle 5min (was 60s), activity sample posts 30/run.
+(4) NO REPEAT WRITES — legacy `likes` duplicate gone, daily posts
+insert only the missing slice, deletes+inserts claim together,
+high-frequency rate limits count in isolate memory (auth limits stay
+in D1), heartbeat 5min, typing writes only when extending expiry,
+reel view deduped per viewer 10min, archived-reset only when
+archived. Steady state estimate: ~100 daily posts + ~3.8k sampled
+activity rows/day worst case, well under budget; seed fill of the
+remaining 80k is quota-paced over days while virtual profiles keep
+every AI feature working. Comment version stays v88 (bumping it
+would re-replace every comment = write flood). Schema marker stays
+85. SW/assets v89.

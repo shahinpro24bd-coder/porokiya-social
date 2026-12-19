@@ -148,9 +148,9 @@ friendly) on top. Dataset lives in `AI_CHAT_PATTERNS` +
 `aiEmotionReply` in `functions/_lib/app.js`; new intents get added there,
 same style.
 
-## Coherence rule (permanent, v82)
+## Coherence rule (permanent, v83)
 
-## Relationship rule (permanent, v82)
+## Relationship rule (permanent, v83)
 
 AI chat relationship-aware: oporichito (stranger) lok gali dile shock/rag/block warning, friendly "ar ki khobor" kokhono na. Close friend moja gali dile halka hashi. Gali-r por sorry na bolle rag thake.
 
@@ -165,3 +165,14 @@ messages in a row). Choice/topic intents answer that exact topic
 greeting-eo sulky ("gali diye ekhn hai? age sorry bolo"), substantive
 prosne rag prefix + direct uttor. Human thake per-person
 slang/emoji/laugh/mood/timing diye, ulta-palta diye na.
+
+## Gender behaviour rule (permanent, v83)
+
+Male AI-ke oporichito lok gali/threat dile morod-er moto playful
+challenge: "samne ay, khuje bair korum, morod hoile samne aye bol"
+(chat jhogra humki, counter-prosno + halka gali mirror shoho).
+Female AI-r sathe mess behave/gali korle sobai ek rokom na: keu
+seen kore reply-i dey na, keu block warning diye repeat-e sotti
+block kore dey (conversation_prefs-e blocked boshe, pore ar message
+jay na), keu attitude jhogra kore. Bucket prottek profile-er jonno
+fixed. Close friend-er moja gali ar sorry-te seen/block na.

@@ -782,12 +782,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v82/assets v82",
+check("cache: shell no-cache, versioned code immutable + SW v83/assets v83",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v82") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=82"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v83") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=83"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1239,7 +1239,7 @@ check("AI trait derived by index (existing rows, no migration)",
 const traitUser = (gender, trait) => sqlite.prepare(
   "SELECT id FROM users WHERE is_ai=1 AND ai_persona LIKE ? AND ai_persona LIKE ? LIMIT 1")
   .get(`%"gender":"${gender}"%`, `%"trait":"${trait}"%`).id;
-const traitChat = async (id, body) => (await call("POST", `/api/messages/${id}`, { cookie: shahinC, body: { body } })).data.aiReply.body;
+const traitChat = async (id, body) => (await call("POST", `/api/messages/${id}`, { cookie: shahinC, body: { body } })).data.aiReply?.body || "";
 const attReply = await traitChat(traitUser("girl", "attitude"), "Hi, kemon acho? Ki koro ekhon?");
 check("attitude girl: short roman, no AI volunteered",
   !/[\u0980-\u09FF]/.test(attReply) && !/\bAI\b|robot/i.test(attReply) && attReply.length < 60, attReply);
@@ -1319,8 +1319,8 @@ check("jhogra: heavy gali -> counter-prosno/challenge, halka mirror only",
   /তুই কে|তোর সমস্যা|বাপের বেটা|গায়ে হাত|সাহস|ফালতু|কী বলছিলি|চিনি না|ব্লক/.test(galiReply) &&
   !/বোকাচোদা|মাদারচোদ|বাইনচোদ|খানকি|আর কথা বলবো না|হাহা|বুঝলাম/.test(galiReply), galiReply);
 const tumiThreat = await traitChat(traitUserN("girl", "attitude", 7), "tomake marbo, tumi ekta faltu");
-check("jhogra: tumi threat -> tumi match counter-prosno/challenge",
-  /tumi ke|tomar somossa|baper beta|gaye hat|sahos koto tomar|ki bolsila/.test(tumiThreat) &&
+check("jhogra: girl tumi threat -> attitude/block warning or seen-no-reply",
+  (tumiThreat === "" || /tumi ke|tomar somossa|block|chini na|mukh samlao/.test(tumiThreat)) &&
   !/\btui\b|\btor\b|ar kotha bolbo na|haha|bujhlam/.test(tumiThreat), tumiThreat);
 const sulky = await traitChat(emoBoy, "hm");
 check("emotion: mood memory, neutral after threat -> sulky/sorry chaye",
@@ -1341,8 +1341,8 @@ check("emotion: bored -> AI nije prosno kore", /\?/.test(bored), bored);
 const askMe = await traitChat(traitUser("boy", "friendly"), "kichu jiggasha koro amake");
 check("emotion: prosno korte bolle AI prosno kore", /\?/.test(askMe), askMe);
 const insult = await traitChat(attId, "tumi ekta faltu dumb");
-check("jhogra: tumi insult -> counter-prosno/challenge, NOT haha bujhlam/soft",
-  /tumi ke|tomar somossa|baper beta|gaye hat|sahos|ki bolsila|faltu kotha/.test(insult) &&
+check("jhogra: girl tumi insult -> attitude/block warning or seen, NOT soft",
+  (insult === "" || /tumi ke|tomar somossa|block|chini na|mukh samlao|faltu/.test(insult)) &&
   !/haha|bujhlam|ar kotha bolbo na|\btui\b|\btor\b/.test(insult), insult);
 // Messenger/IG pattern dataset v79: many intents, short human reply.
 const patCases = [
@@ -1456,14 +1456,14 @@ let replacedSeen = 0;
 for (let i = 0; i < 12; i++) {
   r = await call("POST", "/api/ai/activity", { cookie: shahinCookie, body: {} });
   replacedSeen += r.data.commentsReplaced || 0;
-  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v82-%'").get(logicalPostId).n;
+  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v83-%'").get(logicalPostId).n;
   if (n >= 35 && !r.data.commentsAdded) break;
 }
 const logicalComments = sqlite.prepare(
   "SELECT id, body FROM comments WHERE post_id=? AND id LIKE 'ai-comment-%'").all(logicalPostId);
-check("old illogical AI comments replaced by v82 coherent short comments",
+check("old illogical AI comments replaced by v83 coherent short comments",
   replacedSeen >= 1 && logicalComments.length >= 35 &&
-  logicalComments.every((c) => c.id.startsWith("ai-comment-v82-")) &&
+  logicalComments.every((c) => c.id.startsWith("ai-comment-v83-")) &&
   !sqlite.prepare("SELECT id FROM comments WHERE id LIKE 'ai-reply-v70-%'").get(),
   JSON.stringify({ replacedSeen, n: logicalComments.length }));
 const detailRe = /বৃষ্টি|খিচুড়ি|অফিস|বাসা|ঢাকা|মায়ের|২ ঘণ্টা/;
@@ -1491,11 +1491,11 @@ const choicePostId = r.data.post.id;
 sqlite.prepare("UPDATE posts SET created_at=? WHERE id=?").run(Date.now() - 4 * 86400000, choicePostId);
 for (let i = 0; i < 12; i++) {
   r = await call("POST", "/api/ai/activity", { cookie: rinaC, body: {} });
-  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v82-%'").get(choicePostId).n;
+  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v83-%'").get(choicePostId).n;
   if (n >= 15 && !r.data.commentsAdded) break;
 }
 const choiceComments = sqlite.prepare(
-  "SELECT body FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v82-%'").all(choicePostId);
+  "SELECT body FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v83-%'").all(choicePostId);
 check("choice-question comments answer cha/coffee logically",
   choiceComments.length >= 15 &&
   choiceComments.filter((c) => /cha|coffee|চা|কফি/i.test(c.body)).length / choiceComments.length >= 0.7 &&
@@ -1504,7 +1504,7 @@ check("choice-question comments answer cha/coffee logically",
 check("logical comment engine guards (analysis + version + uniqueness)", (() => {
   const src = readFileSync(root + "functions/_lib/app.js", "utf8");
   return src.includes("aiPostAnalysis") && src.includes("aiLogicalComment") &&
-    src.includes('AI_COMMENT_VERSION = "v82"') && src.includes("aiPostType") && src.includes("AI_FB_COMMENTS") && src.includes("PERMANENT RULE") && !src.includes("AI_COMMENT_POOLS") &&
+    src.includes('AI_COMMENT_VERSION = "v83"') && src.includes("aiPostType") && src.includes("AI_FB_COMMENTS") && src.includes("PERMANENT RULE") && !src.includes("AI_COMMENT_POOLS") &&
     src.includes("never duplicate a comment on one post") &&
     src.includes("commentsReplaced");
 })());
@@ -1523,16 +1523,16 @@ let helloReplaced = 0;
 for (let i = 0; i < 12; i++) {
   r = await call("POST", "/api/ai/activity", { cookie: shahinCookie, body: {} });
   helloReplaced += r.data.commentsReplaced || 0;
-  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v82-%' AND parent_id IS NULL").get(helloPostId).n;
+  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v83-%' AND parent_id IS NULL").get(helloPostId).n;
   if (n >= 35 && !r.data.commentsAdded) break;
 }
 const helloComments = sqlite.prepare(
   "SELECT id, body, parent_id FROM comments WHERE post_id=? AND id LIKE 'ai-%'").all(helloPostId);
 const helloTop = helloComments.filter((c) => !c.parent_id);
 const techRe = /code|app|launch|bug|invention|website|programming|project|server|beta|feature|user|link|test|version|login/i;
-check("hello world post gets programming/invention comments, v74 replaced by v82",
+check("hello world post gets programming/invention comments, v74 replaced by v83",
   helloReplaced >= 2 && helloTop.length >= 35 &&
-  helloComments.every((c) => c.id.startsWith("ai-comment-v82-") || c.id.startsWith("ai-reply-v82-")) &&
+  helloComments.every((c) => c.id.startsWith("ai-comment-v83-") || c.id.startsWith("ai-reply-v83-")) &&
   helloTop.filter((c) => techRe.test(c.body)).length / helloTop.length >= 0.75 &&
   helloTop.some((c) => /first code|new app|launch kobe|bug ashle|new invention/i.test(c.body)) &&
   helloTop.filter((c) => c.body.includes("?")).length >= 8,
@@ -1570,8 +1570,8 @@ for (let i = 0; i < 40; i++) {
 }
 const qRows = sqlite.prepare(
   `SELECT c.id, c.post_id, c.body,
-     (SELECT COUNT(*) FROM comments x WHERE x.parent_id=c.id AND x.id LIKE 'ai-reply-v82-%') AS replies
-   FROM comments c WHERE c.post_id IN (?,?,?) AND c.id LIKE 'ai-comment-v82-%' AND c.parent_id IS NULL`)
+     (SELECT COUNT(*) FROM comments x WHERE x.parent_id=c.id AND x.id LIKE 'ai-reply-v83-%') AS replies
+   FROM comments c WHERE c.post_id IN (?,?,?) AND c.id LIKE 'ai-comment-v83-%' AND c.parent_id IS NULL`)
   .all(logicalPostId, choicePostId, ownerPostId);
 const qComments = qRows.filter((c) => c.body.includes("?"));
 const topTotal = qRows.length;
@@ -1589,7 +1589,7 @@ check("reply distribution: ~40% faka / ~40% 1-2 / ~20% onek (5-12)",
   JSON.stringify({ q: qComments.length, faka, few, many,
     counts: qComments.map((c) => c.replies).sort((a, b) => a - b) }));
 const replyRows = sqlite.prepare(
-  "SELECT body, created_at, parent_id FROM comments WHERE id LIKE 'ai-reply-v82-%'").all();
+  "SELECT body, created_at, parent_id FROM comments WHERE id LIKE 'ai-reply-v83-%'").all();
 check("AI replies exist, human short, threaded, no illogical generic",
   replyRows.length >= 20 && replyRows.every((x) => x.parent_id && x.body.length <= 85 && !/আজকের কথা|এইটা পড়ে মনে হলো/.test(x.body)),
   JSON.stringify(replyRows.slice(0, 5)));
@@ -1610,7 +1610,7 @@ for (const [body, re] of fbTypes) {
   const pid = r.data.post.id;
   sqlite.prepare("UPDATE posts SET created_at=? WHERE id=?").run(Date.now() - 4 * 86400000, pid);
   for (let i = 0; i < 25; i++) { r = await call("POST", "/api/ai/activity", { cookie: rinaC, body: {} }); }
-  const cs = sqlite.prepare("SELECT body FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v82-%' AND parent_id IS NULL").all(pid);
+  const cs = sqlite.prepare("SELECT body FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v83-%' AND parent_id IS NULL").all(pid);
   fbSamples.push(cs.slice(0,3).map(c=>c.body));
   if (cs.length >= 5 && cs.filter(c => re.test(c.body)).length / cs.length >= 0.6) fbTypeOk++;
 }
@@ -1626,12 +1626,12 @@ sqlite.prepare("INSERT INTO comments(id,post_id,user_id,body,created_at,parent_i
   .run("ai-comment-v61-old-illogical", oldOwnerPostId, anyAiV77.id, "আজকের কথাটা থাকলে পুরো দিনের গল্পটাই বদলে যায়", Date.now() - 29 * 86400000);
 r = await call("GET", `/api/posts/${oldOwnerPostId}/comments`, { cookie: shahinCookie });
 const oldOwnerComments = sqlite.prepare("SELECT id, body FROM comments WHERE post_id=? AND (id LIKE 'ai-comment-%' OR id LIKE 'ai-reply-%')").all(oldOwnerPostId);
-check("v82 owner old post illogical comments replaced first open",
+check("v83 owner old post illogical comments replaced first open",
   r.status === 200 && oldOwnerComments.length >= 10 &&
-  oldOwnerComments.every((c) => c.id.startsWith("ai-comment-v82-") || c.id.startsWith("ai-reply-v82-")) &&
+  oldOwnerComments.every((c) => c.id.startsWith("ai-comment-v83-") || c.id.startsWith("ai-reply-v83-")) &&
   !oldOwnerComments.some((c) => c.body.includes("আজকের কথাটা")),
   JSON.stringify(oldOwnerComments.slice(0, 5)));
-check("v82 replacement queue + client trigger guards", (() => {
+check("v83 replacement queue + client trigger guards", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   return srv.includes("GUARANTEED replacement queue") && srv.includes("postId: post.id") &&
     appJs.includes("triggerAiActivityOnce") && appJs.includes('"/api/ai/activity"');
@@ -1757,13 +1757,16 @@ let galiOk = 0; const galiSamples = [];
 for (const [gender, trait] of [["girl","attitude"],["girl","friendly"],["boy","friendly"],["boy","arrogant"]]) {
   for (let n = 30; n < 34; n++) {
     const id = traitUserN(gender, trait, n);
-    const reply = await traitChat(id, "tui ekta faltu beta, toke marbo");
-    galiSamples.push(reply);
-    if (galiRe.test(reply) && reply.includes("?") && !heavyRe.test(reply) &&
-        !/haha|bujhlam|ar kotha bolbo na/i.test(reply)) galiOk++;
+    const d = (await call("POST", `/api/messages/${id}`, { cookie: shahinC, body: { body: "tui ekta faltu beta, toke marbo" } })).data;
+    const reply = d.aiReply?.body || "";
+    galiSamples.push(reply || (d.aiGhosted ? "[seen-no-reply]" : "[no-reply]"));
+    const girlOutcome = gender === "girl" && (d.aiGhosted || d.aiBlocked ||
+      /block|chini na|mukh samlao|somossa/.test(reply));
+    if ((girlOutcome || (galiRe.test(reply) && reply.includes("?"))) &&
+        !heavyRe.test(reply) && !/haha|bujhlam|ar kotha bolbo na/i.test(reply)) galiOk++;
   }
 }
-check("v80 EVERY personality jhogra: raag+prosno+gali mirror, heavy gali back na",
+check("v83 EVERY personality: boy jhogra+challenge, girl seen/block/attitude, heavy back na",
   galiOk === 16, galiSamples.join(" | "));
 // Gali level mirror: majhari gali -> majhari, heavy -> majhari (heavy na)
 const lvl1 = await traitChat(traitUserN("boy", "friendly", 40), "tumi ekta faltu");
@@ -1772,7 +1775,7 @@ const lvl3 = await traitChat(traitUserN("girl", "attitude", 40), "বোকা�
 check("v80 gali level mirror same level halka-majhari, heavy back na",
   galiRe.test(lvl1) && lvl1.includes("?") &&
   /harami|beyadop|pagol|gadha|shala/i.test(lvl2) && lvl2.includes("?") &&
-  galiRe.test(lvl3) && lvl3.includes("?") && !heavyRe.test(lvl3),
+  (lvl3 === "" || (galiRe.test(lvl3) && lvl3.includes("?"))) && !heavyRe.test(lvl3),
   [lvl1, lvl2, lvl3].join(" | "));
 // Deep human: double message / fragment / emoji-only / typo correction /
 // memory callback — sample-e ontoto koyekta dekhা jabe
@@ -1791,7 +1794,7 @@ for (const u of humanSampleIds.slice(14, 24)) {
   if (d.aiReply && d.aiReply.body.length <= 14) fragmentSeen++;
   if (d.aiReply2) doubleSeen++;
 }
-check("v82 coherence: double/emoji-only/memory injection khub kom",
+check("v83 coherence: double/emoji-only/memory injection khub kom",
   doubleSeen <= 2 && emojiOnlySeen <= 3 && memorySeen <= 2,
   JSON.stringify({ doubleSeen, emojiOnlySeen, memorySeen, fragmentSeen }));
 // Ghost/late: por por hm hm hm hm -> keu seen kore reply dey na / late
@@ -1803,7 +1806,7 @@ for (const u of humanSampleIds.slice(0, 16)) {
   if (d.aiGhosted && !d.aiReply) ghostSeen++;
   if (d.aiReplyDelayMs > 8000) lateSeen++;
 }
-check("v82 ghost rare, late reply variation ache",
+check("v83 ghost rare, late reply variation ache",
   ghostSeen <= 2 && lateSeen >= 1, JSON.stringify({ ghostSeen, lateSeen }));
 // Late reply thread-e age leak hoy na, seen-o age dekhay na
 const lateOne = humanChats.find((c) => c.aiReplyDelayMs > 6000);
@@ -1817,8 +1820,8 @@ if (lateOne) {
 }
 // Comments/posts/reactions variation
 const allAiComments80 = sqlite.prepare(
-  "SELECT body FROM comments WHERE id LIKE 'ai-comment-v82-%'").all();
-check("v82 comments per-person style: emoji mixed, length varied, slang/spelling ache",
+  "SELECT body FROM comments WHERE id LIKE 'ai-comment-v83-%'").all();
+check("v83 comments per-person style: emoji mixed, length varied, slang/spelling ache",
   allAiComments80.length > 50 &&
   allAiComments80.some((c) => /[\u{1F300}-\u{1FAFF}]/u.test(c.body)) &&
   allAiComments80.some((c) => !/[\u{1F300}-\u{1FAFF}]/u.test(c.body)) &&
@@ -1904,7 +1907,7 @@ for (let n = 60; n < 72; n++) {
   if (d.aiReply && (d.aiReply.body.length <= 22 || /busy|pore bolo/.test(d.aiReply.body))) drySeen++;
   if (d.aiSeenMs < d.aiReplyDelayMs * 0.4) drySeen += 0; // seen age, reply late
 }
-check("v82 attitude weather-e direct uttor (dry ignore na), short",
+check("v83 attitude weather-e direct uttor (dry ignore na), short",
   drySamples.every((b) => b && /gorom|weather|thanda|bristi|hm/.test(b) && !/busy achi, pore bolo/.test(b)),
   drySamples.join(" | "));
 
@@ -1922,10 +1925,10 @@ check("bichitro guards: dialect/age/profession in human profile + bio",
     return src.includes("chittagong") && src.includes("sylhet") && src.includes("barishal") &&
       src.includes("ageGroup") && src.includes("profession") && src.includes("dialect"); })());
 
-// --- v82 COHERENCE: direct answer first, no ulta-palta, long mood ---
-const cohChat = async (id, body) => (await call("POST", `/api/messages/${id}`, { cookie: rinaC, body: { body } })).data.aiReply.body;
+// --- v83 COHERENCE: direct answer first, no ulta-palta, long mood ---
+const cohChat = async (id, body) => (await call("POST", `/api/messages/${id}`, { cookie: rinaC, body: { body } })).data.aiReply?.body || "";
 const hiiReply = await cohChat(traitUserN("girl", "friendly", 80), "Hii");
-check("v82 Hii -> direct greeting, NOT tarpor ki hoilo",
+check("v83 Hii -> direct greeting, NOT tarpor ki hoilo",
   /haii|bolo|hm|oii/.test(hiiReply) && !/tarpor ki hoilo/.test(hiiReply), hiiReply);
 const cohCases = [
   ["pahar naki somudro, konta valo?", /somudro|pahar/, /cha team|coffee/],
@@ -1947,12 +1950,12 @@ for (let i = 0; i < cohCases.length; i++) {
     { cookie: rinaC, body: { body: cohCases[i][0] } })).data;
   cohReplies.push(d);
 }
-check("v82 sample conversations coherent: direct answer, topic match, no double",
+check("v83 sample conversations coherent: direct answer, topic match, no double",
   cohCases.every(([, want, banned], i) => cohReplies[i].aiReply &&
     want.test(cohReplies[i].aiReply.body) && !banned.test(cohReplies[i].aiReply.body) &&
     !cohReplies[i].aiReply2 && !/^\*/.test(cohReplies[i].aiReply.body)),
   cohReplies.map((d) => d.aiReply && d.aiReply.body).join(" | "));
-check("v82 no dialect/typo/shortcut ulta-palta words in sample",
+check("v83 no dialect/typo/shortcut ulta-palta words in sample",
   cohReplies.every((d) => !/\b(bala|hode|kunano|komne|tmi|vlo|hoibo|jamu|khamu)\b/.test(d.aiReply.body)),
   cohReplies.map((d) => d.aiReply.body).join(" | "));
 // Long mood: gali -> onek neutral kotha -> Hii teo rag, sorry bolle maf, tarpor friendly
@@ -1961,49 +1964,91 @@ await cohChat(moodId, "tui ekta faltu beta, toke marbo");
 for (const msg of ["ajke weather valo", "cha khailam", "cricket dekhlam", "bashay gelam", "gan shunlam", "ghumabo ekhn"])
   await cohChat(moodId, msg);
 const moodHii = await cohChat(moodId, "Hii");
-check("v82 long mood: purano gali bhule na, Hii te rag/sorry chaye",
+check("v83 long mood: purano gali bhule na, Hii te rag/sorry chaye",
   /rag|sorry/.test(moodHii) && !/^haii, bolo bolo/.test(moodHii), moodHii);
 const moodQ = await cohChat(moodId, "ki khaiso ajke?");
-check("v82 long mood substantive prosno: rag prefix + direct uttor",
+check("v83 long mood substantive prosno: rag prefix + direct uttor",
   /rag komse na/.test(moodQ) && /bhaat|cha ar biscuit/.test(moodQ), moodQ);
 const moodSorry = await cohChat(moodId, "sorry vai, moja kore bolsilam");
-check("v82 sorry bolle maf, rag sesh", /maf|thik ase|rag komlo/.test(moodSorry), moodSorry);
+check("v83 sorry bolle maf, rag sesh", /maf|thik ase|rag komlo/.test(moodSorry), moodSorry);
 const moodAfter = await cohChat(moodId, "Hii");
-check("v82 sorry-r por Hii friendly greeting",
+check("v83 sorry-r por Hii friendly greeting",
   /haii|bolo|oii/.test(moodAfter) && !/rag|sorry/.test(moodAfter), moodAfter);
-check("v82 coherence guards (README + code)",
+check("v83 coherence guards (README + code)",
   (() => { const src = readFileSync(root + "functions/_lib/app.js", "utf8");
     const readme = readFileSync(root + "README.md", "utf8");
     return src.includes("COHERENCE wrapper") && src.includes("aiUnresolvedHostile") &&
-      readme.includes("Coherence rule (permanent, v82)") &&
+      readme.includes("Coherence rule (permanent, v83)") &&
       readme.includes("Direct answer first always"); })());
 
 
-// --- v82 RELATIONSHIP: stranger gali shock/block, friend moja halka ---
+// --- v83 RELATIONSHIP: stranger gali shock/block, friend moja halka ---
 const strangerId = traitUserN("boy", "friendly", 130);
 const strangerGali = await cohChat(strangerId, "খানকির পোলা, তোকে মারবো");
-check("v82 stranger gali -> shock/chini na/block, friendly khobor na",
-  /চিনি|chini|অপরিচিত|oporichito|ব্লক|block/.test(strangerGali) && strangerGali.includes("?") &&
+check("v83 stranger gali -> shock/chini na/block, friendly khobor na",
+  /চিনি|chini|অপরিচিত|oporichito|ব্লক|block|সামনে আয়|খুঁজে বাইর/.test(strangerGali) && strangerGali.includes("?") &&
   !/খবর|khobor|হাহা|বুঝলাম/.test(strangerGali), strangerGali);
 const strangerQ = await cohChat(strangerId, "তুই লোক চিনুস?");
-check("v82 stranger gali-r por 'lok chinus' -> na chini na, ar ki khobor na",
+check("v83 stranger gali-r por 'lok chinus' -> na chini na, ar ki khobor na",
   /চিনি না|chini na/.test(strangerQ) && !/কী খবর|ki khobor/.test(strangerQ), strangerQ);
 const strangerMoja = await cohChat(traitUserN("girl", "friendly", 131), "faltu beta haha");
-check("v82 stranger moja gali-teo offended, hashe na",
-  /chini|oporichito|block|somossa/.test(strangerMoja) && !/hasaila|moja korla bujhlam/.test(strangerMoja), strangerMoja);
+check("v83 stranger moja gali-teo offended/seen, hashe na",
+  (strangerMoja === "" || /chini|oporichito|block|somossa/.test(strangerMoja)) &&
+  !/hasaila|moja korla bujhlam/.test(strangerMoja), strangerMoja);
 // Close friend: age onek bhalo kotha, tarpor moja gali halka
 const friendId = traitUserN("boy", "friendly", 132);
 for (const msg of ["hai vai", "kemon acho", "ki koro", "cha khaiso", "ajke weather valo",
   "cricket dekhla", "bashay acho", "gan shunla", "ghum kemon hoilo", "kalke dekha hobe"])
   await cohChat(friendId, msg);
 const friendMoja = await cohChat(friendId, "faltu beta haha, moja korlam");
-check("v82 close friend moja gali -> halka hashi, block na",
+check("v83 close friend moja gali -> halka hashi, block na",
   /🤣|haha|pagol ekta|hasaila|moja/.test(friendMoja) && !/block|chini na/.test(friendMoja), friendMoja);
-check("v82 relationship guards (README + code)",
+check("v83 relationship guards (README + code)",
   (() => { const src = readFileSync(root + "functions/_lib/app.js", "utf8");
     const readme = readFileSync(root + "README.md", "utf8");
     return src.includes("aiRelationship") && src.includes("oporichito hoye gali") &&
-      readme.includes("Relationship rule (permanent, v82)"); })());
+      readme.includes("Relationship rule (permanent, v83)"); })());
+
+
+// --- v83 GENDER: morod challenge, meye seen/block/attitude ---
+const boyChallenge = await cohChat(traitUserN("boy", "friendly", 140), "tui ekta faltu beta, toke marbo");
+check("v83 boy stranger gali -> samne ay + khuje bair korum challenge",
+  /samne ay/.test(boyChallenge) && /khuje bair korum/.test(boyChallenge) &&
+  boyChallenge.includes("?") && !/khobor|haha|bujhlam/.test(boyChallenge), boyChallenge);
+const boyChallengeBn = await cohChat(traitUserN("boy", "arrogant", 141), "তোকে ধরে মারবো বেটা");
+check("v83 boy Bangla gali -> সামনে আয় + খুঁজে বাইর করুম",
+  /সামনে আয়/.test(boyChallengeBn) && /খুঁজে বাইর করুম/.test(boyChallengeBn) &&
+  !/খবর|হাহা|বুঝলাম/.test(boyChallengeBn), boyChallengeBn);
+const girlOutcomes = [];
+for (let n = 150; n < 174; n++) {
+  const id = traitUserN("girl", n % 2 ? "attitude" : "friendly", n);
+  const d = (await call("POST", `/api/messages/${id}`, { cookie: rinaC, body: { body: "tumi ekta faltu, tomake marbo" } })).data;
+  girlOutcomes.push({ id, d });
+}
+const girlSeen = girlOutcomes.filter((x) => x.d.aiGhosted && !x.d.aiReply);
+const girlWarn = girlOutcomes.filter((x) => x.d.aiReply && /block/.test(x.d.aiReply.body));
+const girlAtt = girlOutcomes.filter((x) => x.d.aiReply && !/block/.test(x.d.aiReply.body));
+check("v83 girl mess: keu seen-no-reply, keu block warning, keu attitude",
+  girlSeen.length >= 1 && girlWarn.length >= 1 && girlAtt.length >= 1 &&
+  girlSeen.every((x) => x.d.aiSeenMs > 0) &&
+  girlOutcomes.every((x) => !x.d.aiReply || !/khobor|haha|bujhlam|hasaila/.test(x.d.aiReply.body)),
+  JSON.stringify({ seen: girlSeen.length, warn: girlWarn.length, att: girlAtt.length,
+    samples: girlOutcomes.slice(0, 6).map((x) => x.d.aiReply?.body || "[seen]") }));
+// Repeat mess -> sotti block, tarpor ar message jay na
+const blockTarget = (girlWarn[0] || girlSeen[0] || girlOutcomes[0]).id;
+let blockData = null;
+for (let k = 0; k < 3 && !(blockData && blockData.aiBlocked); k++)
+  blockData = (await call("POST", `/api/messages/${blockTarget}`, { cookie: rinaC, body: { body: "abar faltu, tomake marbo" } })).data;
+const afterBlock = await call("POST", `/api/messages/${blockTarget}`, { cookie: rinaC, body: { body: "sorry, ar bolbo na" } });
+check("v83 girl repeat mess -> block action, pore message 403",
+  !!(blockData && blockData.aiBlocked) && /block|ব্লক/.test(blockData.aiReply?.body || "") &&
+  afterBlock.status === 403,
+  JSON.stringify({ blocked: blockData && blockData.aiBlocked, reply: blockData?.aiReply?.body, after: afterBlock.status }));
+check("v83 gender guards (README + code)",
+  (() => { const src = readFileSync(root + "functions/_lib/app.js", "utf8");
+    const readme = readFileSync(root + "README.md", "utf8");
+    return src.includes("aiFemaleMessAction") && src.includes("khuje bair korum") &&
+      src.includes("aiGenderOf") && readme.includes("Gender behaviour rule (permanent, v83)"); })());
 
 // --- v72 urgent: marker written but parent_id missing must self-heal ---
 for (const marker of ["70", "72"]) {

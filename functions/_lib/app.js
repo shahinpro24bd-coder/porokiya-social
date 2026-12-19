@@ -1252,7 +1252,7 @@ async function ensureAiDailyPosts(env, opts = {}) {
 // Combinatorial openers/modes/closers + slot-filled topic templates mean
 // comments on the same post vary in length and angle instead of repeating
 // a small generic pool. Persona city/interest is used only when relevant.
-const AI_COMMENT_VERSION = "v82"; // v82: relationship-aware chat (replace v81 comments)
+const AI_COMMENT_VERSION = "v83"; // v83: gender behaviour chat (replace v82 comments)
 const AI_DETAIL_RULES = [
   ["rain", "বৃষ্টি", "weather", /বৃষ্টি|brishti|rain/],
   ["sky", "আকাশ", "weather", /আকাশ|akash|sky/],
@@ -2381,7 +2381,46 @@ function aiRelationship(history, rel) {
   const close = !!(rel && rel.close) || friendly >= 16;
   return { friend, close, stranger: !friend && friendly < 4, friendly };
 }
-function aiEmotionReply(user, message, history, trait, lang, rel) {
+
+// v83 GENDER behaviour (owner: "morod manush morod er moto khuje
+// bair kore marar humki dibe", "meye der sathe mess behave korle
+// keu R seen korbe na, keu keu block dibe").
+// Male AI stranger gali -> playful challenge: "samne ay, khuje bair
+// korum, morod hoile samne aye bol" (chat jhogra humki, real threat
+// na). Female AI mess/gali -> sobai ek rokom na: keu seen kore
+// reply-i dey na, keu block warning diye repeat-e sotti block kore
+// dey, keu attitude jhogra kore. Bucket username theke derived,
+// tai prottek meye-r behaviour fixed + alada. Close friend-er moja
+// gali-te seen/block na, sorry bolle-o na.
+function aiGenderOf(user) {
+  const g = aiPersonaOf(user).gender;
+  if (g === "boy" || g === "girl") return g;
+  const m = /^ai\.([a-z]+?)(\d*)$/.exec(String((user && user.username) || ""));
+  if (!m) return "boy";
+  if (AI_BOY_FIRST.some(([l]) => l === m[1])) return "boy";
+  if (AI_GIRL_FIRST.some(([l]) => l === m[1])) return "girl";
+  return "boy";
+}
+const AI_MESS_RE = /(sexy|nude|kharap chobi|bed e|kiss dao|hug dao|figure|body dekha|সেক্সি|খারাপ ছবি|কিস দাও)/;
+function aiFemaleMessAction(user, message, history = [], rel = null) {
+  if (aiGenderOf(user) !== "girl") return null;
+  const m = " " + String(message || "").toLowerCase().trim() + " ";
+  if (AI_APOLOGY_RE.test(m) || /(gali (dio|dis|diyo|diba) na|গালি (দিও|দিস) না)/.test(m)) return null;
+  if (!AI_HOSTILE_RE.test(m) && !AI_MESS_RE.test(m)) return null;
+  const relationship = aiRelationship(history, rel);
+  const moja = /(🤣|😂|haha|hehe|হাহা)/.test(m) &&
+    !/(marbo|mair|mere fel|ghushabo|bokachoda|madarchod|bainchod|khanki|মারবো|মাইর|ঘুশাবো|বোকাচোদা|মাদারচোদ)/.test(m);
+  if (relationship.close && moja) return null;
+  const unresolvedAt = aiUnresolvedHostile(history);
+  const level = (unresolvedAt >= 0
+    ? history.slice(unresolvedAt).filter((h) => !h.fromAi && AI_HOSTILE_RE.test((h.body || "").toLowerCase())).length
+    : 0) + 1;
+  const bucket = seedHash("gender83:" + user.username) % 100;
+  if (bucket < 35) return level >= 3 ? "block" : "seen";       // seen, reply na
+  if (bucket < 65) return level >= 2 ? "block" : "warning";    // warning, repeat-e block
+  return level >= 3 ? "block" : "attitude";                    // attitude jhogra
+}
+function aiEmotionReply(user, message, history, trait, lang, rel, genderAction = null) {
   const m = " " + message.toLowerCase().trim() + " ";
   const has = (re) => re.test(m);
   const bn = lang === "bn";
@@ -2534,6 +2573,41 @@ function aiEmotionReply(user, message, history, trait, lang, rel) {
                ["বন্ধু হয়ে এমন বলিস কেন? রাগ উঠলো কিন্তু 😤 সমস্যা কী তোর?",
                 "ওই, বন্ধু মানুষ গালি দিস কেন? কী হইছে বল আগে?"]);
     }
+    // v83 gender: morod manush morod-er moto challenge dibe.
+    if (aiGenderOf(user) === "boy") {
+      const bp = {
+        tui: [["tui ke? tor somossa ki? samne ay, khuje bair korum toke, morod hoile samne aye bol 😤",
+               "oi beta, chini na janina gali? samne ay dekhi, khuje bair korum, marar humki dilam, sahos thakle aye 😤",
+               "gaye hat dibi? baper beta hoile samne ay, khuje bair korum, chat e hero giri koris na 😤"],
+              ["তুই কে? তোর সমস্যা কী? সামনে আয়, খুঁজে বাইর করুম তোকে, মরদ হইলে সামনে আয়ে বল 😤",
+               "ওই বেটা, চিনি না জানি না গালি? সামনে আয় দেখি, খুঁজে বাইর করুম, মারার হুমকি দিলাম, সাহস থাকলে আয়ে 😤",
+               "গায়ে হাত দিবি? বাপের বেটা হইলে সামনে আয়, খুঁজে বাইর করুম, চ্যাটে হিরো গিরি করিস না 😤"]],
+        tumi: [["tumi ke? tomar somossa ki? samne asho, khuje bair korum, morod hoile samne eshe bolo 😤",
+                "oi, chini na janina gali? samne asho dekhi, khuje bair korum, marar humki dilam, sahos thakle asho 😤"],
+               ["তুমি কে? তোমার সমস্যা কী? সামনে আসো, খুঁজে বাইর করুম, মরদ হইলে সামনে এসে বলো 😤",
+                "ওই, চিনি না জানি না গালি? সামনে আসো দেখি, খুঁজে বাইর করুম, মারার হুমকি দিলাম, সাহস থাকলে আসো 😤"]],
+        apni: [["apni ke? apnar somossa ki? samne ashen, khuje bair korum, morod hoile samne eshe bolen 😤",
+                "chini na janina gali? samne ashen dekhi, sahos thakle ashen 😤"],
+               ["আপনি কে? আপনার সমস্যা কী? সামনে আসেন, খুঁজে বাইর করুম, মরদ হইলে সামনে এসে বলেন 😤",
+                "চিনি না জানি না গালি? সামনে আসেন দেখি, সাহস থাকলে আসেন 😤"]],
+      }[pron];
+      line = s(bp[0], bp[1]);
+      if (relationship.close)
+        line = (bn ? "বন্ধু হইছস বইলা ছাড় দিলাম, " : "bondhu hoisos boila char dilam, ") + line;
+      if (level >= 2) line += bn ? " আবার বললে খুঁজে বাইর করুমই।" : " abar bolle khuje bair korum-i.";
+    } else if (genderAction === "warning") {
+      line = s(["last warning, oporichito hoye emon behave korle block kore dibo 😤 bujhla?",
+                "chini na tomake, ar ekbar emon bolle soja block 😤 somossa ki tomar?",
+                "mess behave bondho koro, naile block khaba 😤 bujhla?"],
+               ["লাস্ট ওয়ার্নিং, অপরিচিত হয়ে এমন behave করলে ব্লক করে দিবো 😤 বুঝলা?",
+                "চিনি না তোমাকে, আর একবার এমন বললে সোজা ব্লক 😤 সমস্যা কী তোমার?"]);
+    } else if (genderAction === "attitude") {
+      line = s(["tumi ke? chini na janina emon behave ken? block khaba kintu 😤",
+                "oi, mukh samlao, oporichito manush gali diso ken? 😤",
+                "attitude dekhaile block, bujhla? somossa ki tomar? 😤"],
+               ["তুমি কে? চিনি না জানি না এমন behave কেন? ব্লক খাবা কিন্তু 😤",
+                "ওই, মুখ সামলাও, অপরিচিত মানুষ গালি দিছো কেন? 😤"]);
+    }
     // Gali dile oy-o gali dibe (owner): EVERY AI — friendly hok ba
     // attitude — raag + counter-prosno + halka-majhari gali mirror,
     // user-er gali-r same level-e. Heavy sexual gali kokhono back na,
@@ -2651,12 +2725,12 @@ function aiEmotionReply(user, message, history, trait, lang, rel) {
       ["কী হইছে বলো তো, শুনি", "কার উপর রাগ, বলো আমাকে"]);
   return null;
 }
-function aiProfileReplyRaw(user, message, history = [], senderName = "", rel = null) {
+function aiProfileReplyRaw(user, message, history = [], senderName = "", rel = null, genderAction = null) {
   const m = " " + message.toLowerCase().trim() + " ";
   const trait = aiTraitOf(user, aiPersonaOf(user));
   const lang = aiChatLang(message);
   const honest = /(tumi ki (ai|robot|bot)|are you (an? )?(ai|robot|bot|real|human)|তুমি কি (ai|রোবট|মানুষ)|real manush|asol manush|manush naki|robot naki)/.test(m);
-  if (!honest) { const emo = aiEmotionReply(user, message, history, trait, lang, rel); if (emo) return emo; }
+  if (!honest) { const emo = aiEmotionReply(user, message, history, trait, lang, rel, genderAction); if (emo) return emo; }
   if (trait === "attitude" && !honest) {
     const seedP = message + "|" + user.username + "|" + history.length + "|attitude-personal";
     const personal = [
@@ -2698,7 +2772,15 @@ function aiProfileReplyRaw(user, message, history = [], senderName = "", rel = n
 // reply diye substantive kotha ignore, double/emoji-only khub kom.
 // Human thake: per-person slang/emoji/laugh/mood + timing layer.
 function aiProfileReplyPlan(user, message, history = [], senderName = "", rel = null) {
-  const base = aiProfileReplyRaw(user, message, history, senderName, rel);
+  // v83 female mess: keu seen kore reply dey na, keu repeat-e block.
+  const genderAction = aiFemaleMessAction(user, message, history, rel);
+  if (genderAction === "seen") return { body: null, followUp: null, mood: "rag", action: "seen" };
+  if (genderAction === "block") {
+    const bn83 = aiChatLang(message) === "bn";
+    return { body: bn83 ? "ব্লক করে দিলাম, আর মেসেজ দিও না 😤" : "block kore dilam, ar msg dio na 😤",
+             followUp: null, mood: "rag", action: "block" };
+  }
+  const base = aiProfileReplyRaw(user, message, history, senderName, rel, genderAction);
   const trait = aiTraitOf(user, aiPersonaOf(user));
   const hp = aiHumanProfile(user.username);
   const m = message.toLowerCase();
@@ -2712,10 +2794,10 @@ function aiProfileReplyPlan(user, message, history = [], senderName = "", rel = 
     return { body: pickBySeed(["🤣", "😄", hp.favEmoji], user.username + message + history.length),
              followUp: null, mood };
   const body = aiHumanize(base, user.username, message + "|" + history.length, { mood });
-  return { body, followUp: null, mood };
+  return { body, followUp: null, mood, action: genderAction };
 }
 function aiProfileReply(user, message, history = [], senderName = "", rel = null) {
-  return aiProfileReplyPlan(user, message, history, senderName, rel).body;
+  return aiProfileReplyPlan(user, message, history, senderName, rel).body || "";
 }
 function aiAssistantReply(message, name) {
   const lang = detectLang(message), m = message.toLowerCase();
@@ -3636,7 +3718,7 @@ async function route(req, env, url, method, seg, ctx) {
         .bind(me.id, other.id, other.id, me.id).run();
       await db.prepare("DELETE FROM chat_typing WHERE user_id=? AND other_id=?").bind(me.id, other.id).run();
       const row = await db.prepare(`${MSG_SELECT} WHERE m.id=?`).bind(id).first();
-      let aiReply = null, aiReply2 = null, aiTypingMs = 0, aiReplyDelayMs = 0, aiSeenMs = 0, aiGhosted = false;
+      let aiReply = null, aiReply2 = null, aiTypingMs = 0, aiReplyDelayMs = 0, aiSeenMs = 0, aiGhosted = false, aiBlocked = false;
       if (other.is_ai && body) {
         const histRows = (await db.prepare(
           `SELECT sender_id, body FROM messages WHERE ((sender_id=? AND receiver_id=?) OR (sender_id=? AND receiver_id=?)) AND id<>? AND unsent_at IS NULL
@@ -3688,6 +3770,16 @@ async function route(req, env, url, method, seg, ctx) {
           const friendly82 = history.filter((h) => !h.fromAi && !AI_HOSTILE_RE.test((h.body || "").toLowerCase())).length;
           const rel82 = { friend: !!fr82, close: !!fr82 && friendly82 >= 10 };
           const plan80 = aiProfileReplyPlan(other, body, history, me.display_name, rel82);
+          if (plan80.action === "seen") { // meye seen kore reply dilo na
+            aiGhosted = true;
+            return json({ message: shapeMsg(row, []), aiReply, aiReply2, aiTypingMs, aiReplyDelayMs, aiSeenMs, aiGhosted, aiBlocked }, 201);
+          }
+          if (plan80.action === "block") { // sotti block: prefs-e boshe gelo
+            aiBlocked = true;
+            await db.prepare(`INSERT INTO conversation_prefs(user_id,other_id,muted,archived,blocked,updated_at) VALUES(?,?,0,0,1,?)
+              ON CONFLICT(user_id,other_id) DO UPDATE SET blocked=1, updated_at=excluded.updated_at`)
+              .bind(other.id, me.id, t).run();
+          }
           const replyBody = plan80.body;
           aiTypingMs = Math.max(400, Math.min(3800,
             300 + replyBody.length * hp.typingMsPerChar + (seedHash(replyBody + "|type|" + t) % 500)));
@@ -3709,7 +3801,7 @@ async function route(req, env, url, method, seg, ctx) {
           }
         }
       }
-      return json({ message: shapeMsg(row, []), aiReply, aiReply2, aiTypingMs, aiReplyDelayMs, aiSeenMs, aiGhosted }, 201);
+      return json({ message: shapeMsg(row, []), aiReply, aiReply2, aiTypingMs, aiReplyDelayMs, aiSeenMs, aiGhosted, aiBlocked }, 201);
     }
   }
 

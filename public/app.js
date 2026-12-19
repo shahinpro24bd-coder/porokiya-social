@@ -1656,14 +1656,14 @@ function openUploadReel(onDone) {
     <div class="fb-sheet add-reel-sheet upload-reel-sheet">
       <div class="sheet-grab" aria-hidden="true"></div>
       <div class="sheet-head"><span class="sheet-ic grad">${icon("upload")}</span>
-        <div><h3>Upload video</h3><p>MP4 or WebM, up to 50MB. It will show on your profile, home and Reels.</p></div>
+        <div><h3>Upload video</h3><p>MP4 or WebM, up to 600MB. It will show on your profile, home and Reels.</p></div>
         <button type="button" class="iconbtn sheet-close" aria-label="Close">${icon("x")}</button></div>
       <form id="upload-reel-form" novalidate>
         <label class="upload-drop" id="upload-drop">
           <input type="file" id="upload-file" accept="video/mp4,video/webm,.mp4,.webm" hidden>
           <span class="upload-drop-ic">${icon("upload")}</span>
           <b id="upload-file-name">Choose video</b>
-          <span>Tap to pick from your phone · MP4/WebM · max 50MB</span>
+          <span>Tap to pick from your phone · MP4/WebM · max 600MB</span>
         </label>
         <video id="upload-preview" class="upload-preview" controls playsinline muted preload="metadata" hidden></video>
         <label class="flabel" for="upload-caption">Caption <span class="field-count">optional</span></label>
@@ -1693,8 +1693,8 @@ function openUploadReel(onDone) {
       showErr("Only MP4 or WebM videos can be uploaded. MOV may not play — convert to MP4 first.");
       saveBtn.disabled = true; return;
     }
-    if (f.size > 50 * 1024 * 1024) {
-      showErr("Video is too large. Maximum 50MB — please compress or trim it.");
+    if (f.size > 600 * 1024 * 1024) {
+      showErr("Video is too large. Maximum 600MB — please compress or trim it.");
       saveBtn.disabled = true; return;
     }
     bd.querySelector("#upload-file-name").textContent =
@@ -1772,6 +1772,53 @@ function openUploadReel(onDone) {
       xhr.ontimeout = () => fail("Upload timed out at sending stage. Please try again on Wi-Fi.");
       xhr.send(f); // raw file body — server streams it, never buffers whole
     };
+    if (f.size > 95 * 1024 * 1024) {
+      // Big video: 80MB parts to external host (zero our storage), then
+      // complete registers tiny part-URL list; SW stitches playback.
+      const PART = 80 * 1024 * 1024, totalParts = Math.ceil(f.size / PART), partUrls = [];
+      const sendPart = (idx, hostIdx) => {
+        const blob = f.slice(idx * PART, Math.min(f.size, (idx + 1) * PART));
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", "/api/reels/upload/part"); xhr.withCredentials = true; xhr.timeout = 600000;
+        xhr.setRequestHeader("Content-Type", f.type || "video/mp4");
+        xhr.setRequestHeader("X-File-Name", encodeURIComponent(f.name));
+        xhr.setRequestHeader("X-Upload-Id", uploadId);
+        xhr.setRequestHeader("X-Part-Index", String(idx));
+        xhr.setRequestHeader("X-Upload-Host", HOST_CHAIN[hostIdx % HOST_CHAIN.length]);
+        xhr.upload.onprogress = (ev) => {
+          if (!ev.lengthComputable) return;
+          const done = idx * PART + ev.loaded, pct = Math.min(99, Math.round(done / f.size * 100));
+          bar.style.width = pct + "%";
+          status.textContent = `Uploading big video… part ${idx + 1}/${totalParts} · ${pct}% — keep app open`;
+        };
+        const retry = (msg) => {
+          if (hostIdx + 1 < HOST_CHAIN.length) { status.textContent = "Video server busy — trying another server automatically…"; setTimeout(() => sendPart(idx, hostIdx + 1), 1200); }
+          else { prog.hidden = true; status.hidden = true; saveBtn.disabled = false; showErr(msg); }
+        };
+        xhr.onload = async () => {
+          let d = {}; try { d = JSON.parse(xhr.responseText); } catch {}
+          if (xhr.status >= 200 && xhr.status < 300 && d.url) {
+            partUrls[idx] = d.url;
+            if (idx + 1 < totalParts) return sendPart(idx + 1, 0);
+            status.textContent = "All parts sent — finishing…";
+            try {
+              const r = await api("/api/reels/upload/complete", { method: "POST",
+                body: JSON.stringify({ parts: partUrls, size: f.size, caption, uploadId }) });
+              bar.style.width = "100%"; status.textContent = "Done ✓";
+              if (objectUrl) URL.revokeObjectURL(objectUrl);
+              closeOverlay(); toast("Video uploaded ✓"); knownReelsTotal = null;
+              if (typeof onDone === "function") onDone(r.reel); else openReel(r.reel.id);
+            } catch (e2) { prog.hidden = true; status.hidden = true; saveBtn.disabled = false; showErr(e2.message || "Finishing failed. Please try again."); }
+          } else if ([502,503,504].includes(xhr.status)) retry(d.error || "Upload failed at video server stage.");
+          else { prog.hidden = true; status.hidden = true; saveBtn.disabled = false; showErr(d.error || `Upload failed (server replied ${xhr.status}).`); }
+        };
+        xhr.onerror = () => retry("Network problem during upload. Please try again on Wi-Fi.");
+        xhr.ontimeout = () => retry("Upload timed out. Please try again on Wi-Fi.");
+        xhr.send(blob);
+      };
+      sendPart(0, 0);
+      return;
+    }
     sendOnce();
   };
 }

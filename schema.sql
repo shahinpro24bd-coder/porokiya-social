@@ -147,7 +147,9 @@ CREATE TABLE IF NOT EXISTS reels (
   views INTEGER NOT NULL DEFAULT 0,
   created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_at INTEGER NOT NULL,
-  upload_key TEXT
+  upload_key TEXT,
+  video_parts TEXT,
+  video_size INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_reels_created ON reels(created_at DESC, id DESC);
 

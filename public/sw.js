@@ -1,6 +1,6 @@
 // dnjbook service worker: app-shell cache only.
 // API/auth/photo responses are NEVER cached — accounts and data always load live.
-const CACHE = "dnjbook-shell-v46";
+const CACHE = "dnjbook-shell-v47";
 const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/config.js",
   "/manifest.webmanifest", "/offline.html", "/logo.svg", "/logo-mark.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 
@@ -12,8 +12,44 @@ self.addEventListener("activate", (e) => {
     .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
+
+// Big-video playback: parts live on external host (zero our storage);
+// stitch byte ranges so <video> sees one 600MB file, seek included.
+async function vstream(e, url) {
+  const id = url.pathname.split("/")[3];
+  const meta = await (await fetch(`/api/vstream/${id}/meta`)).json();
+  const size = meta.size, partSize = meta.partSize, parts = meta.parts;
+  const range = e.request.headers.get("range") || "";
+  const m = /bytes=(\d*)-(\d*)/.exec(range);
+  let start = m && m[1] ? Number(m[1]) : 0;
+  let end = m && m[2] ? Number(m[2]) : size - 1;
+  if (m && !m[1] && m[2]) { start = Math.max(0, size - Number(m[2])); end = size - 1; }
+  end = Math.min(end, size - 1);
+  const first = Math.floor(start / partSize), last = Math.floor(end / partSize);
+  const stream = new ReadableStream({
+    async pull(ctrl) {
+      // sequential part fetch, sub-range per part
+      if (this.i === undefined) this.i = first;
+      if (this.i > last) { ctrl.close(); return; }
+      const i = this.i++;
+      const pStart = Math.max(start, i * partSize) - i * partSize;
+      const pEnd = Math.min(end, (i + 1) * partSize - 1) - i * partSize;
+      const res = await fetch(parts[i], { headers: { range: `bytes=${pStart}-${pEnd}` } });
+      const reader = res.body.getReader();
+      for (;;) { const { done, value } = await reader.read(); if (done) break; ctrl.enqueue(value); }
+    },
+  });
+  return new Response(stream, { status: range ? 206 : 200, headers: {
+    "content-type": "video/mp4", "accept-ranges": "bytes",
+    "content-length": String(end - start + 1),
+    ...(range ? { "content-range": `bytes ${start}-${end}/${size}` } : {}),
+  }});
+}
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
+  if (e.request.method === "GET" && url.pathname.startsWith("/api/vstream/") && !url.pathname.endsWith("/meta")) {
+    e.respondWith(vstream(e, url)); return;
+  }
   if (e.request.method !== "GET" || url.pathname.startsWith("/api/")) return; // network only
   if (e.request.mode === "navigate") {
     e.respondWith(fetch(e.request.url, { cache: "no-cache", credentials: "same-origin" }).catch(() => caches.match("/offline.html")));

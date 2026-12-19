@@ -462,7 +462,7 @@ const REEL_INSERT = `INSERT INTO reels(id,embed_url,provider,creator_name,creato
   VALUES(?,?,?,?,?,?,?,?,?)`;
 const REEL_SELECT = `
   SELECT r.id, r.embed_url, r.provider, r.creator_name, r.creator_profile_url,
-    r.creator_avatar_url, r.caption, r.created_at, COALESCE(r.views, 0) AS view_count,
+    r.creator_avatar_url, r.caption, r.created_at, r.video_parts, r.video_size, COALESCE(r.views, 0) AS view_count,
     COALESCE(lc.n, 0) AS like_count,
     COALESCE(cc.n, 0) AS comment_count,
     (SELECT 1 FROM reel_likes l WHERE l.reel_id = r.id AND l.user_id = ?) AS liked
@@ -470,7 +470,7 @@ const REEL_SELECT = `
   LEFT JOIN (SELECT reel_id, COUNT(*) AS n FROM reel_likes GROUP BY reel_id) lc ON lc.reel_id = r.id
   LEFT JOIN (SELECT reel_id, COUNT(*) AS n FROM reel_comments GROUP BY reel_id) cc ON cc.reel_id = r.id`;
 const shapeReel = (r) => ({
-  id: r.id, embedUrl: r.embed_url, kind: ["file","direct"].includes(r.provider) ? "video" : "embed",
+  id: r.id, embedUrl: r.video_parts ? `/api/vstream/${r.id}` : r.embed_url, kind: ["file","direct"].includes(r.provider) ? "video" : "embed",
   creatorName: r.creator_name, creatorProfileUrl: r.creator_profile_url,
   creatorAvatarUrl: r.creator_avatar_url || null, caption: r.caption || "",
   createdAt: r.created_at, likeCount: r.like_count, commentCount: r.comment_count,
@@ -550,6 +550,8 @@ async function ensureSchema(env) {
         "ALTER TABLE posts ADD COLUMN photo_height INTEGER",
         "ALTER TABLE reels ADD COLUMN views INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE reels ADD COLUMN upload_key TEXT",
+        "ALTER TABLE reels ADD COLUMN video_parts TEXT",
+        "ALTER TABLE reels ADD COLUMN video_size INTEGER",
         "ALTER TABLE messages ADD COLUMN photo_id TEXT",
         "ALTER TABLE messages ADD COLUMN reply_to_id TEXT",
         "ALTER TABLE messages ADD COLUMN read_at INTEGER",
@@ -649,7 +651,8 @@ async function route(req, env, url, method, seg) {
   // Like/comment/add/delete and everything else still require login.
   const guestVideo = (method === "GET" && seg.join("/") === "reels") ||
     (method === "GET" && seg[0] === "users" && seg[1] && seg[2] === "reels") ||
-    (method === "POST" && seg[0] === "reels" && seg[1] && seg[2] === "view");
+    (method === "POST" && seg[0] === "reels" && seg[1] && seg[2] === "view") ||
+    (method === "GET" && seg[0] === "vstream" && seg[1] && seg[2] === "meta");
   if (!me && !guestVideo) return err(401, "Please log in");
   if (method === "GET" && seg.join("/") === "me") {
     if (!me.last_seen_at || now() - me.last_seen_at > 60000) {
@@ -1066,6 +1069,12 @@ async function route(req, env, url, method, seg) {
     }
   }
 
+  if (method === "GET" && seg[0] === "vstream" && seg[1] && seg[2] === "meta") {
+    const row = await db.prepare("SELECT video_parts, video_size, embed_url FROM reels WHERE id=?").bind(seg[1]).first();
+    if (!row || !row.video_parts) return err(404, "Video not found");
+    let parts = []; try { parts = JSON.parse(row.video_parts); } catch {}
+    return json({ parts, size: row.video_size || 0, partSize: 80 * 1024 * 1024 });
+  }
   // ---- reels: ONE global pool for everyone (guest + every account see
   // the same videos; only likedByMe is per-user). Admin adds/removes. ----
   if (method === "GET" && seg.join("/") === "reels") {
@@ -1120,13 +1129,14 @@ async function route(req, env, url, method, seg) {
       nextCursor: rows.length > limit && last ? `${last.created_at}_${last.id}` : null });
   }
 
-  if (method === "POST" && (seg.join("/") === "reels/upload" || seg.join("/") === "reels/upload/register")) {
+  if (method === "POST" && (seg.join("/") === "reels/upload" || seg.join("/") === "reels/upload/register" || seg.join("/") === "reels/upload/part" || seg.join("/") === "reels/upload/complete")) {
     // Member video upload, ZERO our-storage and ZERO database space for
     // bytes: the file streams browser -> Worker -> external host without
     // ever being buffered whole (no formData()/arrayBuffer() of the file),
     // and D1 stores ONLY one tiny row (host URL + caption + creator text).
     // No bytes, no base64, no thumbnail in D1 or KV.
-    const MAX_VIDEO = 50 * 1024 * 1024;
+    const MAX_VIDEO = 95 * 1024 * 1024; // Cloudflare free request-body ceiling ~100MB
+    const MAX_TOTAL = 600 * 1024 * 1024; const PART_SIZE = 80 * 1024 * 1024;
     const saveUploadedReel = async (hostUrl, caption, uploadKey) => {
       if (uploadKey) {
         const dup = await db.prepare(`${REEL_SELECT} WHERE r.upload_key = ? AND r.created_by = ?`)
@@ -1144,6 +1154,31 @@ async function route(req, env, url, method, seg) {
     };
     // Register path: browser already holds a host URL (future direct-upload
     // hosts / retry after response loss). Strict host allowlist only.
+    if (seg.join("/") === "reels/upload/complete") {
+      const b = await bodyJson(req);
+      const caption = clean(b.caption, 500);
+      const uploadKey = /^[A-Za-z0-9-]{8,64}$/.test(String(b.uploadId || "")) ? String(b.uploadId) : "";
+      const parts = Array.isArray(b.parts) ? b.parts.map((u) => clean(u, 300)) : [];
+      const size = Number(b.size || 0);
+      const partOk = (u) => /^https:\/\/(files\.catbox\.moe|pomf2\.lain\.la\/f|u\.pone\.rs)\/[A-Za-z0-9._-]+\.(mp4|webm)$/.test(u);
+      if (parts.length < 2 || parts.length > 8 || !parts.every(partOk) || !(size > MAX_VIDEO) || size > MAX_TOTAL)
+        return err(400, "Invalid video parts.");
+      if (!(await rateLimit(env, `reelupload:${me.id}`, 60, 3600)))
+        return err(429, "Upload limit reached. Try later.");
+      if (uploadKey) {
+        const dup = await db.prepare(`${REEL_SELECT} WHERE r.upload_key = ? AND r.created_by = ?`)
+          .bind(me.id, uploadKey, me.id).first();
+        if (dup) return json({ reel: shapeReel(dup), duplicate: true }, 200);
+      }
+      const id = uid(), t = now();
+      const profileUrl = `${url.origin}/#/profile/${encodeURIComponent(me.username)}`;
+      const avatarUrl = me.avatar_photo_id ? `${url.origin}/api/photo/${me.avatar_photo_id}` : null;
+      await db.prepare(`INSERT INTO reels(id,embed_url,provider,creator_name,creator_profile_url,creator_avatar_url,caption,created_by,created_at,upload_key,video_parts,video_size)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .bind(id, parts[0], "direct", me.display_name || me.username, profileUrl, avatarUrl, caption, me.id, t, uploadKey || null, JSON.stringify(parts), size).run();
+      const row = await db.prepare(`${REEL_SELECT} WHERE r.id = ?`).bind(me.id, id).first();
+      return json({ reel: shapeReel(row) }, 201);
+    }
     if (seg.join("/") === "reels/upload/register") {
       const b = await bodyJson(req);
       const hostUrl = clean(b.url, 300), caption = clean(b.caption, 500);
@@ -1152,7 +1187,7 @@ async function route(req, env, url, method, seg) {
         return err(400, "That video link is not from the supported upload host.");
       if (!(await rateLimit(env, `reelupload:${me.id}`, 60, 3600)))
         return err(429, "Upload limit reached. Try later.");
-      return saveUploadedReel(hostUrl, caption, uploadKey);
+    return saveUploadedReel(hostUrl, caption, uploadKey);
     }
     const uploadKey = /^[A-Za-z0-9-]{8,64}$/.test(req.headers.get("x-upload-id") || "")
       ? req.headers.get("x-upload-id") : "";
@@ -1166,7 +1201,7 @@ async function route(req, env, url, method, seg) {
     const declared = Number(req.headers.get("content-length") || 0);
     if (!declared) return err(411, "Upload size missing. Please try again.");
     if (declared > MAX_VIDEO)
-      return err(413, "Video is too large. Maximum 50MB — please compress or trim it.");
+      return err(413, "Video part is too large. Maximum 600MB total — please compress or trim it.");
     let fileName = "video.mp4", caption = "";
     try { fileName = decodeURIComponent(req.headers.get("x-file-name") || "video.mp4"); } catch {}
     try { caption = clean(decodeURIComponent(req.headers.get("x-caption") || ""), 500); } catch {}
@@ -1206,9 +1241,11 @@ async function route(req, env, url, method, seg) {
     } catch { return err(400, "Upload interrupted while reading the video. Please try again."); }
     const head = new Uint8Array(Math.min(12, headLen));
     { let o = 0; for (const c of headChunks) { const take = Math.min(c.length, 12 - o); head.set(c.subarray(0, take), o); o += take; if (o >= 12) break; } }
+    const isPart = seg.join("/") === "reels/upload/part";
+    const partIndex = Number(req.headers.get("x-part-index") || 0);
     const isWebm = head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3;
     const isMp4 = head.length >= 8 && String.fromCharCode(...head.slice(4, 8)) === "ftyp";
-    if ((ext === "webm" && !isWebm) || (ext === "mp4" && !isMp4)) {
+    if ((!isPart || partIndex === 0) && ((ext === "webm" && !isWebm) || (ext === "mp4" && !isMp4))) {
       try { await reader.cancel(); } catch {}
       return err(400, "That file does not look like a real MP4/WebM video.");
     }
@@ -1267,6 +1304,7 @@ async function route(req, env, url, method, seg) {
     } finally { clearTimeout(timer); }
     if (!hostUrl)
       return err(502, `Upload failed at stage: ${hostStage}. Your video was not saved — please try again.`);
+    if (isPart) return json({ url: hostUrl, part: partIndex }, 201);
     return saveUploadedReel(hostUrl, caption, uploadKey);
   }
   if (method === "POST" && seg.join("/") === "reels/bulk") {

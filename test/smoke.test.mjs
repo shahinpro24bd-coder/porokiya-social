@@ -768,11 +768,11 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: _headers no-cache shell/code + SW v46/assets v46",
+check("cache: _headers no-cache shell/code + SW v47/assets v47",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v46") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=46"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v47") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=47"));
 check("sw update: check on load/visible + guarded controllerchange reload",
   appJs.includes("hadController") && appJs.includes("dnjbook-sw-reload") &&
   appJs.includes("visibilitychange") && appJs.includes("reg.update()"));
@@ -847,8 +847,8 @@ r = await call("POST", "/api/reels/upload", { cookie: rinaC,
 check("fake mp4 (bad magic bytes) rejected", r.status === 400 && /real MP4/.test(r.data.error));
 r = await call("POST", "/api/reels/upload", { cookie: rinaC,
   raw: uploadRaw(mp4Bytes), headers: uploadHeaders(),
-  headers: { "content-length": String(60 * 1024 * 1024) } });
-check("oversize declared length rejected 413", r.status === 413 && /50MB/.test(r.data.error), JSON.stringify(r.data));
+  headers: { "content-length": String(96 * 1024 * 1024) } });
+check("oversize single part rejected 413 (600MB via parts)", r.status === 413 && /600MB/.test(r.data.error), JSON.stringify(r.data));
 env.__fetch = async () => { throw new Error("offline in tests"); };
 r = await call("POST", "/api/reels/upload", { cookie: rinaC, raw: uploadRaw(mp4Bytes),
   headers: uploadHeaders("my clip.mp4", "amar video", { "x-upload-id": "test-upload-1", "x-upload-host": "catbox" }) });
@@ -896,6 +896,28 @@ check("pone upload success + zero KV", r.status === 201 && r.data.reel.embedUrl 
 r = await call("POST", "/api/reels/upload/register", { cookie: rinaC,
   body: { url: "https://u.pone.rs/reg123.mp4", caption: "pone reg", uploadId: "test-register-pone" } });
 check("register pone URL allowed", r.status === 201, JSON.stringify(r.data));
+
+// 600MB chunked: part upload + complete + meta + SW stitch guards
+env.__fetch = async () => new Response(JSON.stringify({ success: true, files: [{ url: "https://u.pone.rs/part1abc.mp4" }] }), { status: 200 });
+r = await call("POST", "/api/reels/upload/part", { cookie: rinaC, raw: uploadRaw(new Uint8Array([9,9,9,9])),
+  headers: { ...uploadHeaders("big.mp4"), "content-length": "4", "x-part-index": "1", "x-upload-host": "pone" } });
+check("big video part>0 uploads (no magic check), returns host url only", r.status === 201 && r.data.url === "https://u.pone.rs/part1abc.mp4" && kvStore.size === kvBefore, JSON.stringify(r.data));
+r = await call("POST", "/api/reels/upload/complete", { cookie: rinaC, body: {
+  parts: ["https://u.pone.rs/part0abc.mp4","https://u.pone.rs/part1abc.mp4"],
+  size: 600 * 1024 * 1024, caption: "big 600", uploadId: "test-big-600" } });
+const bigId = r.data.reel && r.data.reel.id;
+check("600MB complete stores tiny part list, vstream embed", r.status === 201 &&
+  r.data.reel.embedUrl === `/api/vstream/${bigId}` && r.data.reel.kind === "video" && kvStore.size === kvBefore, JSON.stringify(r.data));
+r = await call("GET", `/api/vstream/${bigId}/meta`);
+check("vstream meta public parts+size", r.status === 200 && r.data.parts.length === 2 && r.data.size === 600 * 1024 * 1024 && r.data.partSize === 80 * 1024 * 1024, JSON.stringify(r.data));
+r = await call("POST", "/api/reels/upload/complete", { cookie: rinaC, body: {
+  parts: ["https://evil.example/a.mp4","https://u.pone.rs/part1abc.mp4"], size: 200 * 1024 * 1024, uploadId: "test-big-evil" } });
+check("complete rejects evil part host", r.status === 400);
+check("client 600MB chunking + SW range stitch", appJs.includes("600 * 1024 * 1024") &&
+  appJs.includes("/api/reels/upload/part") && appJs.includes("/api/reels/upload/complete") &&
+  appJs.includes("part ${idx + 1}/${totalParts}") &&
+  readFileSync(root + "public/sw.js", "utf8").includes("content-range") &&
+  readFileSync(root + "public/sw.js", "utf8").includes("/api/vstream/"));
 check("upload UI: member Upload button + sheet + progress",
   appJs.includes('id="upload-reel-btn"') && appJs.includes("openUploadReel") &&
   appJs.includes("/api/reels/upload") && appJs.includes("xhr.upload.onprogress") &&

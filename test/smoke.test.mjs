@@ -782,12 +782,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v77/assets v77",
+check("cache: shell no-cache, versioned code immutable + SW v78/assets v78",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v77") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=77"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v78") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=78"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1294,6 +1294,39 @@ check("human style: replies very short, no generic/formal phrases",
 check("human style: emoji only sometimes (<=40% of sample)",
   styleReplies.filter((b) => /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(b)).length <= 4,
   styleReplies.join(" | "));
+
+// --- Emotion engine v78: rag/khushi/jhogra/prosno, dumb reply na ---
+const emoBoy = traitUser("boy", "arrogant");
+const threat1 = await traitChat(emoBoy, "তোকে ধরে মারবো বেটা");
+check("emotion: threat -> rag/jhogra, NOT haha/bujhlam",
+  /😤|সাহস|কী বলছিলা|মুখ সামলে|ঝগড়া/.test(threat1) && !/হাহা|বুঝলাম|haha|bujhlam/.test(threat1), threat1);
+const threat2 = await traitChat(emoBoy, "মাইর খাবি মাইর");
+check("emotion: repeat threat -> escalate jhogra",
+  /😤|সাহস|আবার|বলো দেখি|ঝগড়া/.test(threat2) && !/হুম বুঝলাম|হাহা/.test(threat2), threat2);
+const threat3 = await traitChat(emoBoy, "toke marbo beta");
+check("emotion: third threat -> block warning / kotha bolbo na",
+  /block|kotha bolbo na|warning/.test(threat3), threat3);
+const sulky = await traitChat(emoBoy, "hm");
+check("emotion: mood memory, neutral after threat -> sulky/sorry chaye",
+  /rag|সরি|sorry|hm/.test(sulky) && !/haha/.test(sulky), sulky);
+const cooled = await traitChat(emoBoy, "sorry vai, moja kore bolsi");
+check("emotion: sorry -> cool down, maf",
+  /maf|thik ase|rag komlo/.test(cooled), cooled);
+const praise = await traitChat(traitUser("girl", "friendly"), "tumi khub valo, tomake valo lage");
+check("emotion: praise -> khushi/lojja", /lojja|khushi|tnx|joss/.test(praise), praise);
+const attPraise = await traitChat(attId, "tumi onek sundor");
+check("emotion: attitude praise -> attitude khushi", /jani|aro bolo|kharap na/.test(attPraise), attPraise);
+const goodNews = await traitChat(traitUser("boy", "friendly"), "vai ami chakri paisi");
+check("emotion: good news -> congrats + prosno", /congrats|treat|party|kivabe/.test(goodNews), goodNews);
+const jealous = await traitChat(attId, "amar gf ase ekta");
+check("emotion: jealous trigger -> jealous reply", /tar sathei|ami ke|jealous/.test(jealous), jealous);
+const bored = await traitChat(traitUser("girl", "friendly"), "boring lagtese, time pass hoy na");
+check("emotion: bored -> AI nije prosno kore", /\?/.test(bored), bored);
+const askMe = await traitChat(traitUser("boy", "friendly"), "kichu jiggasha koro amake");
+check("emotion: prosno korte bolle AI prosno kore", /\?/.test(askMe), askMe);
+const insult = await traitChat(attId, "tumi ekta faltu dumb");
+check("emotion: insult -> rag, NOT haha bujhlam",
+  /😤|ki bolsila|sahos|mukh samle|jhogra/.test(insult) && !/haha|bujhlam/.test(insult), insult);
 
 check("ai badge tiny: plain AI text, no background pill", (() => {
   const css = readFileSync(root + "public/styles.css", "utf8");

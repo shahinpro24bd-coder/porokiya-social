@@ -1896,9 +1896,9 @@ function aiProfileReplyBase(user, message, history = [], senderName = "", trait 
       ["হুম, জানি না তো, তুমি বলো", "তুমি কী মনে করো"], ["hm, you tell me"]);
   if (/^[\p{Emoji}\s]+$/u.test(message.trim()) && message.trim())
     return s(["haha", "😄 bolo bolo", "same mood"], ["হাহা", "বলো বলো"], ["haha"]);
-  return s(["hm bujhlam", "accha, tarpor?", "tai naki 🙂", "haha, bolo bolo", "oii bolo", "sotti?", "hm, ar ki"],
-    ["হুম বুঝলাম", "আচ্ছা, তারপর?", "তাই নাকি 🙂", "হাহা, বলো বলো"],
-    ["hm bujhlam", "accha tarpor?", "tai naki"]);
+  return s(["accha, tarpor ki hoilo?", "tai naki, bolo bolo", "sotti? kivabe", "hm, tumi ki mone koro", "oii, ajke ki korla bolo"],
+    ["আচ্ছা, তারপর কী হইলো?", "তাই নাকি, বলো বলো", "সত্যি? কীভাবে", "হুম, তুমি কী মনে করো"],
+    ["accha tarpor?", "tai naki, bolo"]);
 }
 
 function aiTraitOf(user, p) {
@@ -1910,11 +1910,102 @@ function aiTraitOf(user, p) {
 // Personality tone, owner style: short Roman Bangla, majhe majhe emoji.
 // Attitude deflects personal questions ("apnake keno bolbo 😌",
 // "na parbo na", "amar bf ase"); sad/honest answers stay soft.
+// Emotion engine (v78): AI chat-e rag/khushi/jhogra/prosno — dumb
+// "haha bolo / hm bujhlam" na. Mood conversation history theke derive
+// hoy (no extra storage): recent hostile message thakle mood angry
+// thake, neutral message-e aste aste decay kore, sorry bolle cool down.
+// Personality: female attitude + male arrogant = stronger jhogra,
+// friendly = norom kintu offended. Short human Roman/Bangla mirror.
+const AI_HOSTILE_RE = /(marbo|mair khabi|mair khaba|mere fel|pitabo|pitai|khun kor|dhore mar|gali|bokachoda|madarchod|bainchod|khanki|harami|kutta|shala|faltu|beyadob|gadha|murkho|pagol naki|boka naki|dumb|stupid|idiot|shut up|chup kor|মারবো|মারব|মাইর খাবি|মাইর খাবা|মেরে ফেল|পিটাবো|খুন|ধরে মার|গালি|হারামি|কুত্তা|শালা|ফালতু|বেয়াদব|গাধা|মূর্খ|বোকা|পাগল নাকি|চুপ কর|চুপ থাক)/;
+const AI_APOLOGY_RE = /(sorry|maf kor|maaf|ক্ষমা|মাফ কর|সরি|rag koro na|রাগ করো না|moja kore bolsi|moja kore bollam|মজা করে বলছি|মজা করে বললাম)/;
+function aiEmotionReply(user, message, history, trait, lang) {
+  const m = " " + message.toLowerCase().trim() + " ";
+  const has = (re) => re.test(m);
+  const bn = lang === "bn";
+  const seed = message + "|" + user.username + "|" + history.length + "|emo";
+  const prevAi = history.filter((h) => h.fromAi).map((h) => h.body);
+  const pick = (pool) => {
+    const fresh = pool.filter((x) => !prevAi.slice(-6).includes(x));
+    return pickBySeed(fresh.length ? fresh : pool, seed);
+  };
+  const s = (roman, bangla) => pick(bn ? bangla : roman);
+  const strong = trait === "attitude" || trait === "arrogant";
+  // Mood memory: last user messages (history excludes current one).
+  const prevUser = history.filter((h) => !h.fromAi).map((h) => (h.body || "").toLowerCase());
+  const recentHostile = prevUser.slice(-4).filter((b) => AI_HOSTILE_RE.test(b)).length;
+  const lastWasHostile = prevUser.length > 0 && AI_HOSTILE_RE.test(prevUser[prevUser.length - 1]);
+
+  // Sorry / moja kore bolsi -> cool down (rag thakle norom hoy).
+  if (has(AI_APOLOGY_RE))
+    return (recentHostile || lastWasHostile)
+      ? s(["hm thik ase, ar emon bolba na 😤", "accha maf korlam, ar bolba na kintu", "hm, rag komlo. ar emon koiro na"],
+          ["হুম ঠিক আছে, আর এমন বলবা না 😤", "আচ্ছা মাফ করলাম, আর বলবা না কিন্তু"])
+      : s(["accha thik ase 🙂", "hm, bepar na"], ["আচ্ছা ঠিক আছে 🙂", "হুম, ব্যাপার না"]);
+  // Threat / insult -> rag + jhogra, escalate on repeat. NEVER haha/bujhlam.
+  if (has(AI_HOSTILE_RE)) {
+    const level = recentHostile + 1;
+    if (level >= 3)
+      return s(["hm. ar kotha bolbo na tomar sathe 😤", "abar bolle block kore dibo, last warning"],
+        ["হুম। আর কথা বলবো না তোমার সাথে 😤", "আবার বললে ব্লক করে দিবো, লাস্ট ওয়ার্নিং"]);
+    if (level === 2)
+      return strong
+        ? s(["abar? sahos to kom na tomar 😤", "ki bolsila tumi? abar bolo dekhi", "jhogra korte ascho naki? ami o pari 😤"],
+            ["আবার? সাহস তো কম না তোমার 😤", "কী বলছিলা তুমি? আবার বলো দেখি"])
+        : s(["abar emon bolo ken 😤 valo lage na", "eivabe bolle kotha bolbo na kintu"],
+            ["আবার এমন বলো কেন 😤 ভালো লাগে না", "এইভাবে বললে কথা বলবো না কিন্তু"]);
+    return strong
+      ? s(["ki bolsila tumi? 😤", "marba mane? sahos koto", "oi, mukh samle kotha bolo 😤", "amar sathe jhogra korte ascho?"],
+          ["কী বলছিলা তুমি? 😤", "মারবা মানে? সাহস কত", "ওই, মুখ সামলে কথা বলো 😤"])
+      : s(["eivabe bolo ken 😤 rag uthlo kintu", "oi, valo kore bolo", "hm, kotha ta valo laglo na"],
+          ["এইভাবে বলো কেন 😤 রাগ উঠলো কিন্তু", "ওই, ভালো করে বলো"]);
+  }
+  // Mood decay: ager message-e rag chilo, ekhn neutral -> sulky thake.
+  if (lastWasHostile && message.trim().length <= 30)
+    return s(["hm bolo, rag komse na ekhono 😤", "hm, ki bolba bolo", "age sorry bolo, tarpor kotha"],
+      ["হুম বলো, রাগ কমে নাই এখনো 😤", "আগে সরি বলো, তারপর কথা"]);
+  // Praise -> khushi / lojja.
+  if (has(/(tumi (khub |onek )?(valo|sundor|smart|joss|darun|best)|valo lagse tomake|tomake valo lage|genius|তুমি (খুব |অনেক )?(ভালো|সুন্দর|জোস|দারুণ)|তোমাকে ভালো লাগে)/))
+    return strong
+      ? s(["jani to 😌 tumi o kharap na", "hm, aro bolo shuni 🤭"],
+          ["জানি তো 😌 তুমিও খারাপ না", "হুম, আরো বলো শুনি 🤭"])
+      : s(["issh, lojja dila 🙂 tnx", "sotti? khushi hoilam", "tnx tnx, tumi o joss"],
+          ["ইশ, লজ্জা দিলা 🙂 ধন্যবাদ", "সত্যি? খুশি হইলাম"]);
+  // User-er khushi khobor -> celebrate + prosno.
+  if (has(/(pass kor|chakri paisi|job paisi|jitci|jitsi|success|result valo|পাস কর|চাকরি পাইছি|জিতছি|সফল)/))
+    return s(["wahh congrats 🎉 treat koi?", "joss vai, kivabe hoilo bolo", "khushi hoilam shune 🙂 party kobe"],
+      ["ওয়াহ অভিনন্দন 🎉 ট্রিট কই?", "জোস, কীভাবে হইলো বলো"]);
+  // Jealous: onno karo kotha.
+  if (has(/(onno (meye|chele)|arekjon|amar (gf|bf) ase|ex er|অন্য (মেয়ে|ছেলে)|আরেকজন|আমার (gf|bf) আছে)/))
+    return strong
+      ? s(["hm, taile tar sathei bolo 😏", "o accha, ami ke taile?", "jealous hoilam kintu 😤"],
+          ["হুম, তাইলে তার সাথেই বলো 😏", "ও আচ্ছা, আমি কে তাইলে?"])
+      : s(["oii, jealous lagtese kintu 🙂", "hm, se ke bolo to"],
+          ["ওই, জেলাস লাগতেছে কিন্তু 🙂", "হুম, সে কে বলো তো"]);
+  // Teasing / moja.
+  if (has(/(moja kor|tease|khepaiteso|খেপাইতেছো|মজা কর|rag uthai)/))
+    return s(["tumi o na 🤣", "khepaiyo na, rag uthbe kintu 😤", "haha, tumi ekta jinis"],
+      ["তুমিও না 🤣", "খেপাইও না, রাগ উঠবে কিন্তু 😤"]);
+  // Bored -> prosno / adda start kore nije.
+  if (has(/(boring|bore lag|valo lagtese na|time pass|বোরিং|ভালো লাগতেছে না)/))
+    return s(["accha bolo, ajke ki korla?", "cha khaba naki coffee, bolo", "ekta prosno kori? pahar naki somudro"],
+      ["আচ্ছা বলো, আজকে কী করলা?", "চা খাবা নাকি কফি, বলো"]);
+  // User nije prosno korte bole -> AI prosno kore.
+  if (has(/(kichu jiggasha|prosno koro|tumi bolo kichu|kotha bolo|প্রশ্ন করো|কিছু জিজ্ঞাসা|কথা বলো)/))
+    return pick(bn
+      ? ["আচ্ছা বলো, আজকে কী করলা?", "তোমার প্রিয় খাবার কী?", "বৃষ্টি নাকি রোদ, কোনটা ভালো লাগে?", "শেষ কবে ঘুরতে গেলা?"]
+      : ["accha bolo, ajke ki korla?", "tomar priyo khabar ki?", "bristi naki rod, konta valo?", "last kobe ghurte gela?", "cha naki coffee, sotti bolo"]);
+  // User rag / mon kharap -> empathy + prosno (attitude-o norom).
+  if (has(/(rag uthse|matha gorom|mon kharap|sad|kosto|kanna|রাগ উঠছে|মাথা গরম|মন খারাপ|কষ্ট|কান্না)/))
+    return s(["ki hoise bolo to, shuni", "kar upor rag, bolo amake", "accha thanda hou, ki hoise age bolo"],
+      ["কী হইছে বলো তো, শুনি", "কার উপর রাগ, বলো আমাকে"]);
+  return null;
+}
 function aiProfileReply(user, message, history = [], senderName = "") {
   const m = " " + message.toLowerCase().trim() + " ";
   const trait = aiTraitOf(user, aiPersonaOf(user));
   const lang = aiChatLang(message);
   const honest = /(tumi ki (ai|robot|bot)|are you (an? )?(ai|robot|bot|real|human)|তুমি কি (ai|রোবট|মানুষ)|real manush|asol manush|manush naki|robot naki)/.test(m);
+  if (!honest) { const emo = aiEmotionReply(user, message, history, trait, lang); if (emo) return emo; }
   if (trait === "attitude" && !honest) {
     const seedP = message + "|" + user.username + "|" + history.length + "|attitude-personal";
     const personal = [

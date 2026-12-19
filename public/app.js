@@ -3258,7 +3258,7 @@ function stopAiSchedulers() {
   aiFriendStartedFor = null;
 }
 // On login/session start: first AI friend request after 10s, then one
-// every 60s, until server cap (20% of AI profiles, ~5 of 24) is reached.
+// every 60s, until server cap (20 AI requests total) is reached.
 function scheduleAiFriendRequests() {
   if (!me || me.isAi || aiFriendStartedFor === me.id) return;
   aiFriendStartedFor = me.id;

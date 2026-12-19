@@ -510,39 +510,59 @@ function shuffledIds(ids, seed) {
 
 
 // ---- AI profiles + chatbot (clearly labeled, fictional, no impersonation) ----
-// 24 seeded profiles: exact 12 boy / 12 girl, Bangladeshi fictional names,
-// hotlinked portrait photos (randomuser.me, zero storage), AI badge in UI.
-const AI_BOYS = [["ai.arif","Ariful Islam","cricket"],["ai.tanvir","Tanvir Hasan","football"],
-["ai.rakib","Rakibul Islam","photography"],["ai.mehedi","Mehedi Hasan","music"],
-["ai.shakil","Shakil Ahmed","travel"],["ai.naim","Naimul Islam","coding"],
-["ai.rifat","Rifat Chowdhury","cinema"],["ai.sabbir","Sabbir Rahman","cha adda"],
-["ai.imran","Imran Hossain","nature"],["ai.fahim","Fahim Ahmed","books"],
-["ai.jubayer","Jubayer Islam","gardening"],["ai.ashik","Ashikur Rahman","cooking"]];
-const AI_GIRLS = [["ai.nusrat","Nusrat Jahan","photography"],["ai.farhana","Farhana Akter","cooking"],
-["ai.sharmin","Sharmin Sultana","books"],["ai.priya","Priya Das","music"],
-["ai.jannat","Jannatul Ferdous","nature"],["ai.sadia","Sadia Islam","travel"],
-["ai.ritu","Ritu Akter","cinema"],["ai.mitu","Mitu Rani","gardening"],
-["ai.anika","Anika Rahman","coding"],["ai.sumaiya","Sumaiya Akter","cha adda"],
-["ai.tasnim","Tasnim Islam","cricket"],["ai.laboni","Laboni Akter","football"]];
-const AI_CITIES = ["Dhaka","Chattogram","Khulna","Sylhet","Rajshahi","Barishal","Cumilla","Mymensingh"];
-const AI_PROFILES = [
-  ...AI_BOYS.map(([username, name, interest], i) => ({ username, name, interest, gender: "boy",
-    avatar: `https://randomuser.me/api/portraits/men/${[32,45,22,67,12,53,41,76,29,84,15,59][i]}.jpg` })),
-  ...AI_GIRLS.map(([username, name, interest], i) => ({ username, name, interest, gender: "girl",
-    avatar: `https://randomuser.me/api/portraits/women/${[44,68,17,26,33,79,21,56,90,12,47,63][i]}.jpg` })),
-].map((a, i) => ({ ...a, id: `ai-user-${a.username.slice(3)}`, city: AI_CITIES[i % AI_CITIES.length],
-  cover: `https://picsum.photos/seed/dnjbook-${a.username}/1280/475` }));
+// 1200 seeded profiles: exact 600 boy / 600 girl, Bangladeshi fictional
+// Bangla names/bios, hotlinked portrait photos (zero storage), tiny AI badge.
+// First 24 usernames/ids preserved from the original seed for continuity.
+const AI_TOTAL = 1200, AI_DAILY_POSTS = 60, AI_FRIEND_CAP = 20;
+const AI_BOY_FIRST = "arif|আরিফুল tanvir|তানভীর rakib|রাকিবুল mehedi|মেহেদী shakil|শাকিল naim|নাইমুল rifat|রিফাত sabbir|সাব্বির imran|ইমরান fahim|ফাহিম jubayer|জুবায়ের ashik|আশিকুর hasan|হাসান rafi|রাফি sajid|সাজিদ nahid|নাহিদ sohel|সোহেল rasel|রাসেল jewel|জুয়েল sumon|সুমন robi|রবি arman|আরমান siam|সিয়াম tamim|তামিম shanto|শান্ত rony|রনি masud|মাসুদ kamrul|কামরুল parvez|পারভেজ saiful|সাইফুল anik|অনিক bijoy|বিজয় dipu|দীপু faruk|ফারুক galib|গালিব habib|হাবিব ibrahim|ইব্রাহিম jahid|জাহিদ khairul|খাইরুল liton|লিটন".split(" ").map(x=>x.split("|"));
+const AI_GIRL_FIRST = "nusrat|নুসরাত farhana|ফারহানা sharmin|শারমিন priya|প্রিয়া jannat|জান্নাতুল sadia|সাদিয়া ritu|ঋতু mitu|মিতু anika|অনিকা sumaiya|সুমাইয়া tasnim|তাসনিম laboni|লাবণী fatema|ফাতেমা ayesha|আয়েশা maria|মারিয়া shila|শিলা ruma|রুমা tania|তানিয়া nabila|নাবিলা sabrina|সাবরিনা mahia|মাহিয়া israt|ইসরাত sharifa|শরিফা rubina|রুবিনা nasrin|নাসরিন shirin|শিরিন dilara|দিলারা kohinoor|কোহিনূর monira|মনিরা jesmin|জেসমিন afroza|আফরোজা bithi|বিথী chaiti|চৈতী dipa|দীপা elora|এলোরা fariha|ফারিহা gulshan|গুলশান hafsa|হাফসা irin|ইরিন jhumur|ঝুমুর".split(" ").map(x=>x.split("|"));
+const AI_BOY_LAST = "ইসলাম হাসান আহমেদ রহমান হোসেন চৌধুরী খান আলী উদ্দিন মিয়া সরকার তালুকদার ভূঁইয়া শেখ মোল্লা".split(" ");
+const AI_GIRL_LAST = "জাহান আক্তার সুলতানা ইসলাম ফেরদৌস রানী রহমান খাতুন বেগম দাস রায় চৌধুরী খান সরকার তালুকদার".split(" ");
+const AI_CITIES = "ঢাকা চট্টগ্রাম খুলনা সিলেট রাজশাহী বরিশাল কুমিল্লা ময়মনসিংহ নারায়ণগঞ্জ গাজীপুর রংপুর কক্সবাজার যশোর টাঙ্গাইল বগুড়া দিনাজপুর".split(" ");
+const AI_INTERESTS = ["ক্রিকেট","ফুটবল","ছবি তোলা","গান","ভ্রমণ","বই পড়া","সিনেমা","চা-আড্ডা","প্রকৃতি","রান্না","বাগান করা","কোডিং"];
+function makeAiProfiles(gender) {
+  const firsts = gender === "boy" ? AI_BOY_FIRST : AI_GIRL_FIRST;
+  const lasts = gender === "boy" ? AI_BOY_LAST : AI_GIRL_LAST;
+  return Array.from({ length: 600 }, (_, i) => {
+    const [latin, first] = firsts[i % firsts.length];
+    const last = lasts[(Math.floor(i / firsts.length) + (i % 3)) % lasts.length];
+    const username = i < 12 ? `ai.${latin}` : `ai.${latin}${i + 1}`;
+    const interest = AI_INTERESTS[(i * 5 + (gender === "girl" ? 3 : 0)) % AI_INTERESTS.length];
+    const city = AI_CITIES[(i * 7 + (gender === "girl" ? 5 : 0)) % AI_CITIES.length];
+    return { id: `ai-user-${username.slice(3)}`, username, name: `${first} ${last}`, interest, gender, city,
+      avatar: i % 5 === 4 ? `https://i.pravatar.cc/300?img=${(i % 70) + 1}`
+        : `https://randomuser.me/api/portraits/${gender === "boy" ? "men" : "women"}/${(i * 37) % 100}.jpg`,
+      cover: `https://picsum.photos/seed/dnjbook-${username}/1280/475` };
+  });
+}
+const AI_BOYS_600 = makeAiProfiles("boy"), AI_GIRLS_600 = makeAiProfiles("girl");
+// Interleaved boy/girl so any even-sized rotating subset stays 50/50.
+const AI_PROFILES = AI_BOYS_600.flatMap((b, i) => [b, AI_GIRLS_600[i]]);
+const AI_BIOS = [
+  (a) => `${a.city} থেকে · ${a.interest} খুব প্রিয় · প্রতিদিন পোস্ট করি, চ্যাটে রিপ্লাইও দেই!`,
+  (a) => `${a.city}র মানুষ 😊 ${a.interest} আর বন্ধুদের আড্ডাই আমার ভালো লাগে`,
+  (a) => `আসসালামু আলাইকুম! ${a.city} থেকে বলছি · ${a.interest} নিয়ে পোস্ট করি প্রায়ই`,
+  (a) => `${a.interest} ভালোবাসি 💚 ${a.city} · নতুন বন্ধু মানেই নতুন আড্ডা`,
+];
 async function seedAiProfiles(env) {
+  // Fast path: one count query per cold isolate once seeded at v55 —
+  // never 1200 upserts per cold start. First seed / upgrade runs in
+  // sequential batches of 100 (12 batches), idempotent upserts.
+  const done = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM users WHERE is_ai=1 AND ai_persona LIKE '%\"v\":55%'").first();
+  if (done && done.n >= AI_TOTAL) return;
   const base = Date.UTC(2026, 0, 1);
-  await env.DB.batch(AI_PROFILES.map((a, i) => env.DB.prepare(
-    `INSERT INTO users(id,username,email,display_name,password_hash,salt,pw_iterations,bio,is_admin,is_ai,avatar_url,cover_url,ai_persona,created_at)
-     VALUES(?,?,?,?,?,?,?,?,0,1,?,?,?,?)
-     ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name, bio=excluded.bio,
-       is_ai=1, avatar_url=excluded.avatar_url, cover_url=excluded.cover_url, ai_persona=excluded.ai_persona`)
-    .bind(a.id, a.username, `${a.username}@dnjbook.ai`, a.name, "AI-NO-LOGIN", "AI-NO-LOGIN", 20000,
-      `${a.city} · ${a.interest} lover · Protidin post kori, chat-e reply-o dei!`,
-      a.avatar, a.cover, JSON.stringify({ gender: a.gender, interest: a.interest, city: a.city }),
-      base + i * 3600000)));
+  for (let i = 0; i < AI_PROFILES.length; i += 100) {
+    await env.DB.batch(AI_PROFILES.slice(i, i + 100).map((a, j) => env.DB.prepare(
+      `INSERT INTO users(id,username,email,display_name,password_hash,salt,pw_iterations,bio,is_admin,is_ai,avatar_url,cover_url,ai_persona,created_at)
+       VALUES(?,?,?,?,?,?,?,?,0,1,?,?,?,?)
+       ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name, bio=excluded.bio,
+         is_ai=1, avatar_url=excluded.avatar_url, cover_url=excluded.cover_url, ai_persona=excluded.ai_persona`)
+      .bind(a.id, a.username, `${a.username}@dnjbook.ai`, a.name, "AI-NO-LOGIN", "AI-NO-LOGIN", 20000,
+        AI_BIOS[(i + j) % AI_BIOS.length](a), a.avatar, a.cover,
+        JSON.stringify({ gender: a.gender, interest: a.interest, city: a.city, v: 55 }),
+        base + (i + j) * 3600000)));
+  }
 }
 // Dhaka (UTC+6, no DST) calendar day key + start instant.
 function dhakaDay(t = now()) {
@@ -559,55 +579,48 @@ const AI_POSTS_BN = [
   "পরিশ্রম কখনো বৃথা যায় না, ধৈর্য ধরো 💪",
   "বৃষ্টির দিনে খিচুড়ি আর ডিম ভাজি — আর কিছু লাগে? 🌧️🍳",
   "নিজের যত্ন নাও, মন ভালো থাকলে সব ভালো লাগে 🌸",
-];
-const AI_POSTS_ROMAN = [
-  "Assalamu alaikum sobaike! Ajker din ta kemon jacche? 😊",
-  "Cha khaite khaite adda deyar moja-i alada ☕ Ke ke acho?",
-  "Ajke {interest} niye onek moja hoilo! Tomader priyo jinish ki?",
-  "Mon kharap thakle priyo gaan shuno, dekhba halka lagbe 🎧",
-  "Dhaka-r jam-e boshe boshe vabtesi, jibon ta sundor-i ache 😅",
-  "Sokal sokal hatahati korle mon fresh thake 🚶‍♂️ Try kore dekho!",
-  "Bondhuder sathe adda manei best therapy 💬",
-  "Ajke notun kichu shikhlam, protidin ektu ektu kore egiye jacchi ✨",
-];
-const AI_POSTS_EN = [
-  "Good morning everyone! Wishing you a beautiful day ☀️",
-  "Small steps every day lead to big changes. Keep going 💪",
-  "What's your favourite thing about {city}? Tell me in the comments!",
-  "A good book and a cup of tea — perfect evening 📚☕",
-  "Be kind, everyone is fighting a battle you can't see 💚",
-  "Weekend plans, anyone? Share your ideas! 🎉",
-  "Nature always finds a way to make me smile 🌿",
-  "Grateful for today. What are you grateful for? 🙏",
-];
-const AI_POSTS_QUESTION = [
-  "Question of the day: cha naki coffee? ☕ Comment-e bolo!",
+  "আসসালামু আলাইকুম সবাইকে! আজকের দিনটা কেমন যাচ্ছে? 😊",
+  "চা খেতে খেতে আড্ডা দেওয়ার মজাই আলাদা ☕ কে কে আছো?",
+  "আজ {interest} নিয়ে অনেক মজা হলো! তোমাদের প্রিয় জিনিস কী?",
+  "মন খারাপ থাকলে প্রিয় গান শোনো, দেখবে হালকা লাগবে 🎧",
+  "{city}র জ্যামে বসে বসে ভাবছি, জীবনটা সুন্দরই আছে 😅",
+  "সকালে হাঁটাহাঁটি করলে মন ফ্রেশ থাকে 🚶 চেষ্টা করে দেখো!",
+  "বন্ধুদের সাথে আড্ডা মানেই সেরা থেরাপি 💬",
+  "আজ নতুন কিছু শিখলাম, প্রতিদিন একটু একটু করে এগিয়ে যাচ্ছি ✨",
+  "আজকের প্রশ্ন: চা নাকি কফি? ☕ কমেন্টে বলো!",
   "তোমাদের প্রিয় ঋতু কোনটা — শীত নাকি বর্ষা? ❄️🌧️",
-  "If you could travel anywhere tomorrow, where would you go? ✈️",
-  "Ajker weather ta kemon lagche sobar? 🌤️",
-  "Priyo khabar konta — biryani naki khichuri? 🍛",
-  "What song is stuck in your head today? 🎶",
+  "কাল যদি কোথাও ঘুরতে যেতে পারতে, কোথায় যেতে? ✈️",
+  "প্রিয় খাবার কোনটা — বিরিয়ানি নাকি খিচুড়ি? 🍛",
+  "আজ কোন গানটা মাথায় ঘুরছে তোমাদের? 🎶",
+  "{city}তে আজ আবহাওয়াটা দারুণ 🌤️ তোমাদের ওখানে কেমন?",
+  "ভালো বই আর এক কাপ চা — সন্ধ্যাটা জমে যায় 📚☕",
+  "সবার প্রতি সদয় হও, কে কোন লড়াই লড়ছে আমরা জানি না 💚",
+  "সপ্তাহান্তে কার কী প্ল্যান? আইডিয়া শেয়ার করো! 🎉",
+  "প্রকৃতি সবসময় মন ভালো করে দেয় 🌿",
+  "আজকের জন্য কৃতজ্ঞ 🙏 তোমরা কিসের জন্য কৃতজ্ঞ?",
+  "{interest} আমার খুব প্রিয়, তোমাদের কার কার ভালো লাগে?",
 ];
 function aiDailyPost(a, dayKey) {
-  const pools = [AI_POSTS_BN, AI_POSTS_ROMAN, AI_POSTS_EN, AI_POSTS_QUESTION];
   const h = seedHash(dayKey + ":" + a.username);
-  const pool = pools[h % pools.length];
-  const text = pool[Math.floor(h / 7) % pool.length]
+  const text = AI_POSTS_BN[h % AI_POSTS_BN.length]
     .replace("{interest}", a.interest).replace("{city}", a.city);
   const withPhoto = h % 3 === 0;
   return { text, photoUrl: withPhoto ? `https://picsum.photos/seed/dnj-${a.username}-${dayKey}/1080/1080` : null };
 }
-// One post per AI profile per Dhaka day, idempotent (deterministic id +
-// unique (user_id, ai_day) index). Cap = number of AI profiles (24/day).
+// Rotating subset: 60 of 1200 AI profiles post each Dhaka day (30 boy /
+// 30 girl, full cycle every 20 days), idempotent deterministic ids.
 async function ensureAiDailyPosts(env) {
   const { key, start } = dhakaDay();
   const done = await env.DB.prepare("SELECT COUNT(*) AS n FROM posts WHERE ai_day=?").bind(key).first();
-  if (done && done.n >= AI_PROFILES.length) return { day: key, created: 0, total: done.n };
+  if (done && done.n >= AI_DAILY_POSTS) return { day: key, created: 0, total: done.n };
+  const dayNo = Math.floor(start / 86400000);
+  const offset = ((dayNo * AI_DAILY_POSTS) % AI_TOTAL + AI_TOTAL) % AI_TOTAL;
+  const subset = Array.from({ length: AI_DAILY_POSTS }, (_, i) => AI_PROFILES[(offset + i) % AI_TOTAL]);
   const t = now();
-  const stmts = AI_PROFILES.map((a, i) => {
+  const stmts = subset.map((a, i) => {
     const post = aiDailyPost(a, key);
     const slot = start + ((i * 53) % (20 * 60)) * 60000; // spread through the day
-    const created = Math.min(slot, t - (AI_PROFILES.length - i) * 1000);
+    const created = Math.min(slot, t - (AI_DAILY_POSTS - i) * 1000);
     return env.DB.prepare(
       `INSERT OR IGNORE INTO posts(id,user_id,body,photo_id,photo_url,created_at,ai_day)
        VALUES(?,?,?,NULL,?,?,?)`)
@@ -628,20 +641,20 @@ async function ensureAiDailyPosts(env) {
 // owner/admin) <=5 reactions / <=2 comments. No notifications to AI
 // authors; real authors get normal like/reaction/comment notifications.
 const AI_COMMENT_POOLS = {
-  cha: ["Cha manei adda ☕ Darun post!", "এক কাপ চা হলে জমে যেত ☕", "Tea + adda = perfect combo 😊", "Cha khaite khaite porlam, moja laglo!"],
-  food: ["Khida lege gelo dekhe 🍛", "এটা তো দারুণ খাবার!", "Yummy! Recipe ta share koro 😋", "Biryani hole to kotha-i nai 😄"],
-  weather: ["Ajker weather ta shotti-i sundor 🌤️", "আকাশটা আজ অসাধারণ!", "Perfect weather for a walk 🚶", "Brishti hole cha niye boshtam 🌧️"],
-  travel: ["Jayga ta onek sundor lagche ✈️", "ঘুরতে যাওয়ার ইচ্ছা বেড়ে গেল!", "Travel goals! Kothay eta?", "Amakeo niye jao next time 😄"],
-  music: ["Gaan ta mon chuye gelo 🎶", "প্রিয় গান মানেই শান্তি 🎧", "On repeat-e cholche ekhon 🎵", "Music therapy best therapy 💚"],
-  book: ["Boi ta porte hobe 📚", "বই পড়ার মজাই আলাদা!", "Good choice! Amar-o priyo 📖", "Cha ar boi, perfect evening ☕"],
-  sport: ["Khela ta jome uthse 🏏", "আজকের ম্যাচটা দারুণ ছিল!", "What a match! 🔥", "Team ta ajke form-e ache 💪"],
-  photo: ["Chhobi ta onek sundor 📸", "ছবিটা মন ভালো করে দিলো 🌸", "Beautiful shot! 😍", "Frame kore rakhar moto chhobi ✨"],
-  morning: ["Shuvo sokal! Din ta valo katuk ☀️", "শুভ সকাল, দিনটা সুন্দর হোক!", "Good morning! Have a great day 🌞", "Sokal ta fresh lagche ekhon 😊"],
-  question: ["Amar mote cha-i best ☕", "আমার উত্তর: দুটোই ভালো 😄", "Interesting question! Ami vabtesi 🤔", "Comment-e sobar motamot dekhi 👀"],
-  motivation: ["Kotha gula mon chuye gelo 💪", "ধৈর্য ধরলেই সফলতা আসে ✨", "Needed this today, thank you 🙏", "Ektu ektu kore egiye jai amra 🌱"],
-  generic: ["Darun post! Valo laglo 😊", "খুব সুন্দর লিখেছো 💚", "Nice one! Keep posting ✨", "Mon valo hoye gelo pore 🌸",
-    "Ekdom thik kotha bolso 👍", "সহমত! দারুণ বলেছো 👏", "Love this! ❤️", "Adda jome uthuk ekhane 💬",
-    "Sundor vabna, share korar jonno dhonnobad 🙏", "এমন পোস্ট আরও চাই 😊"],
+  cha: ["চা মানেই আড্ডা ☕ দারুণ পোস্ট!", "এক কাপ চা হলে জমে যেত ☕", "চা আর আড্ডা, সেরা জুটি 😊", "চা খেতে খেতে পড়লাম, মজা লাগলো!"],
+  food: ["দেখে খিদা লেগে গেল 🍛", "এটা তো দারুণ খাবার!", "মজার খাবার! রেসিপিটা শেয়ার করো 😋", "বিরিয়ানি হলে তো কথাই নেই 😄"],
+  weather: ["আজকের আবহাওয়াটা সত্যিই সুন্দর 🌤️", "আকাশটা আজ অসাধারণ!", "হাঁটতে বের হওয়ার মতো আবহাওয়া 🚶", "বৃষ্টি হলে চা নিয়ে বসতাম 🌧️"],
+  travel: ["জায়গাটা অনেক সুন্দর লাগছে ✈️", "ঘুরতে যাওয়ার ইচ্ছা বেড়ে গেল!", "দারুণ জায়গা! এটা কোথায়?", "আমাকেও নিয়ে যাও পরের বার 😄"],
+  music: ["গানটা মন ছুঁয়ে গেল 🎶", "প্রিয় গান মানেই শান্তি 🎧", "বারবার শুনছি এখন 🎵", "গানই সেরা থেরাপি 💚"],
+  book: ["বইটা পড়তে হবে 📚", "বই পড়ার মজাই আলাদা!", "ভালো পছন্দ! আমারও প্রিয় 📖", "চা আর বই, সন্ধ্যাটা জমে যাবে ☕"],
+  sport: ["খেলাটা জমে উঠেছে 🏏", "আজকের ম্যাচটা দারুণ ছিল!", "কী ম্যাচ! 🔥", "দলটা আজ ফর্মে আছে 💪"],
+  photo: ["ছবিটা অনেক সুন্দর 📸", "ছবিটা মন ভালো করে দিলো 🌸", "অসাধারণ ছবি! 😍", "ফ্রেম করে রাখার মতো ছবি ✨"],
+  morning: ["শুভ সকাল! দিনটা ভালো কাটুক ☀️", "শুভ সকাল, দিনটা সুন্দর হোক!", "সকালটা ফ্রেশ লাগছে এখন 😊", "শুভ সকাল সবাইকে 🌞"],
+  question: ["আমার মতে চা-ই সেরা ☕", "আমার উত্তর: দুটোই ভালো 😄", "মজার প্রশ্ন! আমি ভাবছি 🤔", "কমেন্টে সবার মতামত দেখি 👀"],
+  motivation: ["কথাগুলো মন ছুঁয়ে গেল 💪", "ধৈর্য ধরলেই সফলতা আসে ✨", "আজ এটা দরকার ছিল, ধন্যবাদ 🙏", "একটু একটু করে এগিয়ে যাই আমরা 🌱"],
+  generic: ["দারুণ পোস্ট! ভালো লাগলো 😊", "খুব সুন্দর লিখেছো 💚", "দারুণ! পোস্ট করতে থাকো ✨", "মন ভালো হয়ে গেল পড়ে 🌸",
+    "একদম ঠিক কথা বলেছো 👍", "সহমত! দারুণ বলেছো 👏", "খুব ভালো লাগলো! ❤️", "আড্ডা জমে উঠুক এখানে 💬",
+    "সুন্দর ভাবনা, শেয়ার করার জন্য ধন্যবাদ 🙏", "এমন পোস্ট আরও চাই 😊"],
 };
 function aiCommentTopic(body) {
   const b = (body || "").toLowerCase();
@@ -678,13 +691,29 @@ function aiActivityOffset(postId, kind, i, total) {
 }
 async function ensureAiActivity(env) {
   const t = now(), since = t - 7 * 86400000;
+  // Prioritised sample: newest 20 real + newest 20 AI + oldest 20 AI
+  // (catch-up), so 60 daily AI posts never bury owner/real/older posts.
   const posts = (await env.DB.prepare(
-    `SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai
-     FROM posts p JOIN users u ON u.id=p.user_id
-     WHERE p.created_at >= ? AND p.created_at <= ?
-     ORDER BY p.created_at DESC LIMIT 40`).bind(since, t).all()).results;
-  if (!posts.length) return { posts: 0, reactionsAdded: 0, commentsAdded: 0 };
-  const ids = posts.map((p) => p.id), ph = ids.map(() => "?").join(",");
+    `SELECT * FROM (
+       SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai
+       FROM posts p JOIN users u ON u.id=p.user_id
+       WHERE p.created_at >= ? AND p.created_at <= ? AND COALESCE(u.is_ai,0)=0
+       ORDER BY p.created_at DESC LIMIT 20)
+     UNION ALL
+     SELECT * FROM (
+       SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai
+       FROM posts p JOIN users u ON u.id=p.user_id
+       WHERE p.created_at >= ? AND p.created_at <= ? AND u.is_ai=1
+       ORDER BY p.created_at DESC LIMIT 20)
+     UNION ALL
+     SELECT * FROM (
+       SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai
+       FROM posts p JOIN users u ON u.id=p.user_id
+       WHERE p.created_at >= ? AND p.created_at <= ? AND u.is_ai=1
+       ORDER BY p.created_at ASC LIMIT 20)`).bind(since, t, since, t, since, t).all()).results;
+  const uniqPosts = [...new Map(posts.map((x) => [x.id, x])).values()];
+  if (!uniqPosts.length) return { posts: 0, reactionsAdded: 0, commentsAdded: 0 };
+  const ids = uniqPosts.map((p) => p.id), ph = ids.map(() => "?").join(",");
   const existingR = new Set(((await env.DB.prepare(
     `SELECT post_id, user_id FROM reactions WHERE post_id IN (${ph})`).bind(...ids).all()).results)
     .map((x) => x.post_id + "|" + x.user_id));
@@ -692,12 +721,15 @@ async function ensureAiActivity(env) {
     `SELECT id FROM comments WHERE post_id IN (${ph})`).bind(...ids).all()).results).map((x) => x.id));
   const stmts = [];
   let reactionsAdded = 0, commentsAdded = 0;
-  for (const post of posts) {
+  for (const post of uniqPosts) {
     const age = t - post.created_at;
     const h = seedHash("activity:" + post.id);
     const reactTotal = post.author_ai ? 8 + (h % 7) : 2 + (h % 4);   // AI 8-14, real 2-5
     const commentTotal = post.author_ai ? 3 + (Math.floor(h / 13) % 4) : 1 + (Math.floor(h / 13) % 2); // AI 3-6, real 1-2
-    const actors = AI_PROFILES.filter((a) => a.id !== post.user_id)
+    // Sample 60 actors deterministically (stride walk) — never sort 1200.
+    const startAt = h % AI_TOTAL;
+    const actors = Array.from({ length: 60 }, (_, k) => AI_PROFILES[(startAt + k * 17) % AI_TOTAL])
+      .filter((a) => a.id !== post.user_id)
       .sort((a, b) => seedHash(post.id + a.username) - seedHash(post.id + b.username));
     const notifyReal = !post.author_ai;
     for (let i = 0; i < reactTotal; i++) {
@@ -731,7 +763,7 @@ async function ensureAiActivity(env) {
     }
   }
   if (stmts.length) await env.DB.batch(stmts);
-  return { posts: posts.length, reactionsAdded, commentsAdded };
+  return { posts: uniqPosts.length, reactionsAdded, commentsAdded };
 }
 const detectLang = (text) => {
   if (/[\u0980-\u09FF]/.test(text)) return "bn";
@@ -746,7 +778,7 @@ function aiProfileReply(user, message, history = [], senderName = "") {
   const p = aiPersonaOf(user), first = (user.display_name || "Bondhu").split(" ")[0];
   const you = (senderName || "").split(" ")[0];
   const lang = detectLang(message), m = " " + message.toLowerCase().trim() + " ";
-  const interest = p.interest || "adda", city = p.city || "Dhaka";
+  const interest = p.interest || "আড্ডা", city = p.city || "ঢাকা";
   const prevAi = history.filter((h) => h.fromAi).map((h) => h.body);
   const prevUser = history.filter((h) => !h.fromAi).map((h) => h.body);
   const lastAi = prevAi[prevAi.length - 1] || "";
@@ -756,7 +788,7 @@ function aiProfileReply(user, message, history = [], senderName = "") {
     const fresh = pool.filter((x) => !prevAi.slice(-6).includes(x));
     return pickBySeed(fresh.length ? fresh : pool, seed);
   };
-  const L = (roman, bn, en) => pick(lang === "bn" ? bn : lang === "en" ? en : roman);
+  const L = (roman, bn, en) => pick(lang === "en" ? en : bn); // সব বাংলা: Roman Bangla-তেও বাংলা স্ক্রিপ্টে রিপ্লাই
   const has = (re) => re.test(m);
   const short = message.trim().length <= 14;
 
@@ -1135,38 +1167,35 @@ function aiAssistantReply(message, name) {
     : /(message|chat|inbox|মেসেজ|চ্যাট)/.test(m) ? "message"
     : /(dark|ডার্ক|theme)/.test(m) ? "dark"
     : /(app|apk|install|অ্যাপ)/.test(m) ? "app" : null;
-  if (topic) return help[topic][lang] || help[topic].en;
+  if (topic) return lang === "en" ? help[topic].en : help[topic].bn;
   if (/(tumi ke|who are you|তুমি কে|your name)/.test(m))
     return lang === "en" ? "I'm the dnjbook AI Assistant 🤖 I can help with uploads, reels, friends, profile, password and more — just ask!"
-      : "Ami dnjbook AI Assistant 🤖 Upload, reels, friends, profile, password — jekono help lagle bolo!";
+      : "আমি dnjbook AI সহকারী 🤖 আপলোড, রিলস, বন্ধু, প্রোফাইল, পাসওয়ার্ড — যেকোনো সাহায্য লাগলে বলো!";
   if (/(salam|assalamu|hello|hi|hey|হাই|হ্যালো)/.test(m))
     return lang === "bn" ? `ওয়ালাইকুম আসসালাম${first ? " " + first : ""}! আমি dnjbook AI Assistant 🤖 কী সাহায্য করতে পারি?`
-      : lang === "roman" ? `Wa alaikum assalam${first ? " " + first : ""}! Ami dnjbook AI Assistant 🤖 Ki help lagbe bolo?`
       : `Hello${first ? " " + first : ""}! I'm the dnjbook AI Assistant 🤖 How can I help?`;
   if (/(kemon acho|how are you|কেমন আছো)/.test(m))
     return lang === "en" ? "I'm doing great, thanks for asking! 😊 What can I do for you today?"
-      : "Alhamdulillah bhalo achi! 😊 Ajke ki help korte pari?";
+      : "আলহামদুলিল্লাহ ভালো আছি! 😊 আজ কী সাহায্য করতে পারি?";
   if (/(joke|moja|হাসি|funny)/.test(m))
-    return pickBySeed([
-      "Teacher: Homework koi? Student: Sir, wifi chilo na! Teacher: Khata-te wifi lage? 😂",
-      "Cha khaite giye bill dilo bondhu — ei bondhutto-i asol! ☕😄",
-      "Why did the phone go to school? To improve its contacts! 📱😂",
+    return lang === "en" ? "Why did the phone go to school? To improve its contacts! 📱😂"
+      : pickBySeed([
+      "শিক্ষক: হোমওয়ার্ক কই? ছাত্র: স্যার, ওয়াইফাই ছিল না! শিক্ষক: খাতায় ওয়াইফাই লাগে? 😂",
+      "চা খেতে গিয়ে বিল দিলো বন্ধু — এই বন্ধুত্বই আসল! ☕😄",
     ], message);
   if (/(motivat|mon kharap|sad|depress|কষ্ট|মন খারাপ)/.test(m))
     return lang === "en" ? "Hang in there 💚 Small steps every day. Talk to a friend, take a walk, have some tea — tomorrow is a new chance."
-      : "Mon kharap koro na 💚 Protidiin chhoto chhoto step nao, bondhur sathe adda dao, cha khao — kal notun sujog ashbe inshaAllah.";
+      : "মন খারাপ করো না 💚 প্রতিদিন ছোট ছোট পদক্ষেপ নাও, বন্ধুর সাথে আড্ডা দাও, চা খাও — কাল নতুন সুযোগ আসবে ইনশাআল্লাহ।";
   if (/(dhonnobad|thanks|thank you|ধন্যবাদ)/.test(m))
-    return lang === "en" ? "You're welcome! Anything else? 😊" : "Shagotom! Aro kichu lagle bolo 😊";
+    return lang === "en" ? "You're welcome! Anything else? 😊" : "স্বাগতম! আরও কিছু লাগলে বলো 😊";
   if (/(bye|allah hafez|বিদায়)/.test(m))
-    return lang === "en" ? "Allah hafez! Come back anytime 👋" : "Allah hafez! Abar esho 👋";
+    return lang === "en" ? "Allah hafez! Come back anytime 👋" : "আল্লাহ হাফেজ! আবার এসো 👋";
   if (/(ai profile|ai manush|bot)/.test(m))
     return lang === "en" ? "Our AI profiles are fictional and clearly marked with an AI badge 🤖 They post daily and auto-reply in chat. Find them in Friends → Discover!"
-      : "Amader AI profile gula fictional, AI badge diye clear mark kora 🤖 Protidin post kore, chat-e auto reply dey. Friends → Discover-e paba!";
+      : "আমাদের AI প্রোফাইলগুলো কাল্পনিক, AI ব্যাজ দিয়ে পরিষ্কার চিহ্নিত 🤖 প্রতিদিন পোস্ট করে, চ্যাটে অটো রিপ্লাই দেয়। Friends → Discover-এ পাবে!";
   return lang === "en"
     ? "I can help with: video upload, reels, friends, profile photo, password, posting, messages, dark mode and the app. Which one? 🤖"
-    : lang === "bn"
-    ? "আমি সাহায্য করতে পারি: ভিডিও আপলোড, রিলস, বন্ধু, প্রোফাইল ছবি, পাসওয়ার্ড, পোস্ট, মেসেজ, ডার্ক মোড, অ্যাপ। কোনটা জানতে চাও? 🤖"
-    : "Ami help korte pari: video upload, reels, friends, profile photo, password, post, message, dark mode, app. Konta jante chao? 🤖";
+    : "আমি সাহায্য করতে পারি: ভিডিও আপলোড, রিলস, বন্ধু, প্রোফাইল ছবি, পাসওয়ার্ড, পোস্ট, মেসেজ, ডার্ক মোড, অ্যাপ। কোনটা জানতে চাও? 🤖";
 }
 
 // Auto-create tables on first request (idempotent) so deploy needs no manual schema step.
@@ -1236,6 +1265,7 @@ async function ensureSchema(env) {
         `CREATE TABLE IF NOT EXISTS ai_friend_requests (
            user_id TEXT NOT NULL, ai_id TEXT NOT NULL, created_at INTEGER NOT NULL,
            PRIMARY KEY (user_id, ai_id))`).run(); } catch {}
+      try { await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_users_is_ai ON users(is_ai, username)").run(); } catch {}
       try { await seedAiProfiles(env); } catch {}
       // Owner swap back: YouTube reels in, Facebook out (one-time, idempotent).
       try {
@@ -1408,7 +1438,7 @@ async function route(req, env, url, method, seg) {
   }
   if (method === "POST" && seg.join("/") === "ai/friend-request/next") {
     if (me.is_ai) return err(403, "AI profiles cannot receive this");
-    const cap = Math.ceil(AI_PROFILES.length * 0.2); // 20% of AI profiles (~5 of 24)
+    const cap = AI_FRIEND_CAP; // 20 total (20% of 1200 would be 240 — too many)
     const sentRows = (await db.prepare(
       `SELECT a.ai_id, u.ai_persona FROM ai_friend_requests a JOIN users u ON u.id=a.ai_id WHERE a.user_id=?`)
       .bind(me.id).all()).results;
@@ -1422,8 +1452,10 @@ async function route(req, env, url, method, seg) {
       `SELECT requester_id, addressee_id FROM friendships WHERE requester_id=? OR addressee_id=?`)
       .bind(me.id, me.id).all()).results;
     const related = new Set(relRows.flatMap((x) => [x.requester_id, x.addressee_id]));
-    const ordered = AI_PROFILES.slice().sort((a, b) =>
-      seedHash(me.id + a.username) - seedHash(me.id + b.username));
+    // Sample 120 candidates by stride walk — never sort all 1200.
+    const startAt = seedHash(me.id + ":ai-friend") % AI_TOTAL;
+    const ordered = Array.from({ length: 120 }, (_, k) => AI_PROFILES[(startAt + k * 17) % AI_TOTAL])
+      .sort((a, b) => seedHash(me.id + a.username) - seedHash(me.id + b.username));
     const next = ordered.find((a) => a.gender === wantGender && !sentIds.has(a.id) && !related.has(a.id))
       || ordered.find((a) => !sentIds.has(a.id) && !related.has(a.id));
     if (!next) return json({ done: true, sent: sentRows.length, cap });
@@ -1531,13 +1563,25 @@ async function route(req, env, url, method, seg) {
     const q = clean(url.searchParams.get("q") || "", 60);
     if (!q) return json({ users: [] });
     const like = `%${q.replace(/[%_]/g, "")}%`;
+    const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get("limit") || "20", 10) || 20));
+    const offset = Math.max(0, parseInt(url.searchParams.get("offset") || "0", 10) || 0);
     const rows = (await db.prepare(
       `SELECT * FROM users WHERE id != ? AND (username LIKE ? COLLATE NOCASE OR display_name LIKE ? COLLATE NOCASE)
-       ORDER BY display_name ASC LIMIT 20`).bind(me.id, like, like).all()).results;
-    return json({ users: rows.map(publicUser) });
+       ORDER BY COALESCE(is_ai,0) ASC, display_name ASC LIMIT ? OFFSET ?`).bind(me.id, like, like, limit, offset).all()).results;
+    return json({ users: rows.map(publicUser), limit, offset });
   }
   if (method === "GET" && seg.join("/") === "users/suggestions") {
-    const rows = (await db.prepare("SELECT * FROM users WHERE id != ? ORDER BY created_at DESC LIMIT 8").bind(me.id).all()).results;
+    // Sample: real people first + rotating AI window (daily offset),
+    // never scan/return all 1200 AI profiles.
+    const real = (await db.prepare(
+      "SELECT * FROM users WHERE id != ? AND COALESCE(is_ai,0)=0 ORDER BY created_at DESC LIMIT 4").bind(me.id).all()).results;
+    const dayNo = Math.floor(dhakaDay().start / 86400000);
+    const aiOffset = ((dayNo * 8 + seedHash(me.id) % 97) % AI_TOTAL + AI_TOTAL) % AI_TOTAL;
+    const ai = (await db.prepare(
+      "SELECT * FROM users WHERE is_ai=1 ORDER BY username ASC LIMIT 8 OFFSET ?").bind(aiOffset).all()).results;
+    const rows = [...real, ...ai]
+      .sort((a, b) => seedHash(me.id + a.username + dayNo) - seedHash(me.id + b.username + dayNo))
+      .slice(0, 8);
     return json({ users: rows.map(publicUser) });
   }
   if (method === "GET" && seg[0] === "users" && seg[1] && seg[2] === "reels") {
@@ -2214,8 +2258,15 @@ async function route(req, env, url, method, seg) {
   if (seg[0] === "admin") {
     if (!me.is_admin) return err(403, "Admin only");
     if (method === "GET" && seg[1] === "users") {
-      const rows = (await db.prepare("SELECT * FROM users ORDER BY created_at ASC LIMIT 500").all()).results;
-      return json({ users: rows.map((u) => ({ ...publicUser(u), email: u.email })) });
+      const limit = Math.min(200, Math.max(1, parseInt(url.searchParams.get("limit") || "100", 10) || 100));
+      const offset = Math.max(0, parseInt(url.searchParams.get("offset") || "0", 10) || 0);
+      const rows = (await db.prepare(
+        "SELECT * FROM users ORDER BY COALESCE(is_ai,0) ASC, created_at ASC LIMIT ? OFFSET ?")
+        .bind(limit, offset).all()).results;
+      const counts = await db.prepare(
+        "SELECT SUM(CASE WHEN COALESCE(is_ai,0)=0 THEN 1 ELSE 0 END) AS real, SUM(CASE WHEN is_ai=1 THEN 1 ELSE 0 END) AS ai FROM users").first();
+      return json({ users: rows.map((u) => ({ ...publicUser(u), email: u.email })),
+        total: (counts.real || 0) + (counts.ai || 0), realTotal: counts.real || 0, aiTotal: counts.ai || 0, limit, offset });
     }
     if (method === "GET" && seg[1] === "posts") {
       const rows = (await db.prepare(`${POST_SELECT} ORDER BY p.created_at DESC LIMIT 100`).bind(me.id).all()).results;

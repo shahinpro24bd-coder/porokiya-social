@@ -127,8 +127,8 @@ function timeAgo(ts) {
   return new Date(ts).toLocaleDateString();
 }
 const photoUrl = (id) => "/api/photo/" + encodeURIComponent(id);
-const aiBadge = (u) => (u && u.isAi)
-  ? ` <span class="ai-badge" title="AI profile — fictional, not a real person">AI</span>` : "";
+const aiBadge = (u, cls = "") => (u && u.isAi)
+  ? ` <span class="ai-badge${cls ? " " + cls : ""}" title="AI profile — fictional, not a real person">AI</span>` : "";
 function avatarHtml(user, cls = "") {
   if (user && user.avatarPhotoId) return `<span class="avatar ${cls}"><img src="${photoUrl(user.avatarPhotoId)}" alt=""></span>`;
   if (user && user.avatarUrl) {
@@ -2680,14 +2680,14 @@ async function viewProfile(view, username) {
             ${rel.isMe ? `<button type="button" class="ava-camera" data-ava-camera aria-label="Change profile picture">${icon("camera")}</button>` : ""}
           </span>
           <div class="grow">
-            <h1>${esc(u.displayName)}${aiBadge(u)}</h1>
+            <h1>${esc(u.displayName)}${aiBadge(u, "ai-badge-profile")}</h1>
             <div class="profile-handle">@${esc(u.username)}${u.online ? ` <span class="online-pill"><span class="online-pulse"></span>Online</span>` : ""}</div>
             ${u.bio ? `<p class="profile-bio">${linkify(u.bio)}</p>` : ""}
             <div class="meta-chips">
               ${joined ? `<span class="meta-chip">${icon("calendar")} Joined ${joined}</span>` : ""}
               <span class="meta-chip">${icon("globe")} Public profile</span>
               ${u.isAdmin ? `<span class="meta-chip admin-chip">${icon("shield")} Admin</span>` : ""}
-              ${u.isAi ? `<span class="ai-badge">AI</span>` : ""}
+              ${u.isAi ? `<span class="ai-badge ai-badge-profile">AI</span>` : ""}
             </div>
           </div>
         </div>

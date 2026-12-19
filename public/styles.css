@@ -1734,6 +1734,7 @@ body::before,[data-theme="dark"] body::before{background:var(--bg)}
   font-family:Georgia,'Times New Roman',serif;font-style:italic;
   letter-spacing:.08em;line-height:1;color:#9a9da1;background:none;
   padding:0;border:0;border-radius:0;white-space:nowrap}
+.ai-badge-profile{font-size:3.5px}
 .ai-post-photo{border-radius:0}
 
 /* ---------- FB-style notifications ---------- */

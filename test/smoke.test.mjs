@@ -768,12 +768,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v62/assets v62",
+check("cache: shell no-cache, versioned code immutable + SW v63/assets v63",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v62") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=62"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v63") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=63"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1192,7 +1192,8 @@ check("ai badge tiny: plain AI text, no background pill", (() => {
   const css = readFileSync(root + "public/styles.css", "utf8");
   const js = readFileSync(root + "public/app.js", "utf8");
   return css.includes(".ai-badge{display:inline;vertical-align:super;font-size:7px") && css.includes("Georgia") && css.includes("font-style:italic") &&
-    css.includes("background:none") && js.includes('>AI</span>') && !js.includes(">🤖 AI</span>");
+    css.includes("background:none") && js.includes('>AI</span>') && !js.includes(">🤖 AI</span>") &&
+    css.includes(".ai-badge-profile{font-size:3.5px}") && js.includes('aiBadge(u, "ai-badge-profile")');
 })());
 // --- 41k AI follow owner (cap, not all 80k) + virtual engagement (v62) ---
 for (let i = 0; i < 20; i++) {

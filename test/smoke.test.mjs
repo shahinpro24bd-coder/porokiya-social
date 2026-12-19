@@ -668,7 +668,7 @@ check("member create-story immediate, row never hidden", !appJs.includes('id="st
 
 // Mobile newsfeed guards: v3 desktop grid must not pin member feed
 // into the 300px column on phones (owner screenshot, right side empty).
-const mobileBlock = cssText.slice(cssText.lastIndexOf("@media(max-width:900px)"));
+const mobileBlock = cssText.slice(cssText.indexOf("@media(max-width:900px)", cssText.indexOf("Newsfeed v3")));
 check("mobile layout true single column full width",
   mobileBlock.includes(".layout,.layout.guest-layout{grid-template-columns:minmax(0,1fr)") &&
   mobileBlock.includes(".feedcol{width:100%;max-width:100%") &&
@@ -768,12 +768,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v69/assets v69",
+check("cache: shell no-cache, versioned code immutable + SW v70/assets v70",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v69") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=69"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v70") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=70"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1119,8 +1119,8 @@ check("owner/admin post engagement flood (80-200 AI reactions, varied types)",
   ownerAiReacts.every((x) => ["like","love","haha","wow","sad","angry"].includes(x.type)),
   JSON.stringify(ownerAiReacts));
 r = await call("GET", `/api/posts/${ownerPostId}/comments`, { cookie: shahinC });
-const ownerAiComments = r.data.comments.filter((c) => c.author.isAi);
-check("owner post sampled AI comments (40-60 real rows, related text)",
+const ownerAiComments = r.data.comments.filter((c) => c.author.isAi && !c.parentId);
+check("owner post sampled AI comments (40-60 top-level rows, related text)",
   ownerAiComments.length >= 40 && ownerAiComments.length <= 60 && ownerAiComments.every((c) => c.body.length > 3),
   JSON.stringify(ownerAiComments));
 check("AI activity timestamps spread over hours, none future/before post",
@@ -1131,9 +1131,9 @@ const aiReacts = sqlite.prepare(
   `SELECT COUNT(*) AS n FROM reactions r JOIN users u ON u.id=r.user_id WHERE r.post_id=? AND u.is_ai=1 AND r.user_id!=?`)
   .get(aiPostRow.id, aiPostRow.user_id);
 const aiComments = sqlite.prepare(
-  `SELECT COUNT(*) AS n FROM comments c JOIN users u ON u.id=c.user_id WHERE c.post_id=? AND u.is_ai=1 AND c.user_id!=?`)
+  `SELECT COUNT(*) AS n FROM comments c JOIN users u ON u.id=c.user_id WHERE c.post_id=? AND u.is_ai=1 AND c.user_id!=? AND c.parent_id IS NULL`)
   .get(aiPostRow.id, aiPostRow.user_id);
-check("AI post gets other-AI engagement (30-80 reactions / 10-20 comments)",
+check("AI post gets other-AI engagement (30-80 reactions / 10-20 top-level comments)",
   aiReacts.n >= 30 && aiReacts.n <= 80 && aiComments.n >= 10 && aiComments.n <= 20,
   JSON.stringify({ aiReacts, aiComments }));
 const ownerNotifs = sqlite.prepare(
@@ -1354,7 +1354,7 @@ check("dock Alerts/Messages red badge visible, no topbar icons, live refresh", (
 r = await call("POST", "/api/posts", { cookie: shahinCookie,
   body: { body: "আজ ঢাকায় বৃষ্টির মধ্যে অফিস থেকে বাসায় ফিরতে ২ ঘণ্টা লাগলো, তবু মায়ের হাতের খিচুড়ি খেয়ে মন ভালো হয়ে গেল" } });
 const logicalPostId = r.data.post.id;
-sqlite.prepare("UPDATE posts SET created_at=? WHERE id=?").run(Date.now() - 25 * 3600000, logicalPostId);
+sqlite.prepare("UPDATE posts SET created_at=? WHERE id=?").run(Date.now() - 4 * 86400000, logicalPostId);
 const anyAi = sqlite.prepare("SELECT id FROM users WHERE is_ai=1 LIMIT 1").get();
 sqlite.prepare("INSERT INTO comments(id,post_id,user_id,body,created_at) VALUES(?,?,?,?,?)")
   .run(`ai-comment-${logicalPostId}-${anyAi.id}`, logicalPostId, anyAi.id,
@@ -1391,7 +1391,7 @@ check("AI comments varied: unique, mixed lengths, some questions",
 // Choice question: comments answer cha/coffee specifically.
 r = await call("POST", "/api/posts", { cookie: rinaC, body: { body: "Cha naki coffee? Konta beshi valo lage tomader?" } });
 const choicePostId = r.data.post.id;
-sqlite.prepare("UPDATE posts SET created_at=? WHERE id=?").run(Date.now() - 25 * 3600000, choicePostId);
+sqlite.prepare("UPDATE posts SET created_at=? WHERE id=?").run(Date.now() - 4 * 86400000, choicePostId);
 for (let i = 0; i < 12; i++) {
   r = await call("POST", "/api/ai/activity", { cookie: rinaC, body: {} });
   const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v61-%'").get(choicePostId).n;
@@ -1411,6 +1411,77 @@ check("logical comment engine guards (analysis + version + uniqueness)", (() => 
     src.includes("never duplicate a comment on one post") &&
     src.includes("commentsReplaced");
 })());
+
+// --- v70: comment threading + question/reply distribution ---
+r = await call("POST", "/api/posts", { cookie: shahinCookie, body: { body: "Thread test post, cha adda hobe ajke" } });
+const threadPostId = r.data.post.id;
+r = await call("POST", `/api/posts/${threadPostId}/comments`, { cookie: rinaC, body: { body: "Cha kothay khaba?" } });
+const parentCommentId = r.data.comment.id;
+check("threading: top-level comment parentId null", r.status === 201 && r.data.comment.parentId === null);
+r = await call("POST", `/api/posts/${threadPostId}/comments`, { cookie: shahinCookie, body: { body: "Bashar pashei, cholo", parentId: parentCommentId } });
+const replyId = r.data.comment.id;
+check("threading: reply carries parentId", r.status === 201 && r.data.comment.parentId === parentCommentId, JSON.stringify(r.data));
+r = await call("POST", `/api/posts/${threadPostId}/comments`, { cookie: rinaC, body: { body: "Accha ashtesi", parentId: replyId } });
+check("threading: reply-to-reply flattens to top parent", r.status === 201 && r.data.comment.parentId === parentCommentId, JSON.stringify(r.data));
+r = await call("POST", `/api/posts/${threadPostId}/comments`, { cookie: rinaC, body: { body: "bad parent", parentId: "nope-not-real" } });
+check("threading: invalid parent rejected", r.status === 400);
+r = await call("GET", `/api/posts/${threadPostId}/comments`, { cookie: shahinCookie });
+check("threading: API returns parentId + replyCount",
+  r.data.comments.find((c) => c.id === parentCommentId).replyCount === 2 &&
+  r.data.comments.filter((c) => c.parentId === parentCommentId).length === 2,
+  JSON.stringify(r.data.comments));
+// Distribution across logical + choice + owner posts (all old, replies due).
+sqlite.prepare("UPDATE posts SET created_at=? WHERE id=?").run(Date.now() - 4 * 86400000, ownerPostId);
+for (let i = 0; i < 20; i++) {
+  r = await call("POST", "/api/ai/activity", { cookie: shahinCookie, body: {} });
+  if (!r.data.commentsAdded && !r.data.reactionsAdded) break;
+}
+const qRows = sqlite.prepare(
+  `SELECT c.id, c.post_id, c.body,
+     (SELECT COUNT(*) FROM comments x WHERE x.parent_id=c.id AND x.id LIKE 'ai-reply-v70-%') AS replies
+   FROM comments c WHERE c.post_id IN (?,?,?) AND c.id LIKE 'ai-comment-v61-%' AND c.parent_id IS NULL`)
+  .all(logicalPostId, choicePostId, ownerPostId);
+const qComments = qRows.filter((c) => c.body.includes("?"));
+const topTotal = qRows.length;
+check("question comments ~40% of top-level AI comments",
+  topTotal >= 60 && qComments.length / topTotal >= 0.3 && qComments.length / topTotal <= 0.55,
+  JSON.stringify({ topTotal, q: qComments.length }));
+const faka = qComments.filter((c) => c.replies === 0).length;
+const few = qComments.filter((c) => c.replies >= 1 && c.replies <= 2).length;
+const many = qComments.filter((c) => c.replies >= 5 && c.replies <= 12).length;
+check("reply distribution: ~40% faka / ~40% 1-2 / ~20% onek (5-12)",
+  qComments.length >= 20 && faka / qComments.length >= 0.25 && faka / qComments.length <= 0.55 &&
+  few / qComments.length >= 0.25 && few / qComments.length <= 0.55 &&
+  many / qComments.length >= 0.08 && many / qComments.length <= 0.35 &&
+  faka + few + many === qComments.length,
+  JSON.stringify({ q: qComments.length, faka, few, many,
+    counts: qComments.map((c) => c.replies).sort((a, b) => a - b) }));
+const replyRows = sqlite.prepare(
+  "SELECT body, created_at, parent_id FROM comments WHERE id LIKE 'ai-reply-v70-%'").all();
+check("AI replies exist, short Bangla, threaded to parents",
+  replyRows.length >= 20 && replyRows.every((x) => x.parent_id && /[\u0980-\u09FF]/.test(x.body) && x.body.length <= 90),
+  JSON.stringify(replyRows.slice(0, 5)));
+check("professional UI v70: flat FB-like, no mesh/glass/cartoon", (() => {
+  const css = readFileSync(root + "public/styles.css", "utf8");
+  const layer = css.slice(css.indexOf("Professional UI v70"));
+  return layer.includes("body::before") && layer.includes("content:none") &&
+    layer.includes(".topbar{position:sticky;top:0") && layer.includes("backdrop-filter:none") &&
+    layer.includes(".bottomnav{background:var(--surface)!important") &&
+    layer.includes("border-radius:0!important") && layer.includes(".card{background:var(--surface)") &&
+    layer.includes("--bg:#f0f2f5") && !appJs.includes("Watch videos 🎬") &&
+    !appJs.includes("✨ ${newCount}");
+})());
+check("threading UI guards (nested replies, Reply button, toggle, CSS)", (() => {
+  const css = readFileSync(root + "public/styles.css", "utf8");
+  const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
+  return appJs.includes("renderCommentThreads") && appJs.includes("data-reply-to") &&
+    appJs.includes("data-toggle-replies") && appJs.includes("comment-replies") &&
+    css.includes(".comment-replies{") && css.includes(".comment-reply-btn{") &&
+    srv.includes("aiReplyCount") && srv.includes("parent_id") &&
+    srv.includes('SCHEMA_VERSION = "70"');
+})());
+r = await call("POST", "/api/ai/activity", { cookie: shahinCookie, body: {} });
+check("v70 activity idempotent (rerun adds 0 replies)", r.data.repliesAdded === 0, JSON.stringify(r.data));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

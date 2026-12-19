@@ -562,7 +562,7 @@ function renderAuth(mode = "login") {
       <h1 class="auth-headline">Your people.<br>Your moments.<br><span>One beautiful place.</span></h1>
       <p>${esc(TAGLINE)}</p>
       <div class="auth-points">
-        <span>👍 ❤️ 😆 Six reactions</span><span>💬 Real-time chat</span><span>🌙 Dark mode</span>
+        <span>Six reactions</span><span>Real-time chat</span><span>Dark mode</span>
       </div>
     </div>
     <div class="authcard">
@@ -694,7 +694,7 @@ async function refreshBadges() {
     unreadN = d.unreadNotifications; unreadM = d.unreadMessages;
     updateBadges();
     const page = location.hash.replace(/^#\/?/, "").split("/")[0];
-    if (newM && page !== "chat" && page !== "messages") { toast("💬 New message"); showSystemNotification("dnjbook", "You have a new message", "/messages"); }
+    if (newM && page !== "chat" && page !== "messages") { toast("New message"); showSystemNotification("dnjbook", "You have a new message", "/messages"); }
     else if (newN && page !== "notifications") {
       toast("🔔 New notification");
       let body = "You have a new notification";
@@ -1039,6 +1039,30 @@ async function openComments(card, postId, focus = true) {
   if (focus) card.querySelector(".comment-form input")?.focus({ preventScroll: true });
 }
 document.addEventListener("click", async (e) => {
+  // v70 comment threading: Reply button + view-replies toggle.
+  const replyBtn = e.target.closest("[data-reply-to]");
+  if (replyBtn) {
+    if (!me) { promptLogin(); return; }
+    const card = replyBtn.closest("[data-post]"); if (!card) return;
+    const form = card.querySelector(".comment-form");
+    form.dataset.parentId = replyBtn.dataset.replyTo;
+    const input = form.querySelector("input");
+    input.placeholder = `Reply to ${replyBtn.dataset.replyName || "comment"}…`;
+    card.querySelector(".comment-list").hidden = false;
+    input.focus({ preventScroll: true });
+    return;
+  }
+  const toggleBtn = e.target.closest("[data-toggle-replies]");
+  if (toggleBtn) {
+    const wrap = toggleBtn.closest(".comment-thread");
+    const extra = wrap && wrap.querySelector(".comment-replies-extra");
+    if (extra) {
+      const open = extra.hidden;
+      extra.hidden = !open;
+      toggleBtn.textContent = open ? "Hide replies" : toggleBtn.dataset.label;
+    }
+    return;
+  }
   const btn = e.target.closest("[data-act],[data-react]");
   if (!btn) { closePickers(); closePostMenus(); return; }
   if (!me) return;
@@ -1105,15 +1129,19 @@ document.addEventListener("submit", async (e) => {
   list.hidden = false; list.classList.add("open");
   if (!list.dataset.loaded) await loadComments(card, postId);
   list.querySelector(".comment-empty")?.remove();
+  const parentId = form.dataset.parentId || null;
   const temp = document.createElement("div");
-  temp.innerHTML = commentHtml({ id: "tmp", body, createdAt: Date.now(),
+  temp.innerHTML = commentHtml({ id: "tmp", body, createdAt: Date.now(), parentId,
     author: { id: me.id, username: me.username, displayName: me.displayName, avatarPhotoId: me.avatarPhotoId } }, true);
   const tempEl = temp.firstElementChild;
-  list.appendChild(tempEl);
+  const thread = parentId && list.querySelector(`[data-thread="${parentId}"] .comment-replies`);
+  if (thread) { thread.hidden = false; thread.appendChild(tempEl); }
+  else list.appendChild(tempEl);
   bumpCommentCount(card, 1);
   input.value = ""; send.hidden = true;
+  delete form.dataset.parentId; input.placeholder = "Write a comment…";
   try {
-    const { comment } = await postJson(`/api/posts/${postId}/comments`, { body });
+    const { comment } = await postJson(`/api/posts/${postId}/comments`, { body, parentId });
     const real = document.createElement("div");
     real.innerHTML = commentHtml(comment);
     tempEl.replaceWith(real.firstElementChild);
@@ -1129,18 +1157,39 @@ async function loadComments(card, postId) {
     <div class="skel" style="height:44px;flex:1;border-radius:18px"></div></div>`;
   try {
     const { comments } = await api(`/api/posts/${postId}/comments`);
-    list.innerHTML = comments.length ? comments.map((c) => commentHtml(c)).join("")
-      : `<div class="comment-empty">No comments yet. Start the conversation 💬</div>`;
+    list.innerHTML = comments.length ? renderCommentThreads(comments)
+      : `<div class="comment-empty">No comments yet. Start the conversation</div>`;
   } catch (err) {
     list.innerHTML = `<div class="comment-empty">${esc(err.message)}</div>`;
     delete list.dataset.loaded;
   }
 }
-const commentHtml = (c, sending = false) => `<div class="comment${sending ? " sending" : ""}">
+const commentHtml = (c, sending = false, opts = {}) => `<div class="comment${sending ? " sending" : ""}${c.parentId ? " is-reply" : ""}" data-comment="${esc(c.id)}">
   <span class="post-ava sm" onclick="location.hash='${profileLink(c.author)}'">${avatarHtml(c.author, "sm")}</span>
   <div class="bubble"><div class="comment-top"><span class="cname" onclick="location.hash='${profileLink(c.author)}'">${esc(c.author.displayName)}${aiBadge(c.author)}</span>
   <span class="ctime">${sending ? "Sending…" : timeAgo(c.createdAt)}</span></div>
-  <div class="ctext">${linkify(c.body)}</div></div></div>`;
+  <div class="ctext">${linkify(c.body)}</div>
+  ${opts.reply === false || sending ? "" : `<div class="comment-actions"><button type="button" class="comment-reply-btn" data-reply-to="${esc(c.parentId || c.id)}" data-reply-name="${esc(c.author.displayName)}">Reply</button></div>`}
+  </div></div>`;
+// v70 nested threads: top-level comments with indented replies;
+// many-reply threads show first 3 + "View N more replies" toggle.
+function renderCommentThreads(comments) {
+  const repliesByParent = new Map();
+  for (const c of comments) if (c.parentId) {
+    if (!repliesByParent.has(c.parentId)) repliesByParent.set(c.parentId, []);
+    repliesByParent.get(c.parentId).push(c);
+  }
+  return comments.filter((c) => !c.parentId).map((c) => {
+    const replies = repliesByParent.get(c.id) || [];
+    const shown = replies.slice(0, 3), extra = replies.slice(3);
+    return `<div class="comment-thread" data-thread="${esc(c.id)}">${commentHtml(c)}
+      <div class="comment-replies"${replies.length ? "" : " hidden"}>
+        ${shown.map((r) => commentHtml(r)).join("")}
+        ${extra.length ? `<div class="comment-replies-extra" hidden>${extra.map((r) => commentHtml(r)).join("")}</div>
+        <button type="button" class="view-replies-btn" data-toggle-replies data-label="View ${extra.length} more repl${extra.length === 1 ? "y" : "ies"}">View ${extra.length} more repl${extra.length === 1 ? "y" : "ies"}</button>` : ""}
+      </div></div>`;
+  }).join("");
+}
 
 
 /* ============================================================
@@ -1160,10 +1209,10 @@ function noteReelsTotal(d) {
 function showNewVideosPill(newCount) {
   const pill = document.getElementById("new-videos-pill");
   if (pill) {
-    pill.textContent = `✨ ${newCount} new video${newCount === 1 ? "" : "s"} — tap to watch`;
+    pill.textContent = `${newCount} new video${newCount === 1 ? "" : "s"} — tap to watch`;
     pill.hidden = false;
     pill.onclick = () => route(); // fresh shuffle incl. the new videos
-  } else toast("✨ New videos added");
+  } else toast("New videos added");
 }
 async function checkForNewReels() {
   if (document.hidden) return;
@@ -1178,7 +1227,7 @@ async function checkForNewReels() {
     if (d.total > knownReelsTotal) {
       const newCount = d.total - knownReelsTotal;
       if (page === "reels") showNewVideosPill(newCount);
-      else { toast(`✨ ${newCount} new video${newCount === 1 ? "" : "s"} added`); loadHomeReels(); }
+      else { toast(`${newCount} new video${newCount === 1 ? "" : "s"} added`); loadHomeReels(); }
     }
     if (page !== "reels") knownReelsTotal = d.total;
   } catch {}
@@ -1643,8 +1692,8 @@ async function openReelComments(card, reelId) {
   bd.querySelector(".sheet-close").onclick = closeOverlay;
   const list = bd.querySelector(".reel-comment-list");
   const render = (comments) => {
-    list.innerHTML = comments.length ? comments.map((c) => commentHtml(c)).join("")
-      : `<div class="comment-empty">No comments yet. Start the conversation 💬</div>`;
+    list.innerHTML = comments.length ? comments.map((c) => commentHtml(c, false, { reply: false })).join("")
+      : `<div class="comment-empty">No comments yet. Start the conversation</div>`;
     list.scrollTop = list.scrollHeight;
   };
   try { render((await api(`/api/reels/${reelId}/comments`)).comments); }
@@ -1668,7 +1717,7 @@ async function openReelComments(card, reelId) {
     try {
       const { comment } = await postJson(`/api/reels/${reelId}/comments`, { body });
       const real = document.createElement("div");
-      real.innerHTML = commentHtml(comment);
+      real.innerHTML = commentHtml(comment, false, { reply: false });
       list.lastElementChild.replaceWith(real.firstElementChild);
       const cc = card.querySelector("[data-reel-commentcount]");
       cc.textContent = (parseInt(cc.textContent) || 0) + 1;
@@ -2413,7 +2462,7 @@ function guestShell(active) {
 async function viewGuestHome(view) {
   homeReels = []; homeInlineIdx = 0;
   view.innerHTML = `<div class="page-head feed-head"><span class="eyebrow">${esc(APP_NAME)} · Videos</span>
-      <h1>Watch videos 🎬</h1><p>Open for everyone — log in to like and comment</p></div>
+      <h1>Watch videos</h1><p>Open for everyone — log in to like and comment</p></div>
     <div id="home-reels">${homeShelfSkeleton()}</div>
     <div id="guest-videos"></div>`;
   await loadHomeReels();
@@ -2608,7 +2657,7 @@ function wireSettings() {
   };
   if (npBtn) { syncNotifPerm(); npBtn.onclick = async () => {
     try { const p = await Notification.requestPermission(); syncNotifPerm();
-      if (p === "granted") { toast("🔔 Notifications on"); showSystemNotification("dnjbook", "Notifications are on 🎉", "/notifications"); }
+      if (p === "granted") { toast("Notifications on"); showSystemNotification("dnjbook", "Notifications are on", "/notifications"); }
     } catch { toast("Could not turn on notifications"); }
   }; }
   const bio = document.getElementById("set-bio"), bioCount = document.getElementById("bio-count");
@@ -2725,7 +2774,7 @@ async function viewProfile(view, username) {
                  <img src="${photoUrl(p.photoId)}" alt="Profile photo post" loading="lazy"></button>`).join("")}</div>
           </section>` : "") +
         `<div id="profileposts">${d.posts.length ? d.posts.map(postCard).join("") :
-          `<div class="card">${emptyState("image", rel.isMe ? "No posts yet.<br>Share your first moment above ✨" : "No posts yet.")}</div>`}</div>`;
+          `<div class="card">${emptyState("image", rel.isMe ? "No posts yet.<br>Share your first moment above" : "No posts yet.")}</div>`}</div>`;
       sub.querySelectorAll("[data-photo-post]").forEach((b) => b.onclick = () => {
         location.hash = "#/post/" + encodeURIComponent(b.dataset.photoPost);
       });
@@ -2750,7 +2799,7 @@ async function viewProfile(view, username) {
           `${vd.total} video${vd.total === 1 ? "" : "s"}`;
         box.innerHTML = reels.length
           ? `<div class="profile-video-grid">${reels.map(homeShelfCard).join("")}</div>`
-          : emptyState("play", rel.isMe ? "No videos yet.<br>Upload your first video ✨" : "No videos yet.");
+          : emptyState("play", rel.isMe ? "No videos yet.<br>Upload your first video" : "No videos yet.");
         box.querySelectorAll("[data-open-reel]").forEach((b) =>
           b.onclick = () => openReel(b.dataset.openReel));
       }).catch((e) => { const box = document.getElementById("profile-videos");
@@ -2932,7 +2981,7 @@ async function viewNotifications(view) {
   const paintHead = () => {
     const sub = document.getElementById("ntf-sub"), mark = document.getElementById("notif-mark-all"),
       chipU = document.getElementById("ntf-chip-unread"), chipA = document.getElementById("ntf-chip-all");
-    if (sub) sub.textContent = d.unread ? `${d.unread} unread · likes, comments & friend requests` : "You're all caught up 🎉";
+    if (sub) sub.textContent = d.unread ? `${d.unread} unread · likes, comments & friend requests` : "You're all caught up";
     if (mark) { mark.disabled = !d.unread; mark.classList.toggle("is-done", !d.unread);
       mark.innerHTML = d.unread ? `${icon("check")}<span>Mark all read</span>` : `${icon("check")}<span>All read</span>`; }
     if (chipU) chipU.innerHTML = `Unread${d.unread ? `<span class="ntf-chip-num">${d.unread > 99 ? "99+" : d.unread}</span>` : ""}`;
@@ -3014,7 +3063,7 @@ async function viewMessages(view) {
         <button type="button" class="iconbtn convo-menu-btn" data-menu="${c.user.id}" aria-label="Chat options">${icon("dots")}</button>
       </div>`).join("")
       : `<div class="inbox-empty">${emptyState("chat", filter === "archived" ? "No archived chats."
-        : filter === "unread" ? "No unread chats. 🎉"
+        : filter === "unread" ? "No unread chats."
         : query ? "No chats match your search."
         : "No chats yet.<br>Start a conversation with someone.")}
         ${!query && filter === "all" ? `<button type="button" class="btn inbox-empty-btn" data-new-msg>New message</button>` : ""}</div>`;

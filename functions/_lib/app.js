@@ -1147,7 +1147,7 @@ const AI_GENERIC_TEMPLATES = {
   humor: ["{d} নিয়ে গল্প শুরু হলে আড্ডা জমে যাবেই 😄",
     "{dp} কথা শুনে মনে হচ্ছে আজকের দিনটা ঘটনাবহুল ছিল 😄"],
 };
-function aiLogicalComment(post, actor, i, attempt = 0) {
+function aiLogicalComment(post, actor, i, attempt = 0, forceQuestion = false) {
   const a = aiPostAnalysis(post);
   const seed = seedHash(`${AI_COMMENT_VERSION}:${post.id}:${actor.username}:${i}:${attempt}`);
   let s = seed || 1;
@@ -1181,8 +1181,16 @@ function aiLogicalComment(post, actor, i, attempt = 0) {
   if (!a.body && a.hasPhoto) mode = roll < 35 ? "short" : roll < 65 ? "obs" : "question";
   if (mode === "advice" && !["work", "tech", "study", "health", "money", "life"].includes(main ? main.topic : a.topic))
     mode = roll % 2 ? "obs" : "question";
+  // v70: ~40% of top-level AI comments are logical questions (slots
+  // i%5<2 in the activity loop); replies then follow the owner's
+  // 40% faka / 40% 1-2 reply / 20% onek reply distribution.
+  if (forceQuestion) mode = "question";
   let text = "";
-  if (mode === "answer" && a.choices) {
+  if (forceQuestion && seed % 4 === 0) {
+    // Short human question (mixed lengths, still specific to detail).
+    text = pick([`${d} কেমন ছিল?`, `${aiPossessive(d)} খবর কী?`, `${d} নিয়ে কী বলবা?`,
+      `আর ${d}?`, `${d} ঠিক আছে তো?`]);
+  } else if (mode === "answer" && a.choices) {
     const chosen = a.choices[seed % 2], other = a.choices[(seed + 1) % 2];
     text = pick([
       `আমার ভোট ${aiPossessive(chosen.label)} দিকে—${other.label}ও ভালো, কিন্তু এই মুহূর্তে ${chosen.label}টাই বেশি টানছে`,
@@ -1259,7 +1267,62 @@ function aiLogicalComment(post, actor, i, attempt = 0) {
     text += " " + pick(a.sentiment === "sad" ? ["💚", "🌸"] :
       (main ? main.topic : a.topic) === "food" ? ["😋", "☕"] : (main ? main.topic : a.topic) === "travel" ? ["🌿", "✈️"] :
       a.sentiment === "funny" ? ["😄", "😂"] : ["😊", "💚", "🌸", "✨"]);
-  return text.replace(/\s+/g, " ").trim();
+  text = text.replace(/\s+/g, " ").trim();
+  // Non-question slots must not read as questions, so the ~40%
+  // question share + reply distribution stay exact.
+  if (!forceQuestion) text = text.replace(/\?/g, "।");
+  return text;
+}
+// v70 reply distribution: rank question comments deterministically
+// within the post; first 40% get no reply (faka), next 40% get 1-2,
+// last 20% get many (5-12). Rank is shuffled by hash so faka/many
+// threads are spread through the comment list, not clustered.
+function aiReplyCount(post, q, totalQ) {
+  if (!totalQ) return 0;
+  const ranks = Array.from({ length: totalQ }, (_, k) => k)
+    .sort((a, b) => seedHash(post.id + ":qrank:" + a) - seedHash(post.id + ":qrank:" + b));
+  const frac = (ranks.indexOf(q) + 0.5) / totalQ;
+  const h = seedHash(post.id + ":qreplies:" + q);
+  if (frac < 0.4) return 0;
+  if (frac < 0.8) return 1 + (h % 2);
+  return 5 + (h % 8); // 5-12
+}
+function aiReplyText(post, parentBody, actor, r, attempt = 0, isAuthor = false) {
+  const a = aiPostAnalysis(post);
+  const detail = (a.details.find((d) => !d.place && d.key !== "number") || {}).label ||
+    (a.hasPhoto ? "ছবিটা" : "কথাটা");
+  const dp = aiPossessive(detail);
+  const q = String(parentBody || "");
+  const seed = seedHash(`v70:${post.id}:${q}:${actor.username}:${r}:${attempt}`);
+  const pick = (arr) => arr[seed % arr.length];
+  let text;
+  if (isAuthor) text = pick([
+    "হুম, ঠিকই ধরেছো 🙂", "এইটাই তো আসল কথা", "আমিও ওইটাই ভাবছিলাম",
+    "হ্যাঁ, পরে আরেকদিন বিস্তারিত বলবো", "তুমি বলো, তোমার কী মনে হয়?",
+  ]);
+  else if (/কোথায়|কোন জায়গা/.test(q)) text = pick([
+    `${detail} দেখেই বোঝা যাচ্ছে জায়গাটা সুন্দর`, "আমারও জায়গাটা জানতে ইচ্ছা করছে",
+    "গেলে আমাকেও জানাইও তো 🙂", `${dp} আশেপাশে গেলে ভালোই লাগবে মনে হয়`]);
+  else if (/কখন|কবে|কতক্ষণ|কয়টা/.test(q)) text = pick([
+    "সময়টা জানলে প্ল্যান করা সহজ হতো", "হুম, আমিও ওইটাই ভাবছিলাম",
+    `${dp} সময়টা আসলেই গুরুত্বপূর্ণ`, "পরে জানাইও কিন্তু 🙂"]);
+  else if (/কেন|কীভাবে|কেমন করে/.test(q)) text = pick([
+    `আমার মনে হয় ${dp} ব্যাপারটাই কারণ`, "হুম, যুক্তি আছে কথায়",
+    "আমি হলে অন্যভাবে করতাম অবশ্য", "সত্যি বলতে আমিও জানতে চাই"]);
+  else if (/চা|কফি/.test(q)) text = pick([
+    "আমি চায়ের দলে 🙂", "কফি হলে মন্দ হয় না", "দুইটাই চলে, মুডের উপর",
+    "চা ছাড়া আড্ডা জমে নাকি?"]);
+  else if (/ছবি/.test(q)) text = pick([
+    "ছবিটা আসলেই সুন্দর হইছে", "মুহূর্তটা ধরা পড়েছে ঠিকমতো",
+    "আমারও এমন ছবি তুলতে ইচ্ছা করে", "রঙটা দারুণ আসছে 🙂"]);
+  else text = pick([
+    `হুম, ${dp} ব্যাপারটা আমিও ভাবছিলাম`, "আমারও একই মনে হয়",
+    "সত্যি বলতে কথাটা ঠিক", `${detail} নিয়ে আমারও এমন অভিজ্ঞতা আছে`,
+    "তুমি কী বলো?", "এইটা নিয়ে আরেকটু শুনতে চাই", "হাহা, ঠিক বলছো",
+    `আমি হলে ${detail} নিয়েই আগে ভাবতাম`, "মন ছুঁয়ে গেল কথাটা",
+    "অপেক্ষায় থাকলাম উত্তরের 🙂"]);
+  if (attempt) text += pick([" সত্যি।", " বুঝলা?", " 🙂", " আর কি।", " হুম।"]);
+  return text;
 }
 function aiReactionType(post, actor, i) {
   const b = (post.body || "").toLowerCase();
@@ -1283,7 +1346,7 @@ function aiActivityOffset(postId, kind, i, total) {
 let aiActivityAt = 0;
 async function ensureAiActivity(env, { throttle = false, throttleMs = 60000 } = {}) {
   if (throttle && now() - aiActivityAt < throttleMs)
-    return { posts: 0, reactionsAdded: 0, commentsAdded: 0, aiSeeded: aiSeedCache.count, throttled: true };
+    return { posts: 0, reactionsAdded: 0, commentsAdded: 0, repliesAdded: 0, aiSeeded: aiSeedCache.count, throttled: true };
   aiActivityAt = now();
   const seeded = await seedAiProfiles(env, { throttle: true });
   const t = now(), since = t - 7 * 86400000;
@@ -1308,17 +1371,17 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000 } = 
        WHERE p.created_at >= ? AND p.created_at <= ? AND u.is_ai=1
        ORDER BY p.created_at ASC LIMIT 20)`).bind(since, t, since, t, since, t).all()).results;
   const uniqPosts = [...new Map(posts.map((x) => [x.id, x])).values()];
-  if (!uniqPosts.length) return { posts: 0, reactionsAdded: 0, commentsAdded: 0 };
+  if (!uniqPosts.length) return { posts: 0, reactionsAdded: 0, commentsAdded: 0, repliesAdded: 0 };
   const ids = uniqPosts.map((p) => p.id), ph = ids.map(() => "?").join(",");
   const existingR = new Set(((await env.DB.prepare(
     `SELECT post_id, user_id FROM reactions WHERE post_id IN (${ph}) AND user_id LIKE 'ai-user-%'`).bind(...ids).all()).results)
     .map((x) => x.post_id + "|" + x.user_id));
   const existingRows = (await env.DB.prepare(
-    `SELECT id, post_id, body FROM comments WHERE post_id IN (${ph}) AND id LIKE 'ai-comment-%'`).bind(...ids).all()).results;
+    `SELECT id, post_id, user_id, parent_id, body, created_at FROM comments WHERE post_id IN (${ph}) AND (id LIKE 'ai-comment-%' OR id LIKE 'ai-reply-%')`).bind(...ids).all()).results;
   // v61: replace pre-v61 generic AI comments on sampled recent posts with
   // logical ones (deterministic id version bump). Old notification ids are
   // reused below, so owners are not re-notified for replaced comments.
-  const oldCommentIds = existingRows.filter((x) => !x.id.startsWith(`ai-comment-${AI_COMMENT_VERSION}-`)).map((x) => x.id);
+  const oldCommentIds = existingRows.filter((x) => x.id.startsWith('ai-comment-') && !x.id.startsWith(`ai-comment-${AI_COMMENT_VERSION}-`)).map((x) => x.id);
   let commentsReplaced = 0;
   if (oldCommentIds.length) {
     for (let i = 0; i < oldCommentIds.length; i += 100) {
@@ -1328,14 +1391,16 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000 } = 
     commentsReplaced = oldCommentIds.length;
   }
   const existingC = new Set(existingRows.filter((x) => x.id.startsWith(`ai-comment-${AI_COMMENT_VERSION}-`)).map((x) => x.id));
+  const existingReplies = new Set(existingRows.filter((x) => x.id.startsWith("ai-reply-v70-")).map((x) => x.id));
+  const existingBodyById = new Map(existingRows.map((x) => [x.id, x.body]));
   const usedBodies = new Map();
   for (const x of existingRows) {
-    if (!x.id.startsWith(`ai-comment-${AI_COMMENT_VERSION}-`)) continue;
+    if (!x.id.startsWith(`ai-comment-${AI_COMMENT_VERSION}-`) && !x.id.startsWith("ai-reply-v70-")) continue;
     if (!usedBodies.has(x.post_id)) usedBodies.set(x.post_id, new Set());
     usedBodies.get(x.post_id).add(x.body);
   }
   const stmts = [];
-  let reactionsAdded = 0, commentsAdded = 0;
+  let reactionsAdded = 0, commentsAdded = 0, repliesAdded = 0;
   const RUN_BUDGET = 900; // max statements per run (bounded D1 burst)
   // Actor pool: first 4000 profiles (seeded in the first chunk) — stable
   // forever, so the deterministic schedule never changes as seeding fills.
@@ -1372,27 +1437,68 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000 } = 
     }
     if (!usedBodies.has(post.id)) usedBodies.set(post.id, new Set());
     const used = usedBodies.get(post.id);
-    for (let i = 0; i < commentTotal && postComments < 20 && stmts.length < RUN_BUDGET; i++) {
+    // v70: question slots i%5<2 (~40%); record scheduled parents so
+    // replies can attach whether the parent was inserted this run or
+    // in an earlier catch-up run.
+    const questionParents = [];
+    let qOrdinal = 0;
+    for (let i = 0; i < commentTotal; i++) {
       const actor = actors[(i * 37 + 3) % actors.length]; // coprime stride: distinct commenters
       const cid = `ai-comment-${AI_COMMENT_VERSION}-${post.id}-${actor.id}`;
       const at = post.created_at + aiActivityOffset(post.id, "comment", i, commentTotal);
+      const isQuestion = i % 5 < 2;
+      if (isQuestion) questionParents.push({ i, q: qOrdinal++, cid, actor, at });
+      if (postComments >= 20 || stmts.length >= RUN_BUDGET) continue;
       if (at > t || existingC.has(cid)) continue;
-      let text = aiLogicalComment(post, actor, i);
+      let text = aiLogicalComment(post, actor, i, 0, isQuestion);
       for (let attempt = 1; attempt <= 12 && used.has(text); attempt++)
-        text = aiLogicalComment(post, actor, i, attempt);
+        text = aiLogicalComment(post, actor, i, attempt, isQuestion);
       if (used.has(text)) continue; // never duplicate a comment on one post
-      used.add(text); existingC.add(cid);
-      stmts.push(env.DB.prepare("INSERT OR IGNORE INTO comments(id,post_id,user_id,body,created_at) VALUES(?,?,?,?,?)")
+      used.add(text); existingC.add(cid); existingBodyById.set(cid, text);
+      stmts.push(env.DB.prepare("INSERT OR IGNORE INTO comments(id,post_id,user_id,body,created_at,parent_id) VALUES(?,?,?,?,?,NULL)")
         .bind(cid, post.id, actor.id, text, at));
       if (notifyReal && i < 5) stmts.push(env.DB.prepare(
         "INSERT OR IGNORE INTO notifications(id,user_id,actor_id,type,entity_id,is_read,created_at) VALUES(?,?,?,?,?,0,?)")
         .bind(`ai-act-c-${post.id}-${actor.id}`, post.user_id, actor.id, "comment", post.id, at));
       commentsAdded++; postComments++;
     }
+    // v70 replies: 40% question faka, 40% 1-2 reply, 20% onek (5-12).
+    // Human timing: each reply lands minutes-hours after its parent.
+    // Author reply sometimes — only when the post author is AI (never
+    // impersonate a real/owner account).
+    let postReplies = 0;
+    for (const parent of questionParents) {
+      if (postReplies >= 36 || stmts.length >= RUN_BUDGET) break;
+      if (parent.at > t || !existingC.has(parent.cid)) continue;
+      const replyTotal = aiReplyCount(post, parent.q, qOrdinal);
+      for (let rIdx = 0; rIdx < replyTotal && postReplies < 36 && stmts.length < RUN_BUDGET; rIdx++) {
+        const authorReply = !!post.author_ai && rIdx === 0 &&
+          seedHash(post.id + ":author-reply:" + parent.q) % 3 === 0;
+        let actor = authorReply
+          ? { id: post.user_id, username: post.author_username, displayName: post.author_name, city: "ঢাকা", interest: "আড্ডা" }
+          : actors[(parent.i * 53 + rIdx * 29 + 11) % actors.length];
+        if (!authorReply && (actor.id === parent.actor.id || actor.id === post.user_id))
+          actor = actors[(parent.i * 53 + rIdx * 29 + 47) % actors.length];
+        const rid = `ai-reply-v70-${parent.cid}-${actor.id}-${rIdx}`;
+        const gapMins = 12 + (seedHash(rid) % 150) + rIdx * (25 + (seedHash(rid + ":gap") % 80));
+        const at = parent.at + gapMins * 60000;
+        if (at > t || existingReplies.has(rid)) continue;
+        let text = aiReplyText(post, existingBodyById.get(parent.cid) || "", actor, rIdx, 0, authorReply);
+        for (let attempt = 1; attempt <= 8 && used.has(text); attempt++)
+          text = aiReplyText(post, existingBodyById.get(parent.cid) || "", actor, rIdx, attempt, authorReply);
+        for (let tail = 0; used.has(text) && tail < 12; tail++)
+          text += [" সত্যি।", " হুম।", " বুঝলা?", " আর কি।", " ঠিক আছে।", " তাই না?"][(rIdx + tail) % 6];
+        if (used.has(text)) continue;
+        used.add(text); existingReplies.add(rid);
+        stmts.push(env.DB.prepare("INSERT OR IGNORE INTO comments(id,post_id,user_id,body,created_at,parent_id) VALUES(?,?,?,?,?,?)")
+          .bind(rid, post.id, actor.id, text, at, parent.cid));
+        commentsAdded++; repliesAdded++; postReplies++;
+      }
+    }
   }
   // Batch in slices of 200 statements (bounded D1 batch size).
   for (let i = 0; i < stmts.length; i += 200) await env.DB.batch(stmts.slice(i, i + 200));
-  return { posts: uniqPosts.length, reactionsAdded, commentsAdded, commentsReplaced, aiSeeded: seeded };
+  return { posts: uniqPosts.length, reactionsAdded, commentsAdded, repliesAdded, commentsReplaced, aiSeeded: seeded };
 }
 const detectLang = (text) => {
   if (/[\u0980-\u09FF]/.test(text)) return "bn";
@@ -1657,8 +1763,9 @@ const SCHEMA = [
  "CREATE TABLE IF NOT EXISTS reactions (\n  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  type TEXT NOT NULL CHECK (type IN ('like','love','haha','wow','sad','angry')),\n  created_at INTEGER NOT NULL,\n  PRIMARY KEY (post_id, user_id)\n)",
  "CREATE INDEX IF NOT EXISTS idx_reactions_post ON reactions(post_id, type)",
  "INSERT OR IGNORE INTO reactions(post_id,user_id,type,created_at) SELECT post_id,user_id,'like',created_at FROM likes",
- "CREATE TABLE IF NOT EXISTS comments (\n  id TEXT PRIMARY KEY,\n  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  body TEXT NOT NULL,\n  created_at INTEGER NOT NULL\n)",
+ "CREATE TABLE IF NOT EXISTS comments (\n  id TEXT PRIMARY KEY,\n  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  body TEXT NOT NULL,\n  created_at INTEGER NOT NULL,\n  parent_id TEXT REFERENCES comments(id) ON DELETE CASCADE\n)",
  "CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id, created_at ASC)",
+ "CREATE INDEX IF NOT EXISTS idx_comments_parent ON comments(parent_id, created_at ASC)",
  "CREATE TABLE IF NOT EXISTS friendships (\n  requester_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  addressee_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  status TEXT NOT NULL CHECK (status IN ('pending','accepted')),\n  created_at INTEGER NOT NULL,\n  PRIMARY KEY (requester_id, addressee_id)\n)",
  "CREATE INDEX IF NOT EXISTS idx_friendships_addressee ON friendships(addressee_id, status)",
  "CREATE TABLE IF NOT EXISTS follows (\n  follower_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  followee_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  created_at INTEGER NOT NULL,\n  PRIMARY KEY (follower_id, followee_id)\n)",
@@ -1679,7 +1786,7 @@ const SCHEMA = [
  "CREATE INDEX IF NOT EXISTS idx_reel_comments_reel ON reel_comments(reel_id, created_at ASC)"
 ];
 let schemaDone = false;
-const SCHEMA_VERSION = "62";
+const SCHEMA_VERSION = "70";
 async function ensureSchema(env) {
   if (!schemaDone) {
     // Fast path (v58): one indexed marker query per cold isolate instead
@@ -1716,6 +1823,7 @@ async function ensureSchema(env) {
         "ALTER TABLE posts ADD COLUMN photo_url TEXT",
         "ALTER TABLE posts ADD COLUMN ai_day TEXT",
         "ALTER TABLE posts ADD COLUMN ai_boost INTEGER",
+        "ALTER TABLE comments ADD COLUMN parent_id TEXT",
       ].map(async (q) => { try { await env.DB.prepare(q).run(); } catch {} }));
       try { await env.DB.prepare(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_posts_ai_day ON posts(user_id, ai_day) WHERE ai_day IS NOT NULL").run(); } catch {}
@@ -1725,6 +1833,7 @@ async function ensureSchema(env) {
            PRIMARY KEY (user_id, ai_id))`).run(); } catch {}
       try { await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_users_is_ai ON users(is_ai, username)").run(); } catch {}
       try { await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_users_display_name ON users(display_name)").run(); } catch {}
+      try { await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_comments_parent ON comments(parent_id, created_at ASC)").run(); } catch {}
       try { await seedAiProfiles(env); await refreshAiAvatars(env); await ensureAiFollowOwner(env); } catch {}
       // Owner swap back: YouTube reels in, Facebook out (one-time, idempotent).
       try {
@@ -2030,20 +2139,39 @@ async function route(req, env, url, method, seg, ctx) {
     }
     if (method === "GET" && seg[2] === "comments") {
       const rows = (await db.prepare(
-        `SELECT c.id, c.body, c.created_at, u.id AS uid, u.username, u.display_name, u.avatar_photo_id, u.is_ai, u.avatar_url
-         FROM comments c JOIN users u ON u.id=c.user_id WHERE c.post_id=? ORDER BY c.created_at ASC LIMIT 200`)
+        `SELECT c.id, c.body, c.created_at, c.parent_id,
+                (SELECT COUNT(*) FROM comments r WHERE r.parent_id=c.id) AS reply_count,
+                u.id AS uid, u.username, u.display_name, u.avatar_photo_id, u.is_ai, u.avatar_url
+         FROM comments c JOIN users u ON u.id=c.user_id WHERE c.post_id=? ORDER BY c.created_at ASC LIMIT 500`)
         .bind(post.id).all()).results;
       return json({ comments: rows.map((c) => ({ id: c.id, body: c.body, createdAt: c.created_at,
+        parentId: c.parent_id || null, replyCount: c.reply_count || 0,
         author: { id: c.uid, username: c.username, displayName: c.display_name, avatarPhotoId: c.avatar_photo_id || null, isAi: !!c.is_ai, avatarUrl: avatarUrlFor(c.username, c.is_ai, c.avatar_url) } })) });
     }
     if (method === "POST" && seg[2] === "comments") {
       if (!(await rateLimit(env, `comment:${me.id}`, 60, 3600))) return err(429, "Commenting too fast, try later");
       const b = await bodyJson(req), body = clean(b.body, 2000);
       if (!body) return err(400, "Write a comment first");
+      // Threading (v70): parentId must be a comment on this post;
+      // reply-to-reply flattens to the top-level parent (FB style).
+      let parentId = null, parentAuthor = null;
+      if (b.parentId) {
+        const parent = await db.prepare("SELECT id, user_id, parent_id FROM comments WHERE id=? AND post_id=?")
+          .bind(clean(b.parentId, 200), post.id).first();
+        if (!parent) return err(400, "Comment not found");
+        parentId = parent.parent_id || parent.id;
+        const top = parent.parent_id
+          ? await db.prepare("SELECT user_id FROM comments WHERE id=?").bind(parentId).first() : parent;
+        parentAuthor = top ? top.user_id : parent.user_id;
+      }
       const id = uid(), t = now();
-      await db.prepare("INSERT INTO comments(id,post_id,user_id,body,created_at) VALUES(?,?,?,?,?)").bind(id, post.id, me.id, body, t).run();
+      await db.prepare("INSERT INTO comments(id,post_id,user_id,body,created_at,parent_id) VALUES(?,?,?,?,?,?)")
+        .bind(id, post.id, me.id, body, t, parentId).run();
       await notify(env, post.user_id, me.id, "comment", post.id);
-      return json({ comment: { id, body, createdAt: t, author: { id: me.id, username: me.username, displayName: me.display_name, avatarPhotoId: me.avatar_photo_id || null } } }, 201);
+      if (parentAuthor && parentAuthor !== post.user_id)
+        await notify(env, parentAuthor, me.id, "comment", post.id);
+      return json({ comment: { id, body, createdAt: t, parentId, replyCount: 0,
+        author: { id: me.id, username: me.username, displayName: me.display_name, avatarPhotoId: me.avatar_photo_id || null } } }, 201);
     }
   }
   // ---- people: search, suggestions, profile ----

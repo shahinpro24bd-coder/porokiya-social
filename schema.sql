@@ -72,9 +72,11 @@ CREATE TABLE IF NOT EXISTS comments (
   post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   body TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  parent_id TEXT REFERENCES comments(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_comments_parent ON comments(parent_id, created_at ASC);
 
 CREATE TABLE IF NOT EXISTS friendships (
   requester_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

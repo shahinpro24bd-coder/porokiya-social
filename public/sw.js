@@ -1,21 +1,31 @@
 // dnjbook service worker: app-shell cache only.
 // API/auth/photo responses are NEVER cached — accounts and data always load live.
-const CACHE = "dnjbook-shell-v90";
+const VERSION = 91;
+const CACHE = "dnjbook-shell-v91";
 const IMG_CACHE = "dnjbook-img-v90";
-const SHELL = ["/", "/index.html", "/styles.css?v=90", "/app.js?v=90", "/config.js?v=90",
+const SHELL = ["/", "/index.html", "/styles.css?v=91", "/app.js?v=91", "/config.js?v=91",
   "/manifest.webmanifest", "/offline.html", "/logo.svg", "/logo-mark.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
+  // v91 FORCE UPDATE: skipWaiting sathe sathei — purano SW phone-e boshe
+  // thakbe na, notun UI porer load-ei ashbe.
+  self.skipWaiting();
   // Resilient install: one failed asset must not kill the whole SW
   // (addAll is all-or-nothing — that left phones with a stale/no shell).
   e.waitUntil(caches.open(CACHE)
-    .then((c) => Promise.allSettled(SHELL.map((u) => c.add(new Request(u, { cache: "reload" })))))
-    .then(() => self.skipWaiting()));
+    .then((c) => Promise.allSettled(SHELL.map((u) => c.add(new Request(u, { cache: "reload" }))))));
+});
+self.addEventListener("message", (e) => {
+  if (e.data && e.data.type === "SKIP_WAITING") self.skipWaiting();
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys()
     .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== IMG_CACHE).map((k) => caches.delete(k))))
-    .then(() => self.clients.claim()));
+    .then(() => self.clients.claim())
+    // Khola tab-guloke bolo notun version ashche — purano app.js thakle
+    // index-er inline listener cache-bust reload kore dibe.
+    .then(() => self.clients.matchAll({ type: "window", includeUncontrolled: true }))
+    .then((list) => list.forEach((c) => c.postMessage({ type: "dnjbook-update", version: VERSION }))));
 });
 
 // Big-video playback: parts live on external host (zero our storage);
@@ -74,6 +84,7 @@ self.addEventListener("fetch", (e) => {
     }));
     return;
   }
+  if (url.pathname === "/version.json") return; // version check: network only
   if (url.pathname.startsWith("/api/")) return; // other API: network only
   // v87: cross-origin images (AI avatars, posters) stale-while-revalidate.
   if (e.request.destination === "image") {
@@ -88,7 +99,7 @@ self.addEventListener("fetch", (e) => {
     return;
   }
   if (e.request.mode === "navigate") {
-    e.respondWith(fetch(e.request.url, { cache: "no-cache", credentials: "same-origin" })
+    e.respondWith(fetch(e.request.url, { cache: "reload", credentials: "same-origin" })
       .catch(async () => (await caches.match("/index.html")) || (await caches.match("/")) || caches.match("/offline.html")));
     return;
   }

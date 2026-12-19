@@ -2038,3 +2038,154 @@ body::before{background:var(--bg)}
  .profile-card{margin:-44px 8px 0;padding:16px}
  .avatar.lg{width:92px;height:92px}
 }
+
+/* v91 exact image match (logged-in mobile): reference
+   dnjbook_mobile_light_v3_clean_UI — Home/Reels/Profile/Messages.
+   Mobile-only layer; desktop layout untouched. */
+@media(max-width:900px){
+  body{background:#f4f6fb} [data-theme="dark"] body{background:var(--bg)}
+  body::before{background:#f4f6fb} [data-theme="dark"] body::before{background:var(--bg)}
+  /* topbar: logo | search pill | bell (image) — no moon, no avatar */
+  .topbar{height:58px;padding:0 14px;gap:10px;background:var(--surface)}
+  .logo{font-size:21px;gap:7px;color:var(--navy)} [data-theme="dark"] .logo{color:var(--text)}
+  .logo img{width:30px;height:30px;border-radius:7px}
+  .searchbox{flex:0 1 132px;margin-left:auto;height:36px;padding:0 12px;background:#f1f4f9;border-radius:999px}
+  .searchbox input{font-size:13.5px}
+  .top-actions{gap:2px;margin-left:0}
+  .top-actions [data-theme-toggle],.top-actions>a{display:none}
+  .iconbtn.top-bell{width:38px;height:38px;background:transparent;color:var(--navy)}
+  [data-theme="dark"] .iconbtn.top-bell{color:var(--text)}
+  .layout{padding:12px 12px 104px}
+  .feedcol{max-width:100%}
+  .card{border-radius:16px;box-shadow:0 1px 4px rgba(15,29,56,.06);border:1px solid var(--border);margin-bottom:12px}
+  /* stories: full-photo tall cards, Your Story + blue plus, blue arc */
+  .stories{gap:8px;padding:2px 0 12px}
+  .story{width:86px;height:132px;border-radius:14px;box-shadow:none}
+  .story .ring{display:none}
+  .story:not(.create)::before{content:"";position:absolute;top:6px;left:50%;transform:translateX(-50%);
+    width:44px;height:22px;border:3px solid #2563eb;border-bottom:0;border-radius:44px 44px 0 0;z-index:2}
+  .story .sname{left:8px;right:8px;bottom:8px;font-size:12px;font-weight:700}
+  .story.create{background:#0f1d38;border:0}
+  .story.create::after{background:linear-gradient(180deg,transparent 45%,rgba(4,18,38,.72))}
+  .story.create .story-media{align-items:stretch}
+  .story.create .story-ava{width:100%;height:100%;border-radius:0;font-size:34px}
+  .story.create .story-ava img{width:100%;height:100%;object-fit:cover}
+  .story-plus{top:auto;bottom:30px;width:26px;height:26px;background:#2563eb;color:#fff;box-shadow:none}
+  .story-plus svg{width:15px;height:15px}
+  .story.create .sname{color:#fff;text-align:left;bottom:8px}
+  /* composer: avatar + pill, Photo | Video | Feeling, Post only with text */
+  .composer{padding:12px 14px 6px;border-radius:16px}
+  .composer-top{align-items:center;gap:10px}
+  .composer .post-ava .avatar{width:38px;height:38px}
+  .composer textarea{min-height:40px;height:40px;padding:10px 14px;border-radius:999px;background:#f1f4f9;font-size:14px}
+  .composer textarea:focus,.composer textarea.has-text{border-radius:16px;min-height:64px}
+  .composer-actions{margin-top:10px;padding-top:4px;gap:0}
+  .composer-actions .btn.ghost{flex:1;justify-content:center;gap:6px;padding:9px 4px;font-size:13.5px;font-weight:650;background:transparent;border-radius:8px}
+  .composer-actions .btn.ghost+.btn.ghost{border-left:1px solid var(--border)}
+  .composer-photo-btn{color:#16a34a}.composer-video-btn{color:#dc2626}.composer-feeling-btn{color:var(--navy)}
+  [data-theme="dark"] .composer-feeling-btn{color:var(--text)}
+  .composer-count{display:none}
+  .composer-post-btn{display:none;margin-left:8px;min-width:76px;border-radius:999px}
+  .composer:has(textarea.has-text) .composer-post-btn,
+  .composer:has(.composer-preview-wrap:not([hidden])) .composer-post-btn{display:inline-flex}
+  /* post: image card, AI chip right, stats row, Like | Comment */
+  .post{padding:14px 14px 4px;border-radius:16px}
+  .post-head{gap:10px}
+  .post-ava .avatar{width:40px;height:40px}
+  .post-head .name{font-size:14.5px;font-weight:750;color:var(--navy)}
+  [data-theme="dark"] .post-head .name{color:var(--text)}
+  .post-head .meta{font-size:12px}
+  .post-head .ai-badge{margin-left:auto}
+  .post-body{font-size:14px;line-height:1.5;margin-top:10px}
+  .post-grad{min-height:0;padding:18px;border-radius:14px}
+  .post-photo-wrap{margin:10px 0 2px;border-radius:12px}
+  .post-photo{width:100%;margin:0;border-radius:12px}
+  .post-stats{display:flex;justify-content:space-between;align-items:center;padding:9px 2px 7px;font-size:13px;color:var(--muted)}
+  .stats-comments{font-size:13px;color:var(--muted)}
+  .post-actions{border-top:1px solid var(--border);display:flex}
+  .post-actions .react-wrap,.post-actions>button{flex:1}
+  .post-actions>button{border-left:1px solid var(--border)}
+  .post-actions>button,.react-btn{width:100%;min-height:42px;justify-content:center;font-size:14px;font-weight:650;border-radius:8px}
+  .comment-form{display:none}
+  .post-comments:has(.comment-list:not([hidden])) .comment-form{display:flex}
+  /* bottom nav: white bar, 5 labelled tabs, active blue pill (image) */
+  .bottomnav{left:10px;right:10px;bottom:calc(8px + env(safe-area-inset-bottom));width:auto;transform:none;
+    border-radius:18px;padding:6px;background:var(--surface);border:1px solid var(--border);
+    box-shadow:0 8px 28px rgba(15,29,56,.14);backdrop-filter:none}
+  .bottomnav button{flex:1;flex-direction:column;gap:2px;min-height:52px;padding:6px 2px;border-radius:13px;font-size:11px;font-weight:650;color:var(--muted)}
+  .bottomnav button svg{width:22px;height:22px}
+  .bottomnav .nav-label{max-width:80px;opacity:1;margin:0}
+  .bottomnav button.active{flex:1;background:#2563eb;color:#fff;box-shadow:none}
+  .bottomnav button.active .nav-label{margin:0}
+  .bottomnav .badge{top:0;right:calc(50% - 22px)}
+  /* profile: cover, avatar overlap left, name below, plain stats, tabs, grid */
+  .profile-hero{margin:-12px -12px 0;background:var(--surface)}
+  .profile-hero .cover{height:170px;border-radius:0}
+  .profile-card{margin:0;padding:0 16px 14px;border-radius:0;box-shadow:none;border:0;background:var(--surface)}
+  .profile-head{flex-direction:column;align-items:flex-start;gap:8px}
+  .profile-ava-wrap{margin-top:-46px}
+  .avatar.lg{width:92px;height:92px;border:4px solid var(--surface)}
+  .ava-camera{width:28px;height:28px;right:0;bottom:2px;background:#2563eb;color:#fff;border:2px solid var(--surface)}
+  .ava-camera svg{width:14px;height:14px}
+  .edit-cover-btn{bottom:14px}
+  .profile-hero .edit-cover-btn{bottom:14px}
+  .profile-head h1{font-size:23px}
+  .profile-handle{font-size:13.5px;color:var(--muted)}
+  .profile-bio{font-size:14px;margin:6px 0 0}
+  .meta-chips,.friends-strip{display:none}
+  .stat-row{display:flex;gap:0;margin-top:16px}
+  .stat{flex:1;background:transparent;border:0;box-shadow:none;padding:4px 0;text-align:left;border-radius:0}
+  .stat b{font-size:17px;color:var(--navy)} [data-theme="dark"] .stat b{color:var(--text)}
+  .stat span{font-size:12.5px;color:var(--muted)}
+  .stat[data-stat="posts"]{order:1}.stat[data-stat="friends"]{order:2}.stat[data-stat="followers"]{order:3}
+  .stat[data-stat="following"],.stat[data-stat="videos"]{display:none}
+  .profile-actions{display:flex;gap:10px;margin-top:14px}
+  .profile-actions .btn{flex:1;min-height:44px;border-radius:11px;font-size:14.5px}
+  .profile-actions #p-follow{order:-1;background:#2563eb;color:#fff}
+  .profile-seg{margin:0 -12px;padding:0 8px;background:var(--surface);border-bottom:1px solid var(--border);overflow-x:auto}
+  .profile-seg button{flex:1;padding:12px 6px;font-size:14px;font-weight:650;white-space:nowrap}
+  .profile-seg button[data-sub="about"],.profile-seg button[data-sub="settings"]{display:none}
+  #profile-sub .photo-grid-card{padding:3px;border-radius:0;border:0;box-shadow:none;margin:3px -12px 12px}
+  #profile-sub .photo-grid-head{display:none}
+  .photo-grid{gap:3px;border-radius:0}
+  .photo-cell{border-radius:0;aspect-ratio:1}
+  .photo-cell img{width:100%;height:100%;object-fit:cover}
+  /* messages: big title, search, Active now, clean rows, unread count */
+  .inbox{background:transparent;box-shadow:none;border-radius:0;padding:0}
+  .inbox-head{display:flex;align-items:center;justify-content:space-between;margin:4px 2px 12px}
+  .inbox-head h1{font-size:29px;color:var(--navy);margin:0}
+  [data-theme="dark"] .inbox-head h1{color:var(--text)}
+  .inbox-new-btn{background:transparent;color:var(--navy);box-shadow:none;padding:8px}
+  [data-theme="dark"] .inbox-new-btn{color:var(--text)}
+  .inbox-new-btn span{display:none}
+  .inbox-search{height:42px;border-radius:12px;background:#f1f4f9;border:1px solid var(--border);padding:0 14px}
+  [data-theme="dark"] .inbox-search{background:var(--surface-2)}
+  .inbox-chips{display:none}
+  .inbox-active{margin:16px 2px 6px}
+  .inbox-active-title{font-size:14.5px;font-weight:750;color:var(--navy);margin-bottom:10px}
+  [data-theme="dark"] .inbox-active-title{color:var(--text)}
+  .inbox-active-row{display:flex;gap:16px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}
+  .inbox-active-row::-webkit-scrollbar{display:none}
+  .inbox-active-person{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:12px;color:var(--muted);flex:none;background:transparent}
+  .inbox-active-person .avatar{width:52px;height:52px}
+  .inbox-active-plus{width:52px;height:52px;border-radius:50%;background:#eef2f8;color:var(--navy);display:flex;align-items:center;justify-content:center}
+  .convo-row{min-height:68px;padding:8px 4px;border-radius:12px;gap:12px}
+  .convo-ava .avatar{width:52px;height:52px}
+  .convo-row .name{font-size:15px;font-weight:700;color:var(--navy)}
+  [data-theme="dark"] .convo-row .name{color:var(--text)}
+  .convo-row .convo-preview{font-size:13px}
+  .convo-time-inline{display:none}
+  .convo-side{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex:none}
+  .convo-time{font-size:12px;color:var(--muted)}
+  .convo-unread-count{min-width:20px;height:20px;border-radius:999px;background:#2563eb;color:#fff;
+    font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 6px}
+  .convo-delete-btn,.convo-menu-btn{display:none}
+  /* reels: Reels + orange underline, camera, rail, caption (image) */
+  .reels-head h1{font-size:24px;border-bottom:3px solid #ff7a1a;padding-bottom:3px}
+  .reels-add{background:transparent;box-shadow:none;color:#fff;padding:8px}
+  .reels-add span{display:none}
+  .reels-screen .reel-rail{right:10px;bottom:calc(132px + env(safe-area-inset-bottom));gap:18px}
+  .reel-act{color:#fff;font-size:12.5px;font-weight:700;text-shadow:0 1px 8px rgba(0,0,0,.6)}
+  .reel-act-ic{background:transparent;box-shadow:none}
+  .reels-screen .reel-credit{padding:56px 14px calc(96px + env(safe-area-inset-bottom))}
+}

@@ -291,3 +291,19 @@ would re-replace every comment = write flood). Schema marker stays
 
 ## Clean light UI (v90)
 Mobile light navy/blue/orange image match: Home/Friends/Reels/Messages/Profile bottom nav, Alerts bell topbar-e, white cards, readable AI chip, no share button.
+
+## Force update (v91)
+Owner phone-e v90 UI cache-e atke chilo. Ekhon: SW install-e sathe sathe
+skipWaiting, activate-e purano shell cache delete + clients.claim + khola
+tab-e update message; registration updateViaCache:"none" (SW script HTTP
+cache bypass); index-e inline version check (app.js-er age) — server
+/version.json boro hole shell cache muche cache-bust reload, proti
+version-e ekbar (session guard, loop na); app.js periodic/visibility
+version check-o kore; shell/sw/version header no-store, navigation
+fetch cache:"reload". Photo image cache (dnjbook-img-v90) iccha kore
+rakha, UI update-e photo abar download hobe na. SW/assets v91.
+Logged-in mobile exact image layer-o v91-e: topbar logo/search/bell,
+Your Story full-photo + blue arc stories, Photo/Video/Feeling composer
+(Post sudhu text/photo thakle), profile Posts/Friends/Followers stats +
+Posts/Photos/Videos/Friends tabs + edge photo grid, Messages title +
+Active now + unread count rows, reels orange underline/camera.

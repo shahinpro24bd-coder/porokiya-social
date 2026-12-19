@@ -35,9 +35,9 @@ html[data-theme="dark"] #boot-splash .boot-name{color:#fff}
 #boot-splash .boot-msg{font-size:14px;color:#65676b;text-align:center;padding:0 24px}
 #boot-splash button{display:none;background:#1877f2;color:#fff;border:0;border-radius:10px;padding:12px 26px;font-size:16px;font-weight:700}
 </style>
-<link rel="preload" href="/styles.css?v=90" as="style">
-<link rel="preload" href="/app.js?v=90" as="script">
-<link rel="stylesheet" href="/styles.css?v=90">
+<link rel="preload" href="/styles.css?v=91" as="style">
+<link rel="preload" href="/app.js?v=91" as="script">
+<link rel="stylesheet" href="/styles.css?v=91">
 </head>
 <body>
 <div id="app"><div id="boot-splash" role="status" aria-label="dnjbook loading">
@@ -55,7 +55,43 @@ window.__dnjBootTimer=setTimeout(function(){
 },12000);
 </script>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="/config.js?v=90"></script>
-<script src="/app.js?v=90"></script>
+<script>
+// v91 FORCE UPDATE: owner phone-e purano UI cache-e atke chilo. Ei check
+// app.js-er agei chole — cached purano index thakleo server version boro
+// hole shell cache muche cache-bust reload hobe (proti version-e ekbar-i,
+// session guard, loop hobe na). SW update-o HTTP cache bypass kore.
+window.__dnjVersion=91;
+(function(){
+  function forceReload(serverVersion){
+    try{
+      var key="dnjbook-force-"+serverVersion;
+      if(sessionStorage.getItem(key))return;
+      sessionStorage.setItem(key,"1");
+    }catch(e){}
+    var go=function(){location.replace("/?v="+serverVersion+location.hash);};
+    if(window.caches&&caches.keys){
+      caches.keys().then(function(keys){
+        return Promise.all(keys.filter(function(k){return k.indexOf("dnjbook-shell-")===0;})
+          .map(function(k){return caches.delete(k);}));
+      }).then(go,go);
+    }else go();
+  }
+  window.__dnjForceReload=forceReload;
+  fetch("/version.json?ts="+Date.now(),{cache:"no-store"})
+    .then(function(r){return r.ok?r.json():null;})
+    .then(function(d){if(d&&Number(d.version)>window.__dnjVersion)forceReload(Number(d.version));})
+    .catch(function(){});
+  if("serviceWorker" in navigator){
+    navigator.serviceWorker.addEventListener("message",function(e){
+      var d=e.data||{};
+      if(d.type==="dnjbook-update"&&Number(d.version)>window.__dnjVersion)forceReload(Number(d.version));
+    });
+    navigator.serviceWorker.register("/sw.js",{updateViaCache:"none"})
+      .then(function(reg){return reg.update();}).catch(function(){});
+  }
+})();
+</script>
+<script src="/config.js?v=91"></script>
+<script src="/app.js?v=91"></script>
 </body>
 </html>

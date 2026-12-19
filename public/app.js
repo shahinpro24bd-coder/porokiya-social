@@ -1,4 +1,5 @@
 "use strict";
+const APP_VERSION = 91;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -676,7 +677,7 @@ function shell(active) {
   $app.innerHTML = `
   <header class="topbar">
     <a class="logo" href="#/" aria-label="${esc(APP_NAME)} home"><img src="/logo-mark.svg" alt=""><span>dnj<b>book</b></span></a>
-    <div class="searchbox">${icon("search")}<input id="globalsearch" placeholder="Search people" aria-label="Search people"></div>
+    <div class="searchbox">${icon("search")}<input id="globalsearch" placeholder="Search" aria-label="Search"></div>
     <div class="top-actions">
       <button class="iconbtn top-bell" data-go="#/notifications" aria-label="Notifications">${icon("bell")}${tabBadge(TABS.find((t) => t.key === "notifications"))}</button>
       <button class="iconbtn" data-theme-toggle aria-label="Toggle dark mode"></button>
@@ -856,7 +857,7 @@ function postCard(p) {
     <div class="post-head">
       <span class="post-ava" onclick="location.hash='${profileLink(p.author)}'">${avatarHtml(p.author)}</span>
       <div class="who"><div class="name" onclick="location.hash='${profileLink(p.author)}'">${esc(p.author.displayName)}${aiBadge(p.author)}</div>
-      <div class="meta"><span>${timeAgo(p.createdAt)}</span><span aria-hidden="true">·</span>${icon("globe")}<span>Public</span></div></div>
+      <div class="meta"><span>${timeAgo(p.createdAt)}</span><span aria-hidden="true">·</span>${icon("globe")}</div></div>
       <div class="post-menu-wrap">
         <button type="button" class="iconbtn subtle post-menu-btn" data-act="post-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Post options">${icon("dots")}</button>
         <div class="post-menu" role="menu" aria-label="Post options" hidden>${menuItems}</div>
@@ -868,7 +869,7 @@ function postCard(p) {
     ${p.photoId ? postPhotoHtml(p) : p.photoUrl ? `<div class="post-photo-wrap square ai-post-photo"><img class="post-photo loaded" src="${esc(p.photoUrl)}" alt="Post photo" loading="lazy" decoding="async" fetchpriority="low" onerror="this.closest('.ai-post-photo').remove()"></div>` : ""}
     <div class="post-stats">
       <span class="stats-left" data-reactstats>${reactionStatsHtml(counts, total)}</span>
-      <button type="button" class="stats-comments" data-act="comments" data-commentcount>${p.commentCount ? `${fmtCount(p.commentCount)} comment${p.commentCount > 1 ? "s" : ""}` : ""}</button>
+      <button type="button" class="stats-comments" data-act="comments" data-commentcount>${p.commentCount ? `${fmtCount(p.commentCount)} Comment${p.commentCount > 1 ? "s" : ""}` : ""}</button>
     </div>
     <div class="post-actions">
       <div class="react-wrap">
@@ -993,7 +994,7 @@ document.addEventListener("keydown", (e) => {
 function composerHtml() {
   return `<div class="card composer">
     <div class="composer-top"><span class="post-ava">${avatarHtml(me)}</span>
-      <textarea id="composer-text" placeholder="What's on your mind, ${esc(me.displayName.split(" ")[0])}?" maxlength="5000" rows="1" aria-label="Write a post"></textarea></div>
+      <textarea id="composer-text" placeholder="What's on your mind?" maxlength="5000" rows="1" aria-label="Write a post"></textarea></div>
     <div class="composer-preview-wrap post-photo-wrap" id="composer-preview-wrap" hidden>
       <img class="preview post-photo loaded" id="composer-preview" alt="Selected photo preview">
       <button type="button" class="preview-change" id="composer-preview-change">Change</button>
@@ -1002,6 +1003,7 @@ function composerHtml() {
     <div class="composer-actions">
       <button type="button" class="btn ghost composer-photo-btn" id="composer-photo-btn">${icon("image")}<span>Photo</span></button>
       <button type="button" class="btn ghost composer-video-btn" id="composer-video-btn">${icon("play")}<span>Video</span></button>
+      <button type="button" class="btn ghost composer-feeling-btn" id="composer-feeling-btn"><span aria-hidden="true">😊</span><span>Feeling</span></button>
       <input type="file" id="composer-photo" accept="image/*" hidden>
       <span class="composer-count" id="composer-count" aria-hidden="true"></span>
       <button type="button" class="btn composer-post-btn" id="composer-post" disabled>Post</button>
@@ -1026,6 +1028,10 @@ function wireComposer(onPosted) {
   text.addEventListener("input", sync); sync();
   document.getElementById("composer-photo-btn").onclick = () => fileInput.click();
   document.getElementById("composer-video-btn").onclick = () => openUploadReel();
+  document.getElementById("composer-feeling-btn").onclick = () => {
+    if (!text.value.trim()) { text.value = "Feeling happy 😊 "; sync(); }
+    text.focus();
+  };
   const clearPhoto = () => {
     photoId = null; photoDims = null; fileInput.value = "";
     previewWrap.hidden = true;
@@ -1087,7 +1093,7 @@ function wireComposer(onPosted) {
 function bumpCommentCount(card, delta) {
   const cc = card.querySelector("[data-commentcount]");
   const n = Math.max(0, (parseInt(cc.textContent) || 0) + delta);
-  cc.textContent = n ? `${fmtCount(n)} comment${n > 1 ? "s" : ""}` : "";
+  cc.textContent = n ? `${fmtCount(n)} Comment${n > 1 ? "s" : ""}` : "";
   return n;
 }
 async function openComments(card, postId, focus = true) {
@@ -2586,7 +2592,7 @@ async function viewReels(view) {
       <div class="reels-head">
         <h1>Reels</h1>
         <span class="reels-head-actions">
-        ${me ? `<button class="reels-add" id="upload-reel-btn" aria-label="Upload video">${icon("upload")}<span>Upload</span></button>` : ""}
+        ${me ? `<button class="reels-add" id="upload-reel-btn" aria-label="Upload video">${icon("camera")}<span>Upload</span></button>` : ""}
         ${me && me.isAdmin ? `<button class="reels-add" id="add-reel-btn" aria-label="Add reel">${icon("plus")}<span>Add</span></button>` : ""}
         </span>
       </div>
@@ -2642,7 +2648,7 @@ async function viewFeed(view) {
       <div class="story create" onclick="location.hash='${profileLink(me)}'" title="Your profile">
         <span class="story-media">${avatarHtml(me, "story-ava")}</span>
         <span class="story-plus">${icon("plus")}</span>
-        <span class="sname">Create story</span></div></div>` + composerHtml() +
+        <span class="sname">Your Story</span></div></div>` + composerHtml() +
     `<div id="home-reels">${homeShelfSkeleton()}</div>` +
     `<div id="feedlist">${postSkeleton()}${postSkeleton()}</div>
     <div style="text-align:center"><button class="btn gray" id="loadmore" hidden>Load more posts</button></div>`;
@@ -2831,8 +2837,8 @@ async function viewProfile(view, username) {
         `<span class="stack-ava" title="${esc(f.displayName)}" onclick="location.hash='${profileLink(f)}'">${avatarHtml(f, "sm")}</span>`).join("")}</span>
       <span class="friends-strip-text"><b>${d.counts.friends}</b> friend${d.counts.friends === 1 ? "" : "s"}${friends[0] ? ` · ${esc(friends[0].displayName.split(" ")[0])}${d.counts.friends > 1 ? ` &amp; ${d.counts.friends - 1} more` : ""}` : ""}</span>
     </div>` : "";
-  const subTabs = rel.isMe ? ["posts", "videos", "about", "settings"] : ["posts", "videos", "about"];
-  const subLabel = { posts: "Posts", videos: "Videos", about: "About", settings: "Settings" };
+  const subTabs = rel.isMe ? ["posts", "photos", "videos", "friends", "about", "settings"] : ["posts", "photos", "videos", "friends", "about"];
+  const subLabel = { posts: "Posts", photos: "Photos", videos: "Videos", friends: "Friends", about: "About", settings: "Settings" };
   view.innerHTML = `<div class="profile-hero">
       <div class="cover${u.coverPhotoId || u.coverUrl ? " has-photo" : ""}"${coverStyle} ${u.coverPhotoId ? `data-cover-view role="button" aria-label="See cover photo"` : ""}><span class="cover-shade"></span>
         ${rel.isMe ? `<button type="button" class="edit-cover-btn" data-edit-cover aria-label="Edit cover photo">${icon("camera")}<span>Edit cover photo</span></button>` : ""}
@@ -2899,6 +2905,23 @@ async function viewProfile(view, username) {
         if (list.querySelector(".empty")) list.innerHTML = "";
         list.insertAdjacentHTML("afterbegin", postCard(post));
       });
+    } else if (t === "photos") {
+      sub.innerHTML = photoPosts.length ? `<section class="card photo-grid-card">
+          <div class="photo-grid">${photoPosts.map((p) =>
+            `<button type="button" class="photo-cell" data-photo-post="${p.id}" aria-label="Open photo post">
+               <img src="${photoUrl(p.photoId)}" alt="Profile photo post" loading="lazy" decoding="async" fetchpriority="low"></button>`).join("")}</div>
+        </section>` : `<div class="card">${emptyState("image", "No photos yet.")}</div>`;
+      sub.querySelectorAll("[data-photo-post]").forEach((b) => b.onclick = () => {
+        location.hash = "#/post/" + encodeURIComponent(b.dataset.photoPost);
+      });
+    } else if (t === "friends") {
+      sub.innerHTML = `<section class="card profile-friends-card">
+        <div class="photo-grid-head"><h3>Friends</h3><span class="meta">${fmtCount(d.counts.friends)} friends</span></div>
+        ${friends.length ? friends.map((f) => `<div class="person" onclick="location.hash='${profileLink(f)}'">
+          ${avatarHtml(f)}<div class="who"><div class="name">${esc(f.displayName)}${aiBadge(f)}</div>
+          <div class="meta">@${esc(f.username)}</div></div></div>`).join("") : emptyState("users", "No friends yet.")}
+        <button type="button" class="btn gray" id="profile-all-friends">See all friends</button></section>`;
+      document.getElementById("profile-all-friends").onclick = () => openFollowList(u, "friends");
     } else if (t === "videos") {
       sub.innerHTML = `<section class="card profile-videos-card">
         <div class="photo-grid-head"><h3>Videos</h3><span class="meta" id="profile-video-count"></span>
@@ -3161,9 +3184,10 @@ async function viewMessages(view) {
   // Shell first: search, chips and New message are visible immediately,
   // even while loading or with zero conversations (never a blank inbox).
   view.innerHTML = `<div class="inbox">
-    <div class="inbox-head"><h1>Chats</h1>
+    <div class="inbox-head"><h1>Messages</h1>
       <button type="button" class="inbox-new-btn" id="inbox-new" aria-label="New message">${icon("edit")}<span>New message</span></button></div>
-    <div class="inbox-search">${icon("search")}<input id="inbox-q" placeholder="Search Messenger" autocomplete="off" aria-label="Search chats"></div>
+    <div class="inbox-search">${icon("search")}<input id="inbox-q" placeholder="Search messages" autocomplete="off" aria-label="Search chats"></div>
+    <div class="inbox-active" id="inbox-active" hidden></div>
     <div class="inbox-chips" role="tablist">
       ${[["all","All"],["unread","Unread"],["archived","Archived"]].map(([k,l]) =>
         `<button type="button" class="inbox-chip ${k==="all"?"active":""}" data-filter="${k}">${l}</button>`).join("")}
@@ -3183,12 +3207,26 @@ async function viewMessages(view) {
       (filter === "archived" ? c.archived : !c.archived) &&
       (filter !== "unread" || c.unread > 0) &&
       (!query || (c.user.displayName + " @" + c.user.username).toLowerCase().includes(query)));
+    const activeBox = document.getElementById("inbox-active");
+    if (activeBox) {
+      const actives = d.conversations.filter((c) => c.user.online && !c.archived).slice(0, 12);
+      activeBox.hidden = false;
+      activeBox.innerHTML = `<div class="inbox-active-title">Active now</div><div class="inbox-active-row">
+        <button type="button" class="inbox-active-person" data-active-new><span class="inbox-active-plus">${icon("plus")}</span><span>You</span></button>
+        ${actives.map((c) => `<button type="button" class="inbox-active-person" data-active-chat="${c.user.id}">
+          <span class="ava-wrap">${avatarHtml(c.user)}<span class="online-dot"></span></span>
+          <span>${esc(c.user.displayName.split(" ")[0])}</span></button>`).join("")}</div>`;
+      activeBox.querySelector("[data-active-new]").onclick = openNewMessageSheet;
+      activeBox.querySelectorAll("[data-active-chat]").forEach((b) =>
+        b.onclick = () => { location.hash = "#/chat/" + b.dataset.activeChat; });
+    }
     list.innerHTML = rows.length ? rows.map((c) => `
       <div class="convo-row ${c.unread ? "unread" : ""}" data-chat="${c.user.id}" role="button" tabindex="0">
         <span class="ava-wrap convo-ava">${avatarHtml(c.user)}${c.user.online ? '<span class="online-dot" aria-label="Active now"></span>' : ""}</span>
         <div class="who"><div class="name">${esc(c.user.displayName)}${aiBadge(c.user)}${c.muted ? ' <span class="convo-muted" title="Muted">🔕</span>' : ""}</div>
-        <div class="convo-preview ${c.typing ? "typing-text" : ""}">${esc(convoPreview(c).slice(0, 70))} · ${timeAgo(c.lastAt)}</div></div>
-        ${c.unread ? `<span class="convo-unread-dot" aria-label="${c.unread} unread"></span>` : ""}
+        <div class="convo-preview ${c.typing ? "typing-text" : ""}">${esc(convoPreview(c).slice(0, 70))}<span class="convo-time-inline"> · ${timeAgo(c.lastAt)}</span></div></div>
+        <span class="convo-side"><span class="convo-time">${timeAgo(c.lastAt)}</span>
+        ${c.unread ? `<span class="convo-unread-count" aria-label="${c.unread} unread">${c.unread > 99 ? "99+" : c.unread}</span>` : ""}</span>
         <button type="button" class="iconbtn convo-delete-btn" data-delete-chat="${c.user.id}" aria-label="Delete chat with ${esc(c.user.displayName)}" title="Delete chat">${icon("trash")}</button>
         <button type="button" class="iconbtn convo-menu-btn" data-menu="${c.user.id}" aria-label="Chat options">${icon("dots")}</button>
       </div>`).join("")
@@ -3793,8 +3831,26 @@ if ("serviceWorker" in navigator) {
   });
   (async () => {
     try {
-      const reg = await navigator.serviceWorker.register("/sw.js");
-      const check = () => { reg.update().catch(() => {}); };
+      // updateViaCache:"none" — SW script HTTP cache theke ashbe na,
+      // tai notun release phone-e atke thakbe na (v91 force update).
+      const reg = await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
+      reg.addEventListener("updatefound", () => {
+        const w = reg.installing;
+        if (w) w.addEventListener("statechange", () => {
+          if (w.state === "installed" && navigator.serviceWorker.controller)
+            w.postMessage({ type: "SKIP_WAITING" });
+        });
+      });
+      const check = () => {
+        reg.update().catch(() => {});
+        // Version check: server version boro hole cache-bust reload.
+        fetch("/version.json?ts=" + Date.now(), { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            if (d && Number(d.version) > APP_VERSION && window.__dnjForceReload)
+              window.__dnjForceReload(Number(d.version));
+          }).catch(() => {});
+      };
       check(); // update check on load, don't wait for window load event
       document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
       setInterval(check, 5 * 60 * 1000);

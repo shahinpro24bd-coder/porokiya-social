@@ -2,11 +2,13 @@
 # code (?v=N) is immutable and cached hard for instant app open.
 # Cloudflare serves text assets gzip/brotli-compressed automatically.
 /
-  Cache-Control: no-cache, must-revalidate
+  Cache-Control: no-cache, no-store, must-revalidate
 /index.html
-  Cache-Control: no-cache, must-revalidate
+  Cache-Control: no-cache, no-store, must-revalidate
 /sw.js
-  Cache-Control: no-cache, must-revalidate
+  Cache-Control: no-cache, no-store, must-revalidate
+/version.json
+  Cache-Control: no-cache, no-store, must-revalidate
 /app.js
   Cache-Control: public, max-age=31536000, immutable
 /styles.css

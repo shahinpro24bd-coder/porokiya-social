@@ -44,6 +44,7 @@ const ICONS = {
   edit: '<path d="M16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1 1-4Z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   check: '<path d="m4.5 12.5 5 5 10-11"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
   calendar: '<rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
   mail: '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="m4 7 8 6 8-6"/>',
@@ -2883,57 +2884,89 @@ async function viewSearch(view, q) {
 }
 
 async function viewNotifications(view) {
+  view.innerHTML = `<div class="ntf-page"><div class="ntf-hero ntf-skel"><div class="ntf-orb">${icon("bell")}</div>
+    <div class="ntf-hero-txt"><h2>Notifications</h2><p>Loading your latest activity…</p></div></div>
+    <div class="ntf-card">${"<div class=\"ntf-row ntf-skel-row\"><span class=\"ntf-skel-ava\"></span><span class=\"ntf-skel-lines\"><i></i><i></i></span></div>".repeat(4)}</div></div>`;
   const d = await api("/api/notifications");
   unreadN = d.unread || 0; updateBadges();
   const text = { like: "liked your post", reaction: "reacted to your post", comment: "commented on your post", friend_request: "sent you a friend request",
     friend_accept: "accepted your friend request", follow: "started following you" };
   const nEmoji = { like: "👍", reaction: "❤️", comment: "💬", friend_request: "👥", friend_accept: "🎉", follow: "➕" };
-  const nBg = { like: "#1877f2", reaction: "#f33e58", comment: "#42b883", friend_request: "#1877f2", friend_accept: "#f5c33b", follow: "#1877f2" };
+  const nBg = { like: "linear-gradient(135deg,#1877f2,#0ea5e9)", reaction: "linear-gradient(135deg,#f33e58,#fb7185)",
+    comment: "linear-gradient(135deg,#10b981,#34d399)", friend_request: "linear-gradient(135deg,#1877f2,#6366f1)",
+    friend_accept: "linear-gradient(135deg,#f59e0b,#fbbf24)", follow: "linear-gradient(135deg,#8b5cf6,#6366f1)" };
   const target = (n) => (n.type === "like" || n.type === "reaction" || n.type === "comment") && n.entityId
     ? "#/post/" + encodeURIComponent(n.entityId) : profileLink(n.actor);
-  const notifRow = (n) => `
-      <div class="notif fb-notif ${n.isRead ? "" : "unread"}" data-notif-go="${esc(target(n))}" role="button" tabindex="0">
-        <span class="notif-ava fb-notif-ava">${avatarHtml(n.actor)}<span class="notif-emoji fb-notif-badge" style="background:${nBg[n.type] || "#1877f2"}">${nEmoji[n.type] || "🔔"}</span></span>
-        <div class="fb-notif-body"><span class="fb-notif-text"><b>${esc(n.actor.displayName)}</b>${aiBadge(n.actor)} ${esc(text[n.type] || n.type)}</span>
-        <div class="fb-notif-time ${n.isRead ? "" : "unread-time"}">${timeAgo(n.createdAt)}</div></div>
-        ${n.isRead ? "" : `<span class="fb-unread-dot" aria-label="Unread"></span>`}</div>`;
-  const renderList = (filter) => {
+  let filter = "all";
+  const notifRow = (n, i) => `
+      <div class="notif fb-notif ntf-row ${n.isRead ? "" : "unread"}" style="--i:${Math.min(i, 12)}"
+        data-notif-go="${esc(target(n))}" role="button" tabindex="0"
+        aria-label="${esc(n.actor.displayName)} ${esc(text[n.type] || n.type)}${n.isRead ? "" : ", unread"}">
+        <span class="notif-ava fb-notif-ava ntf-ava">${avatarHtml(n.actor)}<span class="notif-emoji fb-notif-badge ntf-badge" style="background:${nBg[n.type] || nBg.like}">${nEmoji[n.type] || "🔔"}</span></span>
+        <div class="fb-notif-body ntf-body"><span class="fb-notif-text ntf-text"><b>${esc(n.actor.displayName)}</b>${aiBadge(n.actor)} ${esc(text[n.type] || n.type)}</span>
+        <div class="fb-notif-time ntf-time ${n.isRead ? "" : "unread-time"}"><span class="ntf-clock">${icon("clock")}</span>${timeAgo(n.createdAt)}</div></div>
+        ${n.isRead ? `<span class="ntf-chev" aria-hidden="true">›</span>` : `<span class="fb-unread-dot ntf-dot" aria-label="Unread"></span>`}</div>`;
+  const groupHtml = (label, rows) => rows.length ? `
+    <div class="fb-notif-group ntf-group"><span>${label}</span><span class="ntf-group-count">${rows.length}</span></div>
+    <div class="fb-notif-card ntf-card">${rows.map(notifRow).join("")}</div>` : "";
+  const renderList = () => {
     const list = filter === "unread" ? d.notifications.filter((n) => !n.isRead) : d.notifications;
     const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
     const today = list.filter((n) => n.createdAt >= dayStart.getTime());
     const earlier = list.filter((n) => n.createdAt < dayStart.getTime());
     const box = document.getElementById("notif-list");
     if (!box) return;
-    box.innerHTML = list.length
-      ? (today.length ? `<div class="fb-notif-group">Today</div><div class="fb-notif-card">${today.map(notifRow).join("")}</div>` : "") +
-        (earlier.length ? `<div class="fb-notif-group">Earlier</div><div class="fb-notif-card">${earlier.map(notifRow).join("")}</div>` : "")
-      : `<div class="fb-notif-card fb-notif-empty">${emptyState("bell", filter === "unread" ? "No unread notifications.<br>You're all caught up 🎉" : "No notifications yet.<br>Likes, comments and friend requests will show up here.")}</div>`;
+    box.innerHTML = list.length ? groupHtml("Today", today) + groupHtml("Earlier", earlier)
+      : `<div class="fb-notif-card ntf-card ntf-empty">
+          <div class="ntf-empty-art"><span class="ntf-empty-ring"></span><span class="ntf-empty-orb">${icon("bell")}</span>
+          <span class="ntf-empty-spark s1">✦</span><span class="ntf-empty-spark s2">✦</span><span class="ntf-empty-spark s3">✦</span></div>
+          <h3>${filter === "unread" ? "You're all caught up" : "No notifications yet"}</h3>
+          <p>${filter === "unread" ? "No unread notifications. New likes, comments and friend requests will land here."
+            : "Likes, comments and friend requests will show up here."}</p></div>`;
     box.querySelectorAll("[data-notif-go]").forEach((el) => {
       const go = () => { location.hash = el.dataset.notifGo; };
       el.onclick = go;
-      el.onkeydown = (e) => { if (e.key === "Enter") go(); };
+      el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
     });
   };
-  view.innerHTML = `
-    <div class="fb-notif-head"><h2>Notifications</h2>
-      ${d.unread ? `<button type="button" class="fb-mark-read" id="notif-mark-all">Mark all as read</button>` : ""}</div>
-    <div class="fb-notif-chips" role="tablist">
-      <button type="button" class="fb-chip active" data-notif-filter="all">All</button>
-      <button type="button" class="fb-chip" data-notif-filter="unread">Unread${d.unread ? ` (${d.unread})` : ""}</button>
+  const paintHead = () => {
+    const sub = document.getElementById("ntf-sub"), mark = document.getElementById("notif-mark-all"),
+      chipU = document.getElementById("ntf-chip-unread"), chipA = document.getElementById("ntf-chip-all");
+    if (sub) sub.textContent = d.unread ? `${d.unread} unread · likes, comments & friend requests` : "You're all caught up 🎉";
+    if (mark) { mark.disabled = !d.unread; mark.classList.toggle("is-done", !d.unread);
+      mark.innerHTML = d.unread ? `${icon("check")}<span>Mark all read</span>` : `${icon("check")}<span>All read</span>`; }
+    if (chipU) chipU.innerHTML = `Unread${d.unread ? `<span class="ntf-chip-num">${d.unread > 99 ? "99+" : d.unread}</span>` : ""}`;
+    if (chipA) chipA.innerHTML = `All<span class="ntf-chip-num ghost">${d.notifications.length}</span>`;
+  };
+  view.innerHTML = `<div class="ntf-page">
+    <div class="fb-notif-head ntf-hero">
+      <div class="ntf-orb">${icon("bell")}${d.unread ? `<span class="ntf-orb-num">${d.unread > 99 ? "99+" : d.unread}</span>` : ""}</div>
+      <div class="ntf-hero-txt"><h2>Notifications</h2><p id="ntf-sub"></p></div>
+      <button type="button" class="fb-mark-read ntf-mark" id="notif-mark-all"></button>
     </div>
-    <div id="notif-list"></div>`;
-  renderList("all");
+    <div class="fb-notif-chips ntf-chips" role="tablist" aria-label="Notification filter">
+      <button type="button" class="fb-chip ntf-chip active" id="ntf-chip-all" data-notif-filter="all" role="tab" aria-selected="true"></button>
+      <button type="button" class="fb-chip ntf-chip" id="ntf-chip-unread" data-notif-filter="unread" role="tab" aria-selected="false"></button>
+    </div>
+    <div id="notif-list" class="ntf-list"></div></div>`;
+  paintHead(); renderList();
   view.querySelectorAll("[data-notif-filter]").forEach((b) => b.onclick = () => {
-    view.querySelectorAll("[data-notif-filter]").forEach((x) => x.classList.toggle("active", x === b));
-    renderList(b.dataset.notifFilter);
+    if (filter === b.dataset.notifFilter) return;
+    filter = b.dataset.notifFilter;
+    view.querySelectorAll("[data-notif-filter]").forEach((x) => {
+      x.classList.toggle("active", x === b); x.setAttribute("aria-selected", x === b ? "true" : "false"); });
+    renderList();
   });
   const markBtn = document.getElementById("notif-mark-all");
   if (markBtn) markBtn.onclick = async () => {
+    if (!d.unread) return;
+    markBtn.disabled = true;
     try { await postJson("/api/notifications/read");
       d.notifications.forEach((n) => { n.isRead = true; }); d.unread = 0;
       unreadN = 0; updateBadges(); toast("All notifications marked as read");
-      viewNotifications(view);
-    } catch (e) { toast(e.message); }
+      const orbNum = view.querySelector(".ntf-orb-num"); if (orbNum) orbNum.remove();
+      paintHead(); renderList();
+    } catch (e) { markBtn.disabled = false; toast(e.message); }
   };
 }
 

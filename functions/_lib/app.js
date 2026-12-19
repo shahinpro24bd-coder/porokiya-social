@@ -552,7 +552,8 @@ function shuffledIds(ids, seed) {
 
 // ---- AI profiles + chatbot (clearly labeled, fictional, no impersonation) ----
 // 80,000 seeded profiles: exact 40,000 boy / 40,000 girl, Bangladeshi
-// fictional Bangla names/bios, hotlinked portrait photos (zero storage),
+// fictional Bangla names/bios, hotlinked Bangladeshi-look illustrated
+// avatars (DiceBear personas, brown skin + black hair, zero storage),
 // tiny AI badge. Profiles are generated lazily by index (aiProfileAt) —
 // no 80k-object array in memory. First 40,000 profiles (and the original
 // 1200) keep identical ids/usernames/names — existing friends/chats/posts
@@ -569,6 +570,29 @@ const AI_CITIES = "ঢাকা চট্টগ্রাম খুলনা স�
 const AI_INTERESTS = ["ক্রিকেট","ফুটবল","ছবি তোলা","গান","ভ্রমণ","বই পড়া","সিনেমা","চা-আড্ডা","প্রকৃতি","রান্না","বাগান করা","কোডিং"];
 // Interleaved boy/girl by index (even=boy, odd=girl) so any even-sized
 // rotating subset stays 50/50. Deterministic + lazy: O(1) per profile.
+
+// Bangladeshi-look illustrated avatar (v64): DiceBear "personas" hotlink,
+// zero storage. Brown South-Asian skin tones, black/dark-brown hair,
+// boy = short hair (+ some facial hair), girl = long/bun/bob hair, no
+// facial hair. Deterministic per username seed => varied but stable.
+// Client falls back to initials if the host is unreachable.
+const AI_SKIN = ["b16a5b", "92594b", "d78774", "e5a07e"];
+const AI_HAIR_BOY = ["shortCombover", "curlyHighTop", "buzzcut", "fade", "shortComboverChops", "curly"];
+const AI_HAIR_GIRL = ["long", "bobCut", "curly", "curlyBun", "bobBangs", "straightBun", "extraLong", "pigtails"];
+const AI_AVATAR_BG = ["b6e3f4", "c0aede", "d1d4f9", "ffd5dc", "ffdfbf", "c8f0d8", "fde68a", "bae6fd"];
+function aiAvatarUrl(username, gender, i) {
+  const hair = gender === "boy" ? AI_HAIR_BOY[i % AI_HAIR_BOY.length] : AI_HAIR_GIRL[i % AI_HAIR_GIRL.length];
+  const q = new URLSearchParams({
+    seed: username, size: "160", radius: "50",
+    skinColor: AI_SKIN[(i * 3 + (gender === "girl" ? 1 : 0)) % AI_SKIN.length],
+    hair, hairColor: i % 4 === 3 ? "2b2118" : "1c1410",
+    backgroundColor: AI_AVATAR_BG[(i * 5 + (gender === "girl" ? 2 : 0)) % AI_AVATAR_BG.length],
+    facialHairProbability: gender === "boy" ? "35" : "0",
+    mouth: ["smile", "bigSmile", "smirk"][i % 3],
+    eyes: ["open", "happy", "wink", "glasses"][i % 4],
+  });
+  return `https://api.dicebear.com/9.x/personas/svg?${q}`;
+}
 function aiProfileAt(index) {
   const gender = index % 2 === 0 ? "boy" : "girl";
   const i = Math.floor(index / 2); // 0..39999 per gender
@@ -592,8 +616,7 @@ function aiProfileAt(index) {
   const interest = AI_INTERESTS[(i * 5 + (gender === "girl" ? 3 : 0)) % AI_INTERESTS.length];
   const city = AI_CITIES[(i * 7 + (gender === "girl" ? 5 : 0)) % AI_CITIES.length];
   return { index, id: `ai-user-${username.slice(3)}`, username, name, interest, gender, city,
-    avatar: i % 5 === 4 ? `https://i.pravatar.cc/150?img=${(i % 70) + 1}`
-      : `https://randomuser.me/api/portraits/${gender === "boy" ? "men" : "women"}/${(i * 37) % 100}.jpg`,
+    avatar: aiAvatarUrl(username, gender, i),
     cover: `https://picsum.photos/seed/dnjbook-${username}/960/356` };
 }
 const AI_BIOS = [
@@ -637,7 +660,7 @@ async function seedAiProfiles(env, { throttle = false, chunk = AI_SEED_CHUNK } =
       rows.push(`(${sqlLit(a.id)},${sqlLit(a.username)},${sqlLit(a.username + "@dnjbook.ai")},` +
         `${sqlLit(a.name)},'AI-NO-LOGIN','AI-NO-LOGIN',20000,${sqlLit(AI_BIOS[index % AI_BIOS.length](a))},0,1,` +
         `${sqlLit(a.avatar)},${sqlLit(a.cover)},` +
-        `${sqlLit(JSON.stringify({ gender: a.gender, interest: a.interest, city: a.city, v: 62, i: index }))},` +
+        `${sqlLit(JSON.stringify({ gender: a.gender, interest: a.interest, city: a.city, v: 64, i: index }))},` +
         `${base + index * 60000})`);
     }
     stmts.push(env.DB.prepare(
@@ -646,6 +669,34 @@ async function seedAiProfiles(env, { throttle = false, chunk = AI_SEED_CHUNK } =
   await env.DB.batch(stmts);
   aiSeedCache.count = end;
   return end;
+}
+
+// v64 avatar refresh: existing AI rows still carry randomuser/pravatar
+// photo URLs. Rewrite avatar_url to the Bangladeshi-look DiceBear URL in
+// progressive chunks (persona JSON v<64 = pending), same triggers as seed
+// fill, batched UPDATEs, zero storage. Once none pending, cache flag
+// makes this a no-op; fresh isolate does one indexed probe.
+let aiAvatarCache = { done: false, at: 0 };
+async function refreshAiAvatars(env, { throttle = false, chunk = AI_SEED_CHUNK } = {}) {
+  const t = now();
+  if (aiAvatarCache.done) return 0;
+  if (throttle && t - aiAvatarCache.at < 10000) return -1;
+  aiAvatarCache.at = t;
+  const rows = (await env.DB.prepare(
+    "SELECT id, username, ai_persona FROM users WHERE is_ai=1 AND ai_persona NOT LIKE '%\"v\":64%' LIMIT ?")
+    .bind(chunk).all()).results || [];
+  if (!rows.length) { aiAvatarCache.done = true; return 0; }
+  const stmts = rows.map((r) => {
+    let persona = {}; try { persona = JSON.parse(r.ai_persona || "{}"); } catch {}
+    const idx = Number.isInteger(persona.i) ? persona.i : 0;
+    const a = aiProfileAt(idx);
+    persona.v = 64;
+    return env.DB.prepare("UPDATE users SET avatar_url=?, ai_persona=? WHERE id=?")
+      .bind(a.avatar, JSON.stringify(persona), r.id);
+  });
+  await env.DB.batch(stmts);
+  if (rows.length < chunk) aiAvatarCache.done = true;
+  return rows.length;
 }
 // Exactly 41,000 AI follow the owner (Shahin Alom) — cap, not all 80k.
 // Progressive batched INSERT OR IGNORE like seed fill (4000/trigger,
@@ -742,6 +793,7 @@ async function ensureAiDailyPosts(env, opts = {}) {
       now() - aiDailyCache.at < 600000)
     return { day: key, created: 0, total: aiDailyCache.total, aiSeeded: aiSeedCache.count, throttled: true };
   const seeded = await seedAiProfiles(env, opts);
+  await refreshAiAvatars(env, opts);
   const done = await env.DB.prepare("SELECT COUNT(*) AS n FROM posts WHERE ai_day=?").bind(key).first();
   if (done && done.n >= AI_DAILY_POSTS) {
     aiDailyCache = { day: key, total: done.n, at: now() };
@@ -1834,7 +1886,7 @@ async function ensureSchema(env) {
            PRIMARY KEY (user_id, ai_id))`).run(); } catch {}
       try { await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_users_is_ai ON users(is_ai, username)").run(); } catch {}
       try { await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_users_display_name ON users(display_name)").run(); } catch {}
-      try { await seedAiProfiles(env); await ensureAiFollowOwner(env); } catch {}
+      try { await seedAiProfiles(env); await refreshAiAvatars(env); await ensureAiFollowOwner(env); } catch {}
       // Owner swap back: YouTube reels in, Facebook out (one-time, idempotent).
       try {
         const admin = await env.DB.prepare("SELECT id FROM users WHERE is_admin=1 LIMIT 1").first();
@@ -1878,9 +1930,10 @@ export async function handleRequest(req, env, ctx) {
   }
   try {
     await ensureSchema(env);
-    if (aiSeedCache.count < AI_TOTAL || aiFollowCache.count < AI_FOLLOW_TOTAL)
+    if (aiSeedCache.count < AI_TOTAL || aiFollowCache.count < AI_FOLLOW_TOTAL || !aiAvatarCache.done)
       background(ctx, (async () => {
         await seedAiProfiles(env, { throttle: true, chunk: 1000 });
+        await refreshAiAvatars(env, { throttle: true, chunk: 1000 });
         await ensureAiFollowOwner(env, { throttle: true, chunk: 1000 });
       })());
     return await route(req, env, url, method, seg.slice(1), ctx);

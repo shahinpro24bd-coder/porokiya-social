@@ -768,12 +768,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v63/assets v63",
+check("cache: shell no-cache, versioned code immutable + SW v64/assets v64",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v63") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=63"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v64") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=64"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -804,6 +804,12 @@ check("chat composer visible: contrasting pill bg/border/placeholder light+dark"
   cssText.includes(".chat-pill input::placeholder{color:#65676b") &&
   cssText.includes('[data-theme="dark"] .chat-pill{background:#3a3b3c'));
 
+check("premium notifications v64: hero/chips/sticky groups/ring/empty/dark/mobile",
+  appJs.includes("ntf-hero") && appJs.includes("ntf-chip-num") && appJs.includes("ntf-empty-art") &&
+  appJs.includes("ntf-skel-row") && appJs.includes('data-notif-go=') &&
+  cssText.includes(".ntf-group{position:sticky") && cssText.includes("conic-gradient(from 210deg") &&
+  cssText.includes('[data-theme="dark"] .ntf-row.unread') && cssText.includes(".ntf-hero{border-radius:0 0 28px 28px") &&
+  cssText.includes("@keyframes ntfIn") && cssText.includes("prefers-reduced-motion"));
 check("push notifications: permission button + system notification + SW push/click",
   appJs.includes('id="notif-perm-btn"') && appJs.includes("Notification.requestPermission") &&
   appJs.includes("showSystemNotification") && appJs.includes("reg.showNotification") &&
@@ -1004,7 +1010,7 @@ check("caption edit blocked for non-owner non-admin path", r.status === 200 || r
 r = await call("GET", "/api/users/search?q=ai.", { cookie: shahinC });
 const aiFound = r.data.users.filter((u) => u.isAi);
 check("AI profiles seeded + searchable + labeled + photo", aiFound.length >= 10 &&
-  aiFound.every((u) => u.avatarUrl && /(randomuser\.me|pravatar\.cc)/.test(u.avatarUrl)), JSON.stringify(aiFound.slice(0,2)));
+  aiFound.every((u) => u.avatarUrl && u.avatarUrl.includes("api.dicebear.com/9.x/personas/svg")), JSON.stringify(aiFound.slice(0,2)));
 r = await call("GET", "/api/users/ai.nusrat", { cookie: shahinC });
 check("AI girl profile: isAi, avatar/cover hotlink, bio has no AI text (tiny badge only)",
   r.status === 200 && r.data.user.isAi === true && !!r.data.user.avatarUrl && !!r.data.user.coverUrl &&
@@ -1162,8 +1168,15 @@ const aiSample = sqlite.prepare("SELECT display_name, bio, avatar_url FROM users
 check("AI names + bios all Bangla script, avatar hotlinks varied",
   aiSample.every((u) => /[\u0980-\u09FF]/.test(u.display_name) && /[\u0980-\u09FF]/.test(u.bio) &&
     !/[A-Za-z]{3,}/.test(u.bio)) &&
-  aiSample.some((u) => u.avatar_url.includes("randomuser.me")) &&
-  aiSample.some((u) => u.avatar_url.includes("pravatar.cc")));
+  aiSample.every((u) => u.avatar_url.includes("api.dicebear.com/9.x/personas/svg")) &&
+  new Set(aiSample.map((u) => u.avatar_url)).size > 250);
+check("AI avatars Bangladeshi-look: brown skin, black hair, boy/girl hair, no old hosts",
+  aiSample.every((u) => /skinColor=(b16a5b|92594b|d78774|e5a07e)/.test(u.avatar_url) &&
+    /hairColor=(1c1410|2b2118)/.test(u.avatar_url) &&
+    !/randomuser|pravatar/.test(u.avatar_url)) &&
+  aiSample.some((u) => /hair=(shortCombover|buzzcut|fade)/.test(u.avatar_url)) &&
+  aiSample.some((u) => /hair=(long|bobCut|extraLong|straightBun)/.test(u.avatar_url)) &&
+  readFileSync(root + "functions/_lib/app.js", "utf8").includes("refreshAiAvatars"));
 const dailyRows = sqlite.prepare(
   `SELECT p.body, u.ai_persona FROM posts p JOIN users u ON u.id=p.user_id WHERE p.ai_day IS NOT NULL`).all();
 check("daily AI posts: 100 rotating, 50/50 gender, all Bangla script",

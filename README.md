@@ -288,3 +288,6 @@ remaining 80k is quota-paced over days while virtual profiles keep
 every AI feature working. Comment version stays v88 (bumping it
 would re-replace every comment = write flood). Schema marker stays
 85. SW/assets v89.
+
+## Clean light UI (v90)
+Mobile light navy/blue/orange image match: Home/Friends/Reels/Messages/Profile bottom nav, Alerts bell topbar-e, white cards, readable AI chip, no share button.

@@ -659,8 +659,8 @@ function stopTimers() {
 /* ---------- shell: 6 tabs ---------- */
 const TABS = [
   { key: "feed", label: "Home", ic: "home", go: "#/" },
-  { key: "reels", label: "Reels", ic: "play", go: "#/reels" },
   { key: "friends", label: "Friends", ic: "users", go: "#/friends" },
+  { key: "reels", label: "Reels", ic: "play", go: "#/reels" },
   { key: "messages", label: "Messages", ic: "chat", go: "#/messages", badge: "messages" },
   { key: "notifications", label: "Alerts", ic: "bell", go: "#/notifications", badge: "notifications" },
   { key: "profile", label: "Profile", ic: "user", go: null },
@@ -678,6 +678,7 @@ function shell(active) {
     <a class="logo" href="#/" aria-label="${esc(APP_NAME)} home"><img src="/logo-mark.svg" alt=""><span>dnj<b>book</b></span></a>
     <div class="searchbox">${icon("search")}<input id="globalsearch" placeholder="Search people" aria-label="Search people"></div>
     <div class="top-actions">
+      <button class="iconbtn top-bell" data-go="#/notifications" aria-label="Notifications">${icon("bell")}${tabBadge(TABS.find((t) => t.key === "notifications"))}</button>
       <button class="iconbtn" data-theme-toggle aria-label="Toggle dark mode"></button>
       <a href="${profileLink(me)}" title="Your profile" aria-label="Your profile">${avatarHtml(me)}</a>
     </div>
@@ -698,7 +699,7 @@ function shell(active) {
       <div id="suggestions">${emptyState("spark", "Loading…")}</div></div></aside>
   </div>
   <nav class="bottomnav" aria-label="Main tabs">
-    ${TABS.map((t) => `<button data-go="${tabGo(t)}" class="${active === t.key ? "active" : ""}" aria-label="${t.label}"><span class="nav-ic">${icon(t.ic)}${tabBadge(t)}</span><span class="nav-label">${t.label}</span></button>`).join("")}
+    ${TABS.filter((t) => t.key !== "notifications").map((t) => `<button data-go="${tabGo(t)}" class="${active === t.key ? "active" : ""}" aria-label="${t.label}"><span class="nav-ic">${icon(t.ic)}${tabBadge(t)}</span><span class="nav-label">${t.label}</span></button>`).join("")}
   </nav>`;
   applyTheme(currentTheme());
   document.querySelector("[data-theme-toggle]").onclick = toggleTheme;

@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 92;
+const APP_VERSION = 93;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -20,7 +20,7 @@ function applyTheme(t) {
   document.documentElement.dataset.theme = t;
   try { localStorage.setItem("dnjbook-theme", t); } catch {}
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = t === "dark" ? "#0b1220" : "#1877f2";
+  if (meta) meta.content = t === "dark" ? "#0b1220" : "#ffffff";
   document.querySelectorAll("[data-theme-toggle]").forEach((b) => {
     b.innerHTML = icon(t === "dark" ? "sun" : "moon");
     b.setAttribute("aria-label", t === "dark" ? "Switch to light mode" : "Switch to dark mode");
@@ -33,7 +33,7 @@ function toggleTheme() { applyTheme(currentTheme() === "dark" ? "light" : "dark"
 const ICONS = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 5.9M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/>',
-  chat: '<path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12Z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01" stroke-width="2.6"/>',
+  chat: '<path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12Z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01" stroke-width="2.2"/>',
   bell: '<path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 21c1-4 4-6 7.5-6s6.5 2 7.5 6"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.6-4.6"/>',
@@ -68,10 +68,12 @@ const ICONS = {
   clapper: '<path d="M3 9.5h18V20a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 20Z"/><path d="m3.6 5.2 16.9-2.4a1.5 1.5 0 0 1 1.7 1.2l.4 2.7-18 2.5-.4-2.7A1.5 1.5 0 0 1 3.6 5.2Z"/><path d="m7.5 4.6 2.6 4M12.5 3.9l2.6 4M17.5 3.2l2.6 4"/>',
   sound: '<path d="M4 10v4h3.5L12 18V6l-4.5 4Z"/><path d="M15.5 9.5a4 4 0 0 1 0 5M18 7a7.5 7.5 0 0 1 0 10"/>',
   mute: '<path d="M4 10v4h3.5L12 18V6l-4.5 4Z"/><path d="m16 10 5 5M21 10l-5 5"/>',
+  smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.8 4.8 0 0 0 7 0"/><path d="M9 9.5h.01M15 9.5h.01" stroke-width="2.2"/>',
+  video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10.5 5-3v9l-5-3"/>',
   spark: '<path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4Z"/><path d="M19 16.5l.8 2.2L22 19.5l-2.2.8L19 22.5l-.8-2.2L16 19.5l2.2-.8Z"/>',
 };
 const icon = (name) =>
-  `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+  `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 
 /* ---------- Facebook-style reactions ---------- */
 const REACTIONS = [
@@ -194,9 +196,12 @@ function avatarHtml(user, cls = "") {
     return `<span class="avatar ${cls}"><img src="${esc(src)}" alt="" loading="lazy" decoding="async" fetchpriority="low" onerror="this.remove();this.parentNode.textContent='${ini}'"></span>`;
   }
   const name = (user && (user.displayName || user.username)) || "?";
-  let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
-  return `<span class="avatar ${cls}" style="background:hsl(${h},55%,45%)">${esc(name.trim()[0] || "?").toUpperCase()}</span>`;
+  return `<span class="avatar ${cls}" style="background:${avatarColor(name)}">${esc(name.trim()[0] || "?").toUpperCase()}</span>`;
 }
+const avatarColor = (name) => {
+  let h = 0; for (const c of String(name || "?")) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return ["#243b63", "#334155", "#1d4ed8", "#475569", "#155e75"][h % 5];
+};
 const profileLink = (u) => `#/profile/${encodeURIComponent(u.username)}`;
 const emptyState = (ic, html) => `<div class="empty"><div class="empty-ic">${icon(ic)}</div>${html}</div>`;
 const pageHead = (title, sub = "") => `<div class="page-head"><span class="eyebrow">${esc(APP_NAME)}</span><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ""}</div>`;
@@ -791,7 +796,7 @@ async function loadSuggestions() {
 }
 function personCard(u, actions = "") {
   return `<div class="person-card">
-    <div class="person-cover" style="background:linear-gradient(120deg,hsl(${hueOf(u)},72%,52%),hsl(${(hueOf(u) + 70) % 360},78%,48%))"></div>
+    <div class="person-cover"></div>
     <div class="person-card-body">${avatarHtml(u, "card-ava")}
       <div class="name" onclick="location.hash='${profileLink(u)}'">${esc(u.displayName)}${aiBadge(u)}</div>
       <div class="meta">@${esc(u.username)}${u.isAi ? " · AI" : ""}</div>
@@ -1010,8 +1015,8 @@ function composerHtml() {
     </div>
     <div class="composer-actions">
       <button type="button" class="btn ghost composer-photo-btn" id="composer-photo-btn">${icon("image")}<span>Photo</span></button>
-      <button type="button" class="btn ghost composer-video-btn" id="composer-video-btn">${icon("play")}<span>Video</span></button>
-      <button type="button" class="btn ghost composer-feeling-btn" id="composer-feeling-btn"><span aria-hidden="true">😊</span><span>Feeling</span></button>
+      <button type="button" class="btn ghost composer-video-btn" id="composer-video-btn">${icon("video")}<span>Video</span></button>
+      <button type="button" class="btn ghost composer-feeling-btn" id="composer-feeling-btn">${icon("smile")}<span>Feeling</span></button>
       <input type="file" id="composer-photo" accept="image/*" hidden>
       <span class="composer-count" id="composer-count" aria-hidden="true"></span>
       <button type="button" class="btn composer-post-btn" id="composer-post" disabled>Post</button>
@@ -1347,8 +1352,7 @@ function creatorHandle(profileUrl) {
 function creatorAvatarHtml(r) {
   if (r.creatorAvatarUrl)
     return `<span class="avatar reel-creator-ava"><img src="${esc(r.creatorAvatarUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></span>`;
-  let h = 0; for (const c of r.creatorName) h = (h * 31 + c.charCodeAt(0)) % 360;
-  return `<span class="avatar reel-creator-ava" style="background:hsl(${h},55%,45%)">${esc(r.creatorName.trim()[0] || "?").toUpperCase()}</span>`;
+  return `<span class="avatar reel-creator-ava" style="background:${avatarColor(r.creatorName)}">${esc(r.creatorName.trim()[0] || "?").toUpperCase()}</span>`;
 }
 function reelPosterUrl(embedUrl) {
   // Instant poster hotlink, zero storage: thumbnail derived client-side.
@@ -2326,8 +2330,7 @@ function openAddReel() {
    a time, destroyed when scrolled away — sound can never mix. */
 function homePosterImg(r, cls) {
   const poster = reelPosterUrl(r.embedUrl);
-  const hue = hueOf({ displayName: r.creatorName });
-  return `<span class="${cls}" style="background:linear-gradient(160deg,hsl(${hue},62%,42%),hsl(${(hue + 70) % 360},68%,30%))">
+  return `<span class="${cls}">
     ${poster ? `<img src="${esc(poster)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src=this.src.replace('maxresdefault','hqdefault')}else this.remove()">` : `<span class="home-reel-initial" aria-hidden="true">${esc((r.caption || r.creatorName || "?").trim()[0] || "?").toUpperCase()}</span>`}
   </span>`;
 }
@@ -2657,9 +2660,9 @@ async function viewFeed(view) {
         <span class="story-media">${avatarHtml(me, "story-ava")}</span>
         <span class="story-plus">${icon("plus")}</span>
         <span class="sname">Your Story</span></div></div>` + composerHtml() +
+    `<div id="feedlist">${postSkeleton()}${postSkeleton()}</div>` +
     `<div id="home-reels">${homeShelfSkeleton()}</div>` +
-    `<div id="feedlist">${postSkeleton()}${postSkeleton()}</div>
-    <div style="text-align:center"><button class="btn gray" id="loadmore" hidden>Load more posts</button></div>`;
+    `<div style="text-align:center"><button class="btn gray" id="loadmore" hidden>Load more posts</button></div>`;
   wireComposer((post) => {
     const list = document.getElementById("feedlist");
     if (list.querySelector(".empty")) list.innerHTML = "";
@@ -2895,13 +2898,12 @@ async function viewProfile(view, username) {
     paintSeg(view);
     sub.classList.remove("sub-enter"); void sub.offsetWidth; sub.classList.add("sub-enter");
     if (t === "posts") {
-      sub.innerHTML = (rel.isMe ? composerHtml() : "") +
-        (photoPosts.length ? `<section class="card photo-grid-card">
+      sub.innerHTML = (photoPosts.length ? `<section class="card photo-grid-card">
             <div class="photo-grid-head"><h3>Photos</h3><span class="meta">${photoPosts.length} photo${photoPosts.length === 1 ? "" : "s"}</span></div>
             <div class="photo-grid">${photoPosts.slice(0, 9).map((p) =>
               `<button type="button" class="photo-cell" data-photo-post="${p.id}" aria-label="Open photo post">
                  <img src="${photoUrl(p.photoId)}" alt="Profile photo post" loading="lazy" decoding="async" fetchpriority="low"></button>`).join("")}</div>
-          </section>` : "") +
+          </section>` : "") + (rel.isMe ? composerHtml() : "") +
         `<div id="profileposts">${d.posts.length ? d.posts.map(postCard).join("") :
           `<div class="card">${emptyState("image", rel.isMe ? "No posts yet.<br>Share your first moment above" : "No posts yet.")}</div>`}</div>`;
       sub.querySelectorAll("[data-photo-post]").forEach((b) => b.onclick = () => {
@@ -3084,10 +3086,9 @@ async function viewNotifications(view) {
   unreadN = d.unread || 0; updateBadges();
   const text = { like: "liked your post", reaction: "reacted to your post", comment: "commented on your post", friend_request: "sent you a friend request",
     friend_accept: "accepted your friend request", follow: "started following you" };
-  const nEmoji = { like: "👍", reaction: "❤️", comment: "💬", friend_request: "👥", friend_accept: "🎉", follow: "➕" };
-  const nBg = { like: "linear-gradient(135deg,#1877f2,#0ea5e9)", reaction: "linear-gradient(135deg,#f33e58,#fb7185)",
-    comment: "linear-gradient(135deg,#10b981,#34d399)", friend_request: "linear-gradient(135deg,#1877f2,#6366f1)",
-    friend_accept: "linear-gradient(135deg,#f59e0b,#fbbf24)", follow: "linear-gradient(135deg,#8b5cf6,#6366f1)" };
+  const nIcon = { like: "like", reaction: "heart", comment: "comment", friend_request: "users", friend_accept: "check", follow: "plus" };
+  const nBg = { like: "#2563eb", reaction: "#dc2626", comment: "#15803d",
+    friend_request: "#2563eb", friend_accept: "#d97706", follow: "#0f1d38" };
   const target = (n) => (n.type === "like" || n.type === "reaction" || n.type === "comment") && n.entityId
     ? "#/post/" + encodeURIComponent(n.entityId) : profileLink(n.actor);
   let filter = "all";
@@ -3095,7 +3096,7 @@ async function viewNotifications(view) {
       <div class="notif fb-notif ntf-row ${n.isRead ? "" : "unread"}" style="--i:${Math.min(i, 12)}"
         data-notif-go="${esc(target(n))}" role="button" tabindex="0"
         aria-label="${esc(n.actor.displayName)} ${esc(text[n.type] || n.type)}${n.isRead ? "" : ", unread"}">
-        <span class="notif-ava fb-notif-ava ntf-ava">${avatarHtml(n.actor)}<span class="notif-emoji fb-notif-badge ntf-badge" style="background:${nBg[n.type] || nBg.like}">${nEmoji[n.type] || "🔔"}</span></span>
+        <span class="notif-ava fb-notif-ava ntf-ava">${avatarHtml(n.actor)}<span class="notif-emoji fb-notif-badge ntf-badge" style="background:${nBg[n.type] || nBg.like}">${icon(nIcon[n.type] || "bell")}</span></span>
         <div class="fb-notif-body ntf-body"><span class="fb-notif-text ntf-text"><b>${esc(n.actor.displayName)}</b>${aiBadge(n.actor)} ${esc(text[n.type] || n.type)}</span>
         <div class="fb-notif-time ntf-time ${n.isRead ? "" : "unread-time"}"><span class="ntf-clock">${icon("clock")}</span>${timeAgo(n.createdAt)}</div></div>
         ${n.isRead ? `<span class="ntf-chev" aria-hidden="true">›</span>` : `<span class="fb-unread-dot ntf-dot" aria-label="Unread"></span>`}</div>`;
@@ -3389,9 +3390,9 @@ async function viewChat(view, userId) {
         <input type="file" id="chat-photo" accept="image/*" hidden></label>
       <div class="chat-pill">
         <input id="chat-input" placeholder="Aa" maxlength="4000" autocomplete="off" aria-label="Message">
-        <button type="button" class="chat-emoji-btn" id="emoji-btn" aria-label="Emoji">😊</button>
+        <button type="button" class="chat-emoji-btn" id="emoji-btn" aria-label="Emoji">${icon("smile")}</button>
       </div>
-      <button class="chat-send" id="chat-send" type="submit" aria-label="Send like">👍</button>
+      <button class="chat-send" id="chat-send" type="submit" aria-label="Send like">${icon("like")}</button>
     </form></div>`;
   const box = document.getElementById("chat-msgs");
   const input = document.getElementById("chat-input");
@@ -3577,7 +3578,7 @@ async function viewChat(view, userId) {
   chatTimer = setInterval(() => poll().catch(() => {}), pollMs(2500, 5000));
   const paintSend = () => {
     const has = input.value.trim().length > 0;
-    sendBtn.innerHTML = has ? icon("send") : "👍";
+    sendBtn.innerHTML = has ? icon("send") : icon("like");
     sendBtn.setAttribute("aria-label", has ? "Send" : "Send like");
     sendBtn.classList.toggle("thumb", !has);
   };

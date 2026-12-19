@@ -315,3 +315,16 @@ pw_iterations stamp best-effort, session INSERT fail/hang hole signed
 stateless cookie fallback (password bodlale batil), schema marker match
 hole cold-isolate PRAGMA/index write nai, auth/health-e background AI
 seed nai, client auth 3 attempt backoff + 25s timeout. SW/assets v92.
+
+## Standard UI (v93)
+Owner: reference image standard, ager UI cartoon. Ekhon flat white
+surface, 1px thin border, chhoto radius (8-12px), gradient/shadow/
+glass/spring animation nai, Inter scale (Body 14, Title 20,
+Caption 12), Primary #2563eb / Navy #0f1d38 / Accent #ff7a1a.
+Icon stroke 1.7, Feeling/chat emoji control-er bodle SVG icon,
+avatar fallback muted navy/slate, cover/person/reel-thumb flat.
+Side-by-side (reference vs actual CSS render) miliye fix: mobile
+searchbox abar visible, Profile/Messages-e topbar nai (cover/title
+theke shuru), Home-e stories>composer>post (reels shelf feed-er
+niche), Profile-e Follow+Message+chhoto friend icon, Reels-e plain
+icon rail + dark bottom bar + full creator name. SW/assets v93.

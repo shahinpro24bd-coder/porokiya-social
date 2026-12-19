@@ -782,12 +782,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v72/assets v72",
+check("cache: shell no-cache, versioned code immutable + SW v73/assets v73",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v72") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=72"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v73") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=73"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1487,10 +1487,74 @@ check("threading UI guards (nested replies, Reply button, toggle, CSS)", (() => 
     appJs.includes("data-toggle-replies") && appJs.includes("comment-replies") &&
     css.includes(".comment-replies{") && css.includes(".comment-reply-btn{") &&
     srv.includes("aiReplyCount") && srv.includes("parent_id") &&
-    srv.includes('SCHEMA_VERSION = "72"');
+    srv.includes('SCHEMA_VERSION = "73"');
 })());
 r = await call("POST", "/api/ai/activity", { cookie: shahinCookie, body: {} });
 check("v70 activity idempotent (rerun adds 0 replies)", r.data.repliesAdded === 0, JSON.stringify(r.data));
+
+
+// --- v73: AI-AI friendships + rotating presence/activity ---
+r = await call("GET", "/api/users/ai.nusrat", { cookie: shahinCookie });
+check("AI profile friend count 20-50 AI friends + preview",
+  r.data.counts.friends >= 20 && r.data.counts.friends <= 55 &&
+  r.data.friendsPreview.length === 8 && r.data.friendsPreview.every((u) => u.isAi && u.avatarUrl),
+  JSON.stringify({ friends: r.data.counts.friends, preview: r.data.friendsPreview.map((u) => u.username) }));
+check("AI presence derived: online flag + lastSeenAt within 40h",
+  typeof r.data.user.online === "boolean" && r.data.user.lastSeenAt > Date.now() - 41 * 3600000 &&
+  r.data.user.lastSeenAt <= Date.now(), JSON.stringify(r.data.user));
+r = await call("GET", "/api/users/ai.arif/friends?limit=10&offset=0", { cookie: shahinCookie });
+const aiFriendsPage1 = r.data.users, aiFriendsTotal = r.data.total;
+const r2f = await call("GET", "/api/users/ai.arif/friends?limit=10&offset=10", { cookie: shahinCookie });
+check("AI friend list paginated: total 20-50, pages disjoint, all AI labeled",
+  aiFriendsTotal >= 20 && aiFriendsTotal <= 55 && aiFriendsPage1.length === 10 &&
+  r2f.data.users.length >= 10 &&
+  !aiFriendsPage1.some((u) => r2f.data.users.some((x) => x.id === u.id)) &&
+  [...aiFriendsPage1, ...r2f.data.users].every((u) => u.isAi && u.avatarUrl),
+  JSON.stringify({ total: aiFriendsTotal }));
+const mutual = await call("GET", `/api/users/${aiFriendsPage1[0].username}/friends?limit=50`, { cookie: shahinCookie });
+check("AI-AI friendship symmetric (friend lists back)",
+  mutual.data.users.some((u) => u.username === "ai.arif"),
+  JSON.stringify(mutual.data.users.map((u) => u.username)));
+for (const name of ["ai.shanto25", "ai.jhumur40", "ai.sumon100", "ai.jhumur200"]) {
+  const fr = await call("GET", `/api/users/${name}/friends?limit=5`, { cookie: shahinCookie });
+  check(`AI degree 20-50 for ${name}`, fr.data.total >= 20 && fr.data.total <= 50,
+    JSON.stringify({ name, total: fr.data.total }));
+}
+r = await call("POST", "/api/ai/daily", { cookie: shahinCookie, body: {} });
+check("AI social materialization sampled + active subset reported",
+  r.data.aiSocial && r.data.aiSocial.friendSources > 0 && r.data.aiSocial.friendSources <= 4000 &&
+  r.data.aiSocial.activeNow === 2000 && r.data.aiSocial.onlineNow > 1000,
+  JSON.stringify(r.data.aiSocial));
+const aiAiEdges = sqlite.prepare(
+  `SELECT COUNT(*) AS n FROM friendships f
+   JOIN users a ON a.id=f.requester_id JOIN users b ON b.id=f.addressee_id
+   WHERE f.status='accepted' AND a.is_ai=1 AND b.is_ai=1`).get();
+check("AI-AI friendship edges materialized progressively (sampled, not 1.4M)",
+  aiAiEdges.n > 100 && aiAiEdges.n < 200000, JSON.stringify(aiAiEdges));
+const aiNotifs73 = sqlite.prepare(
+  "SELECT COUNT(*) AS n FROM notifications n JOIN users u ON u.id=n.user_id WHERE u.is_ai=1").get();
+check("no notification flood to AI profiles", aiNotifs73.n === 0, JSON.stringify(aiNotifs73));
+const aiAiFollows = sqlite.prepare(
+  `SELECT COUNT(*) AS n FROM follows f
+   JOIN users a ON a.id=f.follower_id JOIN users b ON b.id=f.followee_id
+   WHERE a.is_ai=1 AND b.is_ai=1`).get();
+check("AI-AI follows among active subset", aiAiFollows.n > 0, JSON.stringify(aiAiFollows));
+const recentSeen = sqlite.prepare(
+  "SELECT COUNT(*) AS n FROM users WHERE is_ai=1 AND last_seen_at > ?").get(Date.now() - 2 * 3600000);
+check("presence materialized: sampled AI last_seen recent", recentSeen.n > 0, JSON.stringify(recentSeen));
+r = await call("GET", "/api/users/suggestions", { cookie: shahinCookie });
+check("suggestions/stories from hourly active AI (recent lastSeen)",
+  r.data.users.filter((u) => u.isAi).length >= 4 &&
+  r.data.users.filter((u) => u.isAi && u.lastSeenAt > Date.now() - 2 * 3600000).length >= 3,
+  JSON.stringify(r.data.users.map((u) => [u.username, u.online])));
+check("v73 guards: virtual graph + hourly rotation + friend sheet client", (() => {
+  const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
+  return srv.includes("aiFriendIndices") && srv.includes("aiActiveIndexAt") &&
+    srv.includes("AI_ACTIVE_PER_HOUR = 2000") && srv.includes("ensureAiSocial") &&
+    srv.includes("AI_FRIEND_MATERIALIZE_SOURCES = 4000") &&
+    appJs.includes('openFollowList(u, b.dataset.stat)') && appJs.includes('"Friends"') &&
+    appJs.includes("Active now");
+})());
 
 // --- v72 urgent: marker written but parent_id missing must self-heal ---
 for (const marker of ["70", "72"]) {
@@ -1514,7 +1578,7 @@ for (const marker of ["70", "72"]) {
   const cols = healDb.prepare("PRAGMA table_info(comments)").all().map((c) => c.name);
   const mark = healDb.prepare("SELECT value FROM app_meta WHERE key='schema_version'").get();
   check(`schema heal: marker=${marker} without parent_id -> request ok, column restored`,
-    hr.status === 200 && cols.includes("parent_id") && mark.value === "72",
+    hr.status === 200 && cols.includes("parent_id") && mark.value === "73",
     `status=${hr.status} cols=${cols} marker=${mark && mark.value}`);
   healDb.close();
 }

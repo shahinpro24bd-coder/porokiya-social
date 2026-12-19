@@ -737,7 +737,8 @@ function personCard(u, actions = "") {
 async function openFollowList(u, kind) {
   let offset = 0; const limit = 30;
   const wrap = document.createElement("div"); wrap.className = "fb-backdrop";
-  wrap.innerHTML = `<div class="fb-sheet" role="dialog" aria-label="${kind}"><div class="sheet-head"><h3>${kind === "followers" ? "Followers" : "Following"}</h3><p data-total>Loading…</p></div><div data-list></div><button type="button" class="btn" data-more hidden>Load more</button><button type="button" class="btn ghost" data-close>Close</button></div>`;
+  const title = kind === "followers" ? "Followers" : kind === "friends" ? "Friends" : "Following";
+  wrap.innerHTML = `<div class="fb-sheet" role="dialog" aria-label="${kind}"><div class="sheet-head"><h3>${title}</h3><p data-total>Loading…</p></div><div data-list></div><button type="button" class="btn" data-more hidden>Load more</button><button type="button" class="btn ghost" data-close>Close</button></div>`;
   document.body.appendChild(wrap);
   const close = () => wrap.remove();
   wrap.querySelector("[data-close]").onclick = close;
@@ -754,9 +755,9 @@ async function openFollowList(u, kind) {
   try { await load(); } catch (e) { toast(e.message); }
 }
 function personRow(u, actions = "") {
-  return `<div class="person">${avatarHtml(u)}<div class="who">
+  return `<div class="person"><span class="ava-wrap">${avatarHtml(u)}${u.online ? '<span class="online-dot" aria-label="Active now"></span>' : ""}</span><div class="who">
     <div class="name" onclick="location.hash='${profileLink(u)}'">${esc(u.displayName)}${aiBadge(u)}</div>
-    <div class="meta">@${esc(u.username)}${u.isAi ? " · AI" : ""}</div></div>${actions}</div>`;
+    <div class="meta">@${esc(u.username)}${u.online ? " · Active now" : u.isAi ? " · AI" : ""}</div></div>${actions}</div>`;
 }
 
 /* ---------- posts ---------- */
@@ -2825,9 +2826,7 @@ async function viewProfile(view, username) {
   view.querySelectorAll("[data-stat]").forEach((b) => (b.onclick = () => {
     if (b.dataset.stat === "posts") showSub("posts");
     else if (b.dataset.stat === "videos") showSub("videos");
-    else if (b.dataset.stat === "followers" || b.dataset.stat === "following") openFollowList(u, b.dataset.stat);
-    else if (rel.isMe) location.hash = "#/friends";
-    else showSub("about");
+    else if (b.dataset.stat === "followers" || b.dataset.stat === "following" || b.dataset.stat === "friends") openFollowList(u, b.dataset.stat);
   }));
   showSub("posts");
   // Facebook-style photo actions on the hero

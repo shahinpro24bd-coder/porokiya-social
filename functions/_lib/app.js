@@ -70,14 +70,22 @@ async function verifyPassword(user, password) {
   }
   return { ok: false, iterations: null, stamp: false };
 }
-const publicUser = (u) => u && ({
-  id: u.id, username: u.username, displayName: u.display_name, bio: u.bio || "",
-  avatarPhotoId: u.avatar_photo_id || null, coverPhotoId: u.cover_photo_id || null,
-  isAdmin: !!u.is_admin, isAi: !!u.is_ai,
-  avatarUrl: avatarUrlFor(u.username, u.is_ai, u.avatar_url), coverUrl: u.cover_url || null,
-  createdAt: u.created_at,
-  online: !!(u.last_seen_at && now() - u.last_seen_at < 120000),
-});
+const publicUser = (u) => {
+  if (!u) return u;
+  // AI presence is derived from the hourly rotating active subset (v73),
+  // so it is always fresh even before the sampled DB materialization
+  // reaches a row; real users use their real heartbeat.
+  const pres = u.is_ai ? aiPresenceForUsername(u.username) : null;
+  return {
+    id: u.id, username: u.username, displayName: u.display_name, bio: u.bio || "",
+    avatarPhotoId: u.avatar_photo_id || null, coverPhotoId: u.cover_photo_id || null,
+    isAdmin: !!u.is_admin, isAi: !!u.is_ai,
+    avatarUrl: avatarUrlFor(u.username, u.is_ai, u.avatar_url), coverUrl: u.cover_url || null,
+    createdAt: u.created_at,
+    online: pres ? pres.online : !!(u.last_seen_at && now() - u.last_seen_at < 120000),
+    lastSeenAt: pres ? pres.lastSeenAt : (u.last_seen_at || null),
+  };
+};
 const clean = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
 async function rateLimit(env, key, limit, windowSec) {
@@ -772,6 +780,156 @@ async function ensureAiFollowOwner(env, { throttle = false, chunk = AI_SEED_CHUN
   aiFollowCache.count = end;
   return end;
 }
+
+// ---- AI-AI friendships + rotating presence/activity (v73) ----
+// Owner: "AI eke oporer friend list-e thakbe, sobai active rakho."
+// Friend graph is DETERMINISTIC + VIRTUAL for all 80,000 AI: blocks of
+// 200, circulant offsets on a permuted order (stride 73) => every AI has
+// exactly 20-50 AI friends (even degree by block), symmetric (if A lists
+// B, B lists A), mixed boy/girl, O(degree) to compute, ZERO storage.
+// Materializing all ~1.4M edges would eat D1 storage/write quota, so
+// only a SAMPLE is written to friendships progressively (first 4,000
+// source profiles, chunked triggers, ~70k rows max); friend-list/profile
+// responses merge virtual + stored, so every AI shows its full list
+// immediately. No notifications are ever created for AI-AI edges.
+const AI_FRIEND_MATERIALIZE_SOURCES = 4000;
+function aiIndexForUsername(username) {
+  const m = /^ai\.([a-z]+?)(\d*)$/.exec(String(username || ""));
+  if (!m) return null;
+  const latin = m[1], num = m[2] ? parseInt(m[2], 10) : null;
+  for (const [gender, firsts] of [["boy", AI_BOY_FIRST], ["girl", AI_GIRL_FIRST]]) {
+    const pos = firsts.findIndex(([l]) => l === latin);
+    if (pos < 0) continue;
+    const i = num === null ? pos : num - 1;
+    if (i < 0 || i >= 40000) return null;
+    return i * 2 + (gender === "girl" ? 1 : 0);
+  }
+  return null;
+}
+function aiFriendDegree(index) {
+  const block = Math.floor(index / 200);
+  return 2 * (10 + (seedHash("ai-friends-block:" + block) % 16)); // 20..50
+}
+function aiFriendIndices(index) {
+  const blockStart = Math.floor(index / 200) * 200;
+  const pos = index - blockStart;
+  const p = (pos * 137) % 200; // inverse of stride 73 (mod 200)
+  const half = aiFriendDegree(index) / 2;
+  const out = [];
+  for (let d = 1; d <= half; d++) {
+    out.push(blockStart + (((p + d) % 200) * 73) % 200);
+    out.push(blockStart + (((p - d + 200) % 200) * 73) % 200);
+  }
+  return out;
+}
+// Rotating active subset: 2,000 AI are "active" each hour, a DIFFERENT
+// subset every hour (stride permutation rank), full 80k cycle in 40h.
+// ~2/3 of the active subset shows online; the rest was seen minutes ago;
+// everyone else was seen within the last ~40h. Derived, zero storage.
+const AI_ACTIVE_PER_HOUR = 2000;
+function aiActiveIndexAt(slot, hourNo) {
+  const rank = ((hourNo * AI_ACTIVE_PER_HOUR + slot) % AI_TOTAL + AI_TOTAL) % AI_TOTAL;
+  return (rank * 17679) % AI_TOTAL; // inverse of 7919 (mod 80000)
+}
+function aiPresence(index, t = now()) {
+  const hourNo = Math.floor(t / 3600000);
+  const rank = (index * 7919) % AI_TOTAL;
+  const delta = ((rank - hourNo * AI_ACTIVE_PER_HOUR) % AI_TOTAL + AI_TOTAL) % AI_TOTAL;
+  const active = delta < AI_ACTIVE_PER_HOUR;
+  const h = seedHash("ai-presence:" + index + ":" + hourNo);
+  const online = active && h % 3 !== 0;
+  const lastSeenAt = online ? t - (h % 110000)
+    : active ? t - (3 + (h % 52)) * 60000
+    : t - (2 + (h % 38)) * 3600000 - (h % 3600000);
+  return { active, online, lastSeenAt };
+}
+function aiPresenceForUsername(username) {
+  const index = aiIndexForUsername(username);
+  return index === null ? null : aiPresence(index);
+}
+function aiPublicProfile(index) {
+  const a = aiProfileAt(index), pres = aiPresence(index);
+  return { id: a.id, username: a.username, displayName: a.name, bio: "",
+    avatarPhotoId: null, coverPhotoId: null, isAdmin: false, isAi: true,
+    avatarUrl: a.avatar, coverUrl: a.cover, createdAt: Date.UTC(2026, 0, 1) + index * 60000,
+    online: pres.online, lastSeenAt: pres.lastSeenAt };
+}
+// Progressive sampled materialization + presence/follow activity.
+// Bounded per trigger: <=100 friend sources (~1,750 edges), 500 presence
+// updates, 200 AI-AI follows. Throttled background triggers use smaller
+// chunks. Cursor in app_meta; idempotent INSERT OR IGNORE throughout.
+let aiSocialCache = { at: 0, hour: -1, cursor: null };
+async function ensureAiSocial(env, { throttle = false, chunk = 100 } = {}) {
+  const t = now(), hourNo = Math.floor(t / 3600000);
+  if (throttle && t - aiSocialCache.at < 60000)
+    return { friendSources: aiSocialCache.cursor || 0, throttled: true, activeNow: AI_ACTIVE_PER_HOUR };
+  aiSocialCache.at = t;
+  const seeded = await seedAiProfiles(env, { throttle: true });
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)").run();
+  if (aiSocialCache.cursor === null) {
+    const row = await env.DB.prepare("SELECT value FROM app_meta WHERE key='ai_friend_cursor'").first();
+    aiSocialCache.cursor = Math.min(AI_FRIEND_MATERIALIZE_SOURCES, parseInt(row && row.value, 10) || 0);
+  }
+  const cursor = aiSocialCache.cursor;
+  const end = Math.min(AI_FRIEND_MATERIALIZE_SOURCES, seeded, cursor + chunk);
+  let friendEdges = 0;
+  if (end > cursor) {
+    const stmts = [];
+    let rows = [];
+    const flush = () => {
+      if (!rows.length) return;
+      stmts.push(env.DB.prepare(
+        `INSERT OR IGNORE INTO friendships(requester_id,addressee_id,status,created_at) VALUES ${rows.join(",")}`));
+      rows = [];
+    };
+    for (let index = cursor; index < end; index++) {
+      const a = aiProfileAt(index);
+      for (const n of aiFriendIndices(index)) {
+        if (n <= index) continue; // canonical pair once (symmetric graph)
+        rows.push(`(${sqlLit(a.id)},${sqlLit(aiProfileAt(n).id)},'accepted',${t - (index % 5000) * 60000})`);
+        friendEdges++;
+        if (rows.length >= 500) flush();
+      }
+    }
+    flush();
+    for (let i = 0; i < stmts.length; i += 8) await env.DB.batch(stmts.slice(i, i + 8));
+    aiSocialCache.cursor = end;
+    await env.DB.prepare(
+      "INSERT INTO app_meta(key,value) VALUES('ai_friend_cursor',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+      .bind(String(end)).run();
+  }
+  // Presence + AI-AI follows: once per hour per isolate (explicit calls
+  // after the hour rolls over do the new subset; reruns same hour skip).
+  let presenceUpdated = 0, aiFollows = 0;
+  if (aiSocialCache.hour !== hourNo) {
+    // Only mark the hour done once enough of the active subset is seeded;
+    // early triggers (seed still filling) retry on the next call instead
+    // of skipping presence/follows for the whole hour.
+    const activeIdx = Array.from({ length: 500 }, (_, k) => aiActiveIndexAt(k * 4, hourNo))
+      .filter((i) => i < seeded);
+    if (activeIdx.length) {
+      const stmts = activeIdx.map((i) => env.DB.prepare(
+        "UPDATE users SET last_seen_at=? WHERE id=?")
+        .bind(aiPresence(i, t).lastSeenAt, aiProfileAt(i).id));
+      for (let i = 0; i < stmts.length; i += 100) await env.DB.batch(stmts.slice(i, i + 100));
+      presenceUpdated = activeIdx.length;
+    }
+    const rows = [];
+    for (let k = 0; k < 2000 && rows.length < 200; k += 10) {
+      const a = aiActiveIndexAt(k, hourNo), b = aiActiveIndexAt((k + 37) % 2000, hourNo);
+      if (a < seeded && b < seeded && a !== b) {
+        rows.push(`(${sqlLit(aiProfileAt(a).id)},${sqlLit(aiProfileAt(b).id)},${t - (k % 50) * 60000})`);
+        aiFollows++;
+      }
+    }
+    if (rows.length) await env.DB.prepare(
+      `INSERT OR IGNORE INTO follows(follower_id,followee_id,created_at) VALUES ${rows.join(",")}`).run();
+    if (presenceUpdated >= 400) aiSocialCache.hour = hourNo;
+  }
+  return { friendSources: aiSocialCache.cursor, friendEdgesAttempted: friendEdges,
+    activeNow: AI_ACTIVE_PER_HOUR, onlineNow: Math.round(AI_ACTIVE_PER_HOUR * 2 / 3),
+    presenceUpdated, aiFollowsAttempted: aiFollows, aiSeeded: seeded };
+}
 // Dhaka (UTC+6, no DST) calendar day key + start instant.
 function dhakaDay(t = now()) {
   const d = new Date(t + 6 * 3600000);
@@ -816,28 +974,42 @@ function aiDailyPost(a, dayKey) {
   return { text, photoUrl: withPhoto ? `https://picsum.photos/seed/dnj-${a.username}-${dayKey}/720/720` : null };
 }
 // Rotating subset: 100 of 80,000 AI profiles post each Dhaka day (50 boy /
-// 50 girl, full cycle every 800 days), idempotent deterministic ids.
+// 50 girl), drawn hourly from the active subset, idempotent deterministic ids.
 // Authors are drawn only from the already-seeded index range (FK-safe
 // while progressive seeding is still filling).
 let aiDailyCache = { day: "", total: 0, at: 0 };
 async function ensureAiDailyPosts(env, opts = {}) {
   const { key, start } = dhakaDay();
-  if (opts.throttle && aiDailyCache.day === key && aiDailyCache.total >= AI_DAILY_POSTS &&
+  // v73 hourly rotation: throttled (feed) triggers only create the share
+  // due by this Dhaka hour, authored by THIS hour's active subset — a
+  // different set of AI is visibly active every hour, still 100/day total
+  // (50 boy / 50 girl). Explicit /api/ai/daily creates the full day.
+  const dhakaHour = new Date(now() + 6 * 3600000).getUTCHours();
+  const due = opts.throttle ? Math.min(AI_DAILY_POSTS, Math.ceil((dhakaHour + 1) * AI_DAILY_POSTS / 24)) : AI_DAILY_POSTS;
+  if (opts.throttle && aiDailyCache.day === key && aiDailyCache.total >= due &&
       now() - aiDailyCache.at < 600000)
     return { day: key, created: 0, total: aiDailyCache.total, aiSeeded: aiSeedCache.count, throttled: true };
   const seeded = await seedAiProfiles(env, opts);
   await refreshAiAvatars(env, opts);
   const done = await env.DB.prepare("SELECT COUNT(*) AS n FROM posts WHERE ai_day=?").bind(key).first();
-  if (done && done.n >= AI_DAILY_POSTS) {
+  if (done && done.n >= due) {
     aiDailyCache = { day: key, total: done.n, at: now() };
     return { day: key, created: 0, total: done.n, aiSeeded: seeded };
   }
-  const pool = Math.max(AI_DAILY_POSTS, seeded - (seeded % 2));
+  // Stable author pool (first 4,000 = first seed chunk): subset must not
+  // change as progressive seeding grows, or hourly + explicit triggers
+  // would create >100 posts/day with different authors.
+  const pool = Math.max(AI_DAILY_POSTS, Math.min(4000, seeded - (seeded % 2)));
   const dayNo = Math.floor(start / 86400000);
-  const offset = ((dayNo * AI_DAILY_POSTS) % pool + pool) % pool;
-  const subset = Array.from({ length: AI_DAILY_POSTS }, (_, i) => aiProfileAt((offset + i) % pool));
+  const subset = Array.from({ length: AI_DAILY_POSTS }, (_, i) => {
+    const slotHour = Math.floor(i * 24 / AI_DAILY_POSTS);
+    const hourNo = Math.floor((start + slotHour * 3600000) / 3600000);
+    let index = aiActiveIndexAt((i * 37 + dayNo * 13) % AI_ACTIVE_PER_HOUR, hourNo) % pool;
+    if (index % 2 !== i % 2) index = (index + 1) % pool; // exact 50/50
+    return aiProfileAt(index);
+  });
   const t = now();
-  const stmts = subset.map((a, i) => {
+  const stmts = subset.slice(0, due).map((a, i) => {
     const post = aiDailyPost(a, key);
     const slot = start + ((i * 53) % (20 * 60)) * 60000; // spread through the day
     const created = Math.min(slot, t - (AI_DAILY_POSTS - i) * 1000);
@@ -1797,7 +1969,7 @@ const SCHEMA = [
  "CREATE INDEX IF NOT EXISTS idx_reel_comments_reel ON reel_comments(reel_id, created_at ASC)"
 ];
 let schemaDone = false;
-const SCHEMA_VERSION = "72";
+const SCHEMA_VERSION = "73";
 // Columns added after launch. NEVER trust the marker alone: a previous
 // deploy wrote marker 70 while comments.parent_id was still missing on
 // the live DB (ALTER errors were swallowed), so every comment query
@@ -1876,7 +2048,7 @@ async function ensureSchema(env) {
        PRIMARY KEY (user_id, ai_id))`).run(); } catch {}
   try { await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_users_is_ai ON users(is_ai, username)").run(); } catch {}
   try { await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_users_display_name ON users(display_name)").run(); } catch {}
-  try { await seedAiProfiles(env); await refreshAiAvatars(env); await ensureAiFollowOwner(env); } catch {}
+  try { await seedAiProfiles(env); await refreshAiAvatars(env); await ensureAiFollowOwner(env); await ensureAiSocial(env); } catch {}
   // Owner swap back: YouTube reels in, Facebook out (one-time, idempotent).
   try {
     const admin = await env.DB.prepare("SELECT id FROM users WHERE is_admin=1 LIMIT 1").first();
@@ -1918,12 +2090,16 @@ export async function handleRequest(req, env, ctx) {
   }
   try {
     await ensureSchema(env);
-    if (aiSeedCache.count < AI_TOTAL || aiFollowCache.count < AI_FOLLOW_TOTAL || !aiAvatarCache.done)
-      background(ctx, (async () => {
+    background(ctx, (async () => {
+      if (aiSeedCache.count < AI_TOTAL || aiFollowCache.count < AI_FOLLOW_TOTAL || !aiAvatarCache.done) {
         await seedAiProfiles(env, { throttle: true, chunk: 1000 });
         await refreshAiAvatars(env, { throttle: true, chunk: 1000 });
         await ensureAiFollowOwner(env, { throttle: true, chunk: 1000 });
-      })());
+      }
+      // AI-AI friendships/presence keep filling/rotating in background
+      // (throttled 60s, small chunk) — never blocks the response.
+      await ensureAiSocial(env, { throttle: true, chunk: 25 });
+    })());
     return await route(req, env, url, method, seg.slice(1), ctx);
   }
   catch (e) { console.error("dnjbook-api-error", e && e.stack || e); return json({ error: "Server error, please try again", detail: String((e && e.message) || e).slice(0, 200) }, 500); }
@@ -2059,11 +2235,13 @@ async function route(req, env, url, method, seg, ctx) {
   if ((method === "POST" || method === "GET") && seg.join("/") === "ai/daily") {
     const r = await ensureAiDailyPosts(env);
     const aiFollowers = await ensureAiFollowOwner(env);
-    return json({ ok: true, ...r, aiProfiles: AI_TOTAL, aiFollowers });
+    const aiSocial = await ensureAiSocial(env);
+    return json({ ok: true, ...r, aiProfiles: AI_TOTAL, aiFollowers, aiSocial });
   }
   if ((method === "POST" || method === "GET") && seg.join("/") === "ai/activity") {
     const r = await ensureAiActivity(env);
-    return json({ ok: true, ...r, aiProfiles: AI_TOTAL });
+    const aiSocial = await ensureAiSocial(env);
+    return json({ ok: true, ...r, aiProfiles: AI_TOTAL, aiSocial });
   }
   if (method === "POST" && seg.join("/") === "ai/friend-request/next") {
     if (me.is_ai) return err(403, "AI profiles cannot receive this");
@@ -2107,6 +2285,7 @@ async function route(req, env, url, method, seg, ctx) {
     // feed latency is now just the feed query itself.
     background(ctx, (async () => {
       await ensureAiDailyPosts(env, { throttle: true });
+      await ensureAiSocial(env, { throttle: true, chunk: 25 });
       await ensureAiActivity(env, { throttle: true, throttleMs: 300000 });
     })());
     const limit = Math.min(30, Math.max(1, parseInt(url.searchParams.get("limit") || "20", 10) || 20));
@@ -2234,10 +2413,12 @@ async function route(req, env, url, method, seg, ctx) {
     const dayNo = Math.floor(dhakaDay().start / 86400000);
     const seeded = await aiSeededCount(env);
     const aiPool = Math.max(8, seeded);
-    const aiOffset = ((dayNo * 8 + seedHash(me.id) % 97) % aiPool + aiPool) % aiPool;
-    // Direct id lookups (PK) for the rotating window — no OFFSET scan
-    // over 80,000 AI rows on every app open.
-    const aiIds = Array.from({ length: 8 }, (_, k) => aiProfileAt((aiOffset + k) % aiPool).id);
+    // Hourly rotation (v73): suggestions/stories show THIS hour's active
+    // AI subset — different faces every hour, many online. Direct id
+    // lookups (PK), no OFFSET scan over 80,000 AI rows.
+    const hourNo = Math.floor(now() / 3600000);
+    const aiIds = Array.from({ length: 8 }, (_, k) =>
+      aiProfileAt(aiActiveIndexAt((seedHash(me.id) % 500 + k * 251) % AI_ACTIVE_PER_HOUR, hourNo) % aiPool).id);
     const ai = (await db.prepare(
       `SELECT * FROM users WHERE id IN (${aiIds.map(() => "?").join(",")})`).bind(...aiIds).all()).results;
     const rows = [...real, ...ai]
@@ -2267,6 +2448,30 @@ async function route(req, env, url, method, seg, ctx) {
        WHERE f.${col}=? ORDER BY f.created_at DESC LIMIT ? OFFSET ?`).bind(u.id, limit, offset).all()).results;
     return json({ users: rows.map(publicUser), total: total ? total.n : 0, limit, offset });
   }
+  if (method === "GET" && seg[0] === "users" && seg[1] && seg[2] === "friends") {
+    // Paginated friend list. For AI profiles this merges the deterministic
+    // virtual AI-AI graph (20-50 friends, zero storage) with stored
+    // friendships (materialized sample + real friends), deduped.
+    const u = await db.prepare("SELECT * FROM users WHERE id=? OR username = ? COLLATE NOCASE").bind(seg[1], seg[1]).first();
+    if (!u) return err(404, "User not found");
+    const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get("limit") || "30", 10) || 30));
+    const offset = Math.max(0, parseInt(url.searchParams.get("offset") || "0", 10) || 0);
+    const stored = (await db.prepare(
+      `SELECT u.* FROM friendships f JOIN users u
+         ON u.id = CASE WHEN f.requester_id=? THEN f.addressee_id ELSE f.requester_id END
+       WHERE f.status='accepted' AND (f.requester_id=? OR f.addressee_id=?)
+       ORDER BY u.display_name ASC`).bind(u.id, u.id, u.id).all()).results;
+    let merged = stored.map(publicUser);
+    if (u.is_ai) {
+      const idx = aiIndexForUsername(u.username);
+      if (idx !== null) {
+        const virtual = aiFriendIndices(idx).map(aiPublicProfile);
+        const virtualIds = new Set(virtual.map((x) => x.id));
+        merged = [...virtual, ...merged.filter((x) => !virtualIds.has(x.id))];
+      }
+    }
+    return json({ users: merged.slice(offset, offset + limit), total: merged.length, limit, offset });
+  }
   if (method === "GET" && seg[0] === "users" && seg[1]) {
     const u = await db.prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE").bind(seg[1]).first();
     if (!u) return err(404, "User not found");
@@ -2285,10 +2490,23 @@ async function route(req, env, url, method, seg, ctx) {
       `SELECT u.* FROM friendships f JOIN users u
          ON u.id = CASE WHEN f.requester_id=? THEN f.addressee_id ELSE f.requester_id END
        WHERE f.status='accepted' AND (f.requester_id=? OR f.addressee_id=?)
-       ORDER BY u.display_name ASC LIMIT 8`).bind(u.id, u.id, u.id).all()).results;
+       ORDER BY u.display_name ASC LIMIT 60`).bind(u.id, u.id, u.id).all()).results;
+    // AI profile: friend count/preview include the virtual AI-AI graph
+    // (20-50), deduped against stored/materialized edges.
+    let friendsPreview = friendRows.map(publicUser);
+    if (u.is_ai) {
+      const idx = aiIndexForUsername(u.username);
+      if (idx !== null) {
+        const virtual = aiFriendIndices(idx).map(aiPublicProfile);
+        const virtualIds = new Set(virtual.map((x) => x.id));
+        const extra = friendsPreview.filter((x) => !virtualIds.has(x.id));
+        counts.friends = virtual.length + extra.length;
+        friendsPreview = [...virtual, ...extra].slice(0, 8);
+      }
+    } else friendsPreview = friendsPreview.slice(0, 8);
     return json({ user: publicUser(u), posts: posts.map(shapePost), counts,
       videoCount: counts.videos || 0,
-      friendsPreview: friendRows.map(publicUser),
+      friendsPreview,
       relationship: { isMe: u.id === me.id, following: !!following,
         friendStatus: !friendRow ? "none" : friendRow.status === "accepted" ? "friends"
           : friendRow.requester_id === me.id ? "outgoing" : "incoming" } });
@@ -2418,7 +2636,7 @@ async function route(req, env, url, method, seg, ctx) {
          SELECT 1 FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id))
        ORDER BY last_at DESC LIMIT 50`)
       .bind(me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id).all()).results;
-    return json({ conversations: rows.map((r) => ({ user: { id: r.id, username: r.username, displayName: r.display_name, avatarPhotoId: r.avatar_photo_id || null, isAi: !!r.is_ai, avatarUrl: avatarUrlFor(r.username, r.is_ai, r.avatar_url), online: !!r.is_ai || !!(r.last_seen_at && now() - r.last_seen_at < 120000) },
+    return json({ conversations: rows.map((r) => ({ user: { id: r.id, username: r.username, displayName: r.display_name, avatarPhotoId: r.avatar_photo_id || null, isAi: !!r.is_ai, avatarUrl: avatarUrlFor(r.username, r.is_ai, r.avatar_url), online: r.is_ai ? !!(aiPresenceForUsername(r.username) || {}).online : !!(r.last_seen_at && now() - r.last_seen_at < 120000) },
       lastBody: r.last_unsent ? "" : r.last_body, lastPhoto: !!r.last_photo && !r.last_unsent,
       lastUnsent: !!r.last_unsent, lastFromMe: r.last_sender === me.id,
       lastAt: r.last_at, unread: r.unread, muted: !!r.muted, archived: !!r.archived,

@@ -2966,15 +2966,23 @@ const MIGRATED_COLUMNS = [
 async function ensureColumns(env) {
   const tables = [...new Set(MIGRATED_COLUMNS.map(([t]) => t))];
   const shape = {};
-  for (const t of tables) {
+  // v86 cold-start: PRAGMAs in parallel (was 5 sequential round trips on
+  // every cold isolate, delaying /api/me + /api/reels first paint).
+  await Promise.all(tables.map(async (t) => {
     const rows = (await env.DB.prepare(`PRAGMA table_info(${t})`).all()).results;
     shape[t] = new Set(rows.map((r) => r.name));
-  }
+  }));
+  let altered = false;
   for (const [table, column, ddl] of MIGRATED_COLUMNS) {
     if (shape[table].size && !shape[table].has(column)) {
       await env.DB.prepare(ddl).run();
       shape[table].add(column);
+      altered = true;
     }
+  }
+  if (!altered) {
+    try { await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_comments_parent ON comments(parent_id, created_at ASC)").run(); } catch {}
+    return;
   }
   // Verify against the real shape again; fail loudly (and retry next
   // request, schemaDone stays false) instead of marking a broken DB done.

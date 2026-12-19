@@ -1,11 +1,15 @@
 // dnjbook service worker: app-shell cache only.
 // API/auth/photo responses are NEVER cached — accounts and data always load live.
-const CACHE = "dnjbook-shell-v85";
-const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/config.js",
+const CACHE = "dnjbook-shell-v86";
+const SHELL = ["/", "/index.html", "/styles.css?v=86", "/app.js?v=86", "/config.js?v=86",
   "/manifest.webmanifest", "/offline.html", "/logo.svg", "/logo-mark.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
+  // Resilient install: one failed asset must not kill the whole SW
+  // (addAll is all-or-nothing — that left phones with a stale/no shell).
+  e.waitUntil(caches.open(CACHE)
+    .then((c) => Promise.allSettled(SHELL.map((u) => c.add(new Request(u, { cache: "reload" })))))
+    .then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys()
@@ -52,7 +56,8 @@ self.addEventListener("fetch", (e) => {
   }
   if (e.request.method !== "GET" || url.pathname.startsWith("/api/")) return; // network only
   if (e.request.mode === "navigate") {
-    e.respondWith(fetch(e.request.url, { cache: "no-cache", credentials: "same-origin" }).catch(() => caches.match("/offline.html")));
+    e.respondWith(fetch(e.request.url, { cache: "no-cache", credentials: "same-origin" })
+      .catch(async () => (await caches.match("/index.html")) || (await caches.match("/")) || caches.match("/offline.html")));
     return;
   }
   // Versioned assets (?v=65) are immutable: cache-first, instant open.

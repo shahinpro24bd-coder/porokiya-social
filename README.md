@@ -186,3 +186,21 @@ fixed. Close friend-er moja gali ar sorry-te seen/block na.
 - Inbox-er prottek chat row-te sobsomoy visible 🗑️ **Delete chat** button, chat header-eo same button, ar chat options sheet-eo "Delete chat" item. Confirm sheet age ashe ("Delete chat with …?").
 - Delete sudhu **amar side** theke puro conversation remove kore (onno side-e history thakei). Inbox list in-place update hoy, flash/rerender na, unread badge recount hoy.
 - Notun message ashle chat list-e abar ashbe, sudhu delete-er porer message niye.
+
+## Reliable boot + guest videos (v86)
+- First paint is never blank: `index.html` ships an inline boot splash
+  (logo + spinner) inside `#app`, with a 12s watchdog that offers Reload
+  if the app has not painted. `renderAuth`/`shell`/`guestShell` clear it.
+- Every `api()` call times out (15s default, `/api/me` 10s + one retry) —
+  a hung request used to leave the app blank forever ("app open hoy na").
+- Guest reels: `loadHomeReels` retries 3x; on failure it shows
+  error + Retry, and "No videos yet" appears ONLY when the API really
+  returned an empty pool (a transient failure used to fake-empty it).
+  Reels tab fetch also retries once.
+- Service worker install is resilient (`Promise.allSettled`, one failed
+  asset cannot kill the SW) and navigation falls back to the cached
+  shell before `offline.html`.
+- Server cold start: schema PRAGMAs run in parallel and re-verify is
+  skipped when nothing was altered. Schema marker intentionally stays
+  **85** so deploy does not trigger a full schema/seed pass on the
+  first request.

@@ -23,12 +23,37 @@
 <link rel="dns-prefetch" href="https://www.tiktok.com">
 <link rel="preconnect" href="https://images.pexels.com">
 <link rel="preconnect" href="https://picsum.photos">
-<link rel="stylesheet" href="/styles.css?v=85">
+<style>
+#boot-splash{min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1877f2;background:#f0f2f5}
+html[data-theme="dark"] #boot-splash{background:#0b1220}
+#boot-splash img{width:72px;height:72px}
+#boot-splash .boot-name{font-size:30px;font-weight:800;color:#111}
+html[data-theme="dark"] #boot-splash .boot-name{color:#fff}
+#boot-splash .boot-name b{color:#1877f2}
+#boot-splash .boot-spin{width:34px;height:34px;border-radius:50%;border:4px solid rgba(24,119,242,.25);border-top-color:#1877f2;animation:bootspin .8s linear infinite}
+@keyframes bootspin{to{transform:rotate(360deg)}}
+#boot-splash .boot-msg{font-size:14px;color:#65676b;text-align:center;padding:0 24px}
+#boot-splash button{display:none;background:#1877f2;color:#fff;border:0;border-radius:10px;padding:12px 26px;font-size:16px;font-weight:700}
+</style>
+<link rel="stylesheet" href="/styles.css?v=86">
 </head>
 <body>
-<div id="app"></div>
+<div id="app"><div id="boot-splash" role="status" aria-label="dnjbook loading">
+<img src="/logo-mark.svg" alt=""><div class="boot-name">dnj<b>book</b></div>
+<div class="boot-spin" aria-hidden="true"></div>
+<div class="boot-msg" id="boot-msg">Loading…</div>
+<button type="button" id="boot-reload" onclick="location.reload()">Reload</button>
+</div></div>
+<script>
+window.__dnjBootTimer=setTimeout(function(){
+  if(window.__dnjBooted)return;
+  var m=document.getElementById("boot-msg"),b=document.getElementById("boot-reload");
+  if(m)m.textContent="Net slow mone hocche. Ektu wait koro, na hole Reload dao.";
+  if(b)b.style.display="block";
+},12000);
+</script>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="/config.js?v=85"></script>
-<script src="/app.js?v=85"></script>
+<script src="/config.js?v=86"></script>
+<script src="/app.js?v=86"></script>
 </body>
 </html>

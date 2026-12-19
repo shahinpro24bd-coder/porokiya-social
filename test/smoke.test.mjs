@@ -782,12 +782,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v85/assets v85",
+check("cache: shell no-cache, versioned code immutable + SW v86/assets v86",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v85") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=85"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v86") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=86"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -2175,6 +2175,37 @@ for (const marker of ["70", "72"]) {
     `status=${hr.status} cols=${cols} marker=${mark && mark.value}`);
   healDb.close();
 }
+
+
+// --- v86: reliable boot (no blank first load) + guest reels load ---
+check("v86 boot splash in index: logo/spinner/watchdog reload, never blank", (() => {
+  const idx = readFileSync(root + "public/index.html", "utf8");
+  return idx.includes('id="boot-splash"') && idx.includes("boot-spin") &&
+    idx.includes("__dnjBootTimer") && idx.includes('id="boot-reload"') &&
+    idx.includes("styles.css?v=86") && idx.includes("config.js?v=86");
+})());
+check("v86 api timeout + me retry + booted flag on first paint", (() => {
+  return appJs.includes("AbortController") && appJs.includes("timeoutMs = 15000") &&
+    appJs.includes('api("/api/me", { timeoutMs: 10000 })') &&
+    appJs.includes("Network slow") && appJs.includes("__dnjBooted = true");
+})());
+check("v86 guest reels: retry, error+Retry, No videos only on true empty", (() => {
+  return appJs.includes("homeReelsState") && appJs.includes("data-retry-reels") &&
+    appJs.includes('loaded && homeReelsState === "empty"') &&
+    appJs.includes("attempt < 3") && !appJs.includes("catch { box.innerHTML = \"\"; box.hidden = true; }");
+})());
+check("v86 SW resilient install + navigation falls back to cached shell", (() => {
+  const sw = readFileSync(root + "public/sw.js", "utf8");
+  return sw.includes("dnjbook-shell-v86") && sw.includes("Promise.allSettled") &&
+    sw.includes('caches.match("/index.html")') && sw.includes("/app.js?v=86");
+})());
+check("v86 server cold-start: parallel PRAGMA, marker stays 85 (no full reseed)", (() => {
+  const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
+  return srv.includes("Promise.all(tables.map") && srv.includes('SCHEMA_VERSION = "85"');
+})());
+r = await call("GET", "/api/reels?limit=3");
+check("v86 guest reels API returns videos (not empty)", r.status === 200 && r.data.reels.length > 0,
+  JSON.stringify(r.data).slice(0, 160));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

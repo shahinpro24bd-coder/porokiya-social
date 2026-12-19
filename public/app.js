@@ -103,8 +103,21 @@ function toast(msg) {
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 3200);
 }
 async function api(path, opts = {}) {
-  const res = await fetch(path, { credentials: "same-origin", ...opts,
-    headers: { ...(opts.body && typeof opts.body === "string" ? { "content-type": "application/json" } : {}), ...(opts.headers || {}) } });
+  // v86 reliable boot: every API call times out (default 15s) instead of
+  // hanging forever on a slow/flaky connection — a hung /api/me used to
+  // leave the first screen blank and a hung reels call looked "empty".
+  const { timeoutMs = 15000, ...rest } = opts;
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl && timeoutMs ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  let res;
+  try {
+    res = await fetch(path, { credentials: "same-origin", ...rest,
+      ...(ctrl && !rest.signal ? { signal: ctrl.signal } : {}),
+      headers: { ...(rest.body && typeof rest.body === "string" ? { "content-type": "application/json" } : {}), ...(rest.headers || {}) } });
+  } catch (e) {
+    if (e && e.name === "AbortError") throw new Error("Network slow — please try again");
+    throw e;
+  } finally { if (timer) clearTimeout(timer); }
   let data = {}; try { data = await res.json(); } catch {}
   if (!res.ok) throw new Error(data.error || "Something went wrong");
   return data;
@@ -551,6 +564,7 @@ async function openCropper(kind, file) {
 
 /* ---------- auth ---------- */
 function renderAuth(mode = "login") {
+  window.__dnjBooted = true; if (window.__dnjBootTimer) clearTimeout(window.__dnjBootTimer);
   stopTimers();
   const signup = mode === "signup";
   $app.innerHTML = `<div class="auth-bg"></div>
@@ -621,6 +635,7 @@ function tabBadge(t) {
   return `<span class="badge" data-badge="${t.badge}" ${n ? "" : "hidden"}>${n > 99 ? "99+" : n}</span>`;
 }
 function shell(active) {
+  window.__dnjBooted = true; if (window.__dnjBootTimer) clearTimeout(window.__dnjBootTimer);
   const tabGo = (t) => t.go || profileLink(me);
   $app.innerHTML = `
   <header class="topbar">
@@ -1239,7 +1254,7 @@ function startReelsFreshness() {
   if (reelsFreshTimer) return;
   reelsFreshTimer = setInterval(checkForNewReels, 45000);
 }
-let pendingReelId = null, homeReels = [], homeReelObserver = null, homeInlineIdx = 0;
+let pendingReelId = null, homeReels = [], homeReelsState = "idle", homeReelObserver = null, homeInlineIdx = 0;
 const countedReelViews = new Set();
 function countReelView(id) {
   if (!id || countedReelViews.has(id)) return;
@@ -2276,13 +2291,25 @@ function homeShelfSkeleton() {
 }
 async function loadHomeReels() {
   const box = document.getElementById("home-reels");
-  if (!box) return;
+  if (!box) return false;
+  // v86: retry transient failures — one slow/failed reels call must NOT
+  // look like "No videos yet" when the pool actually has videos.
+  let d = null, lastErr = null;
+  for (let attempt = 0; attempt < 3 && !d; attempt++) {
+    try {
+      const seed = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+      d = await api(`/api/reels?limit=12&seed=${encodeURIComponent(seed)}`, { timeoutMs: 12000 });
+    } catch (e) {
+      lastErr = e;
+      if (attempt < 2) await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+    }
+  }
   try {
-    const seed = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
-    const d = await api(`/api/reels?limit=12&seed=${encodeURIComponent(seed)}`);
+    if (!d) throw lastErr || new Error("Videos load hoy nai");
     noteReelsTotal(d); startReelsFreshness();
     homeReels = d.reels || [];
-    if (!homeReels.length) { box.innerHTML = ""; box.hidden = true; return; }
+    homeReelsState = homeReels.length ? "ok" : "empty";
+    if (!homeReels.length) { box.innerHTML = ""; box.hidden = true; return true; }
     box.hidden = false;
     box.innerHTML = `<section class="card home-reels">
       <div class="home-reels-head"><span class="home-reels-ic">${icon("clapper")}</span>
@@ -2294,7 +2321,24 @@ async function loadHomeReels() {
     box.querySelectorAll("[data-open-reel]").forEach((b) =>
       b.onclick = () => openReel(b.dataset.openReel));
     insertInlineReels();
-  } catch { box.innerHTML = ""; box.hidden = true; }
+    return true;
+  } catch {
+    homeReelsState = "error";
+    // Keep the shelf visible with a retry instead of silently hiding it
+    // (guest home then shows error+Retry, never a false "No videos yet").
+    box.hidden = false;
+    box.innerHTML = `<section class="card home-reels"><div class="home-reels-head">
+      <span class="home-reels-ic">${icon("clapper")}</span><h2>Reels and short videos</h2></div>
+      ${emptyState("play", "Videos load hoy nai — net slow hote pare.")}
+      <button type="button" class="btn" data-retry-reels>Retry</button></section>`;
+    const rb = box.querySelector("[data-retry-reels]");
+    if (rb) rb.onclick = () => { box.innerHTML = homeShelfSkeleton(); loadHomeReels().then(() => {
+      const gv = document.getElementById("guest-videos");
+      if (gv && homeReels.length) { gv.innerHTML = homeReels.map(homeInlineCard).join("");
+        gv.querySelectorAll("[data-home-reel]").forEach(wireHomeReel); observeHomeReels(); }
+    }); };
+    return false;
+  }
 }
 function homeInlineCard(r) {
   const handle = creatorHandle(r.creatorProfileUrl);
@@ -2440,6 +2484,7 @@ function promptLogin() {
   renderAuth("login");
 }
 function guestShell(active) {
+  window.__dnjBooted = true; if (window.__dnjBootTimer) clearTimeout(window.__dnjBootTimer);
   $app.innerHTML = `
   <header class="topbar">
     <a class="logo" href="#/" aria-label="${esc(APP_NAME)} home"><img src="/logo-mark.svg" alt=""><span>dnj<b>book</b></span></a>
@@ -2468,11 +2513,14 @@ async function viewGuestHome(view) {
       <h1>Watch videos</h1><p>Open for everyone — log in to like and comment</p></div>
     <div id="home-reels">${homeShelfSkeleton()}</div>
     <div id="guest-videos"></div>`;
-  await loadHomeReels();
+  const loaded = await loadHomeReels();
   const box = document.getElementById("guest-videos");
   if (!box) return;
   if (!homeReels.length) {
-    box.innerHTML = `<div class="card">${emptyState("play", "No videos yet.<br>Check back soon!")}</div>`;
+    // "No videos yet" ONLY when the API really returned an empty pool.
+    box.innerHTML = loaded && homeReelsState === "empty"
+      ? `<div class="card">${emptyState("play", "No videos yet.<br>Check back soon!")}</div>`
+      : `<div class="card">${emptyState("play", "Videos load hoy nai.<br>Uporer Retry dao, ba net check koro.")}</div>`;
     return;
   }
   box.innerHTML = homeReels.map(homeInlineCard).join("");
@@ -2503,7 +2551,13 @@ async function viewReels(view) {
   const upBtn = document.getElementById("upload-reel-btn");
   if (upBtn) upBtn.onclick = openUploadReel;
   const startId = pendingReelId; pendingReelId = null;
-  const d = await api(`/api/reels?limit=20&seed=${encodeURIComponent(reelsSeed)}${startId ? `&start=${encodeURIComponent(startId)}` : ""}`);
+  let d;
+  try {
+    d = await api(`/api/reels?limit=20&seed=${encodeURIComponent(reelsSeed)}${startId ? `&start=${encodeURIComponent(startId)}` : ""}`, { timeoutMs: 12000 });
+  } catch {
+    await new Promise((r) => setTimeout(r, 800));
+    d = await api(`/api/reels?limit=20&seed=${encodeURIComponent(reelsSeed)}${startId ? `&start=${encodeURIComponent(startId)}` : ""}`, { timeoutMs: 12000 });
+  }
   noteReelsTotal(d); startReelsFreshness();
   reelsCursor = d.nextCursor;
   const feed = document.getElementById("reels-feed");
@@ -3575,7 +3629,13 @@ async function route() {
   const page = parts[0] || "feed";
   if (!me) {
     try {
-      const d = await api("/api/me");
+      let d;
+      try { d = await api("/api/me", { timeoutMs: 10000 }); }
+      catch (e) {
+        if (!/Network slow|Failed to fetch|NetworkError|Load failed/i.test(e.message)) throw e;
+        await new Promise((r) => setTimeout(r, 800));
+        d = await api("/api/me", { timeoutMs: 10000 });
+      }
       me = d.user; unreadN = d.unreadNotifications; unreadM = d.unreadMessages;
     } catch {
       // Videos open for everyone; everything else needs login.
@@ -3617,7 +3677,12 @@ async function route() {
   window.scrollTo(0, 0);
 }
 window.addEventListener("hashchange", route);
-route();
+// v86: boot splash (index.html) stays until first route paints; mark
+// booted so the watchdog never shows Reload over a working app.
+route().catch(() => {
+  const view = document.getElementById("view") || $app;
+  view.innerHTML = `<div class="card">${emptyState("spark", "App load hoy nai.")}<button class="btn" onclick="location.reload()">Reload</button></div>`;
+});
 
 /* ---------- PWA: install prompt + service worker ---------- */
 let deferredInstall = null;

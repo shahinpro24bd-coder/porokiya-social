@@ -440,6 +440,20 @@ r = await call("POST", "/api/auth/login", { body: { identifier: "miduser", passw
 check("NULL-column 20000 account login works (fallback)", r.status === 200, JSON.stringify(r.data));
 check("NULL-column 20000 account stamped 20000", rowOf("miduser").pw_iterations === 20000);
 
+// Old account with WRONGLY stamped iterations (20000 stamp, 50000 hash)
+// and standard-base64 hash/salt (+/ and = padding) must still log in.
+const oldSaltStd = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+const oldHashUrl = await pbkdf2("old-pass-123", oldSaltStd, 50000);
+const oldHashStd = oldHashUrl.replace(/-/g, "+").replace(/_/g, "/") + "=";
+sqlite.prepare(`INSERT INTO users(id,username,email,display_name,password_hash,salt,pw_iterations,bio,is_admin,created_at)
+  VALUES(?,?,?,?,?,?,20000,'',0,?)`)
+  .run(crypto.randomUUID(), "olduser", "old@test.com", "Old User", oldHashStd, oldSaltStd, Date.now());
+r = await call("POST", "/api/auth/login", { body: { identifier: " OLD@TEST.COM ", password: " old-pass-123 " } });
+check("old account login: wrong stamp + std base64 + email case/space", r.status === 200 && r.data.user.username === "olduser", JSON.stringify(r.data));
+check("old account re-stamped to correct 50000", rowOf("olduser").pw_iterations === 50000);
+r = await call("POST", "/api/auth/login", { body: { identifier: "olduser", password: "wrong-password" } });
+check("old account wrong password still rejected", r.status === 401);
+
 // Migration idempotent: schema ensure already ran on every call above
 // (ALTER ... pw_iterations against a table that already has it is swallowed).
 r = await call("GET", "/api/health");
@@ -768,12 +782,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v70/assets v70",
+check("cache: shell no-cache, versioned code immutable + SW v71/assets v71",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v70") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=70"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v71") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=71"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1461,15 +1475,10 @@ const replyRows = sqlite.prepare(
 check("AI replies exist, short Bangla, threaded to parents",
   replyRows.length >= 20 && replyRows.every((x) => x.parent_id && /[\u0980-\u09FF]/.test(x.body) && x.body.length <= 90),
   JSON.stringify(replyRows.slice(0, 5)));
-check("professional UI v70: flat FB-like, no mesh/glass/cartoon", (() => {
+check("previous design restored v71: mesh/glass/floating dock, no professional layer", (() => {
   const css = readFileSync(root + "public/styles.css", "utf8");
-  const layer = css.slice(css.indexOf("Professional UI v70"));
-  return layer.includes("body::before") && layer.includes("content:none") &&
-    layer.includes(".topbar{position:sticky;top:0") && layer.includes("backdrop-filter:none") &&
-    layer.includes(".bottomnav{background:var(--surface)!important") &&
-    layer.includes("border-radius:0!important") && layer.includes(".card{background:var(--surface)") &&
-    layer.includes("--bg:#f0f2f5") && !appJs.includes("Watch videos 🎬") &&
-    !appJs.includes("✨ ${newCount}");
+  return !css.includes("Professional UI v70") && css.includes("body::before{") &&
+    css.includes("backdrop-filter:blur(16px)") && css.includes(".bottomnav button.active{flex:1.9");
 })());
 check("threading UI guards (nested replies, Reply button, toggle, CSS)", (() => {
   const css = readFileSync(root + "public/styles.css", "utf8");

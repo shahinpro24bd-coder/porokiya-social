@@ -44,18 +44,30 @@ function timingSafeEqual(a, b) {
 // at the current 20000, then stamped so every later login is a single derive.
 // No rehash-on-login: rehashing was what pushed one request to 90k iterations
 // (20k miss + 50k hit + 20k rehash) and blew the free Workers CPU limit.
+// Old rows may store the hash/salt in standard base64 (+/ and = padding)
+// instead of base64url; compare decoded bytes so either encoding logs in.
+function hashMatches(computedB64url, storedHash) {
+  try {
+    const a = fromB64url(computedB64url), b = fromB64url(String(storedHash || ""));
+    if (a.length !== b.length) return false;
+    let diff = 0; for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+    return diff === 0;
+  } catch { return timingSafeEqual(computedB64url, String(storedHash || "")); }
+}
 async function verifyPassword(user, password) {
   const stored = Number(user.pw_iterations);
-  if (Number.isInteger(stored) && stored >= 1000 && stored <= 200000) {
-    const hash = await hashPassword(password, user.salt, stored);
-    return { ok: timingSafeEqual(hash, user.password_hash), iterations: stored, stamp: false };
+  const candidates = [];
+  if (Number.isInteger(stored) && stored >= 1000 && stored <= 200000) candidates.push(stored);
+  // Fallback to the other known counts: a wrongly-stamped pw_iterations
+  // (e.g. 20000 stamped on a 50000 hash) must not lock an old account out
+  // forever. On a fallback hit the caller re-stamps the correct count.
+  for (const n of [LEGACY_PBKDF2_ITERATIONS, PBKDF2_ITERATIONS])
+    if (!candidates.includes(n)) candidates.push(n);
+  for (const iterations of candidates) {
+    const hash = await hashPassword(password, user.salt, iterations);
+    if (hashMatches(hash, user.password_hash))
+      return { ok: true, iterations, stamp: iterations !== stored };
   }
-  const legacy = await hashPassword(password, user.salt, LEGACY_PBKDF2_ITERATIONS);
-  if (timingSafeEqual(legacy, user.password_hash))
-    return { ok: true, iterations: LEGACY_PBKDF2_ITERATIONS, stamp: true };
-  const current = await hashPassword(password, user.salt, PBKDF2_ITERATIONS);
-  if (timingSafeEqual(current, user.password_hash))
-    return { ok: true, iterations: PBKDF2_ITERATIONS, stamp: true };
   return { ok: false, iterations: null, stamp: false };
 }
 const publicUser = (u) => u && ({
@@ -1928,9 +1940,9 @@ async function route(req, env, url, method, seg, ctx) {
     return json({ user: publicUser(user) }, 201, { "set-cookie": await createSession(env, user.id) });
   }
   if (method === "POST" && seg.join("/") === "auth/login") {
-    if (!(await rateLimit(env, `login:${clientIp(req)}`, 20, 900))) return err(429, "Too many attempts, try later");
     const b = await bodyJson(req);
     const idf = clean(b.identifier, 120).replace(/\s+/g, ""), password = typeof b.password === "string" ? b.password.trim() : "";
+    if (!(await rateLimit(env, `login:${clientIp(req)}:${idf.toLowerCase()}`, 20, 900))) return err(429, "Too many attempts, try later");
     const user = await db.prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE").bind(idf, idf.toLowerCase()).first();
     if (!user) { await hashPassword(password || "x", b64url(new Uint8Array(16))); return err(401, "Account not found. Check username or email."); }
     if (user.is_ai) return err(401, "This is an AI profile — it cannot log in.");

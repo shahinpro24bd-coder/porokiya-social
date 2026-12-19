@@ -782,12 +782,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v74/assets v74",
+check("cache: shell no-cache, versioned code immutable + SW v75/assets v75",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v74") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=74"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v75") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=75"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1380,14 +1380,14 @@ let replacedSeen = 0;
 for (let i = 0; i < 12; i++) {
   r = await call("POST", "/api/ai/activity", { cookie: shahinCookie, body: {} });
   replacedSeen += r.data.commentsReplaced || 0;
-  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v74-%'").get(logicalPostId).n;
+  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v75-%'").get(logicalPostId).n;
   if (n >= 35 && !r.data.commentsAdded) break;
 }
 const logicalComments = sqlite.prepare(
   "SELECT id, body FROM comments WHERE post_id=? AND id LIKE 'ai-comment-%'").all(logicalPostId);
-check("old illogical AI comments replaced by v74 human short comments",
+check("old illogical AI comments replaced by v75 human short comments",
   replacedSeen >= 1 && logicalComments.length >= 35 &&
-  logicalComments.every((c) => c.id.startsWith("ai-comment-v74-")) &&
+  logicalComments.every((c) => c.id.startsWith("ai-comment-v75-")) &&
   !sqlite.prepare("SELECT id FROM comments WHERE id LIKE 'ai-reply-v70-%'").get(),
   JSON.stringify({ replacedSeen, n: logicalComments.length }));
 const detailRe = /বৃষ্টি|খিচুড়ি|অফিস|বাসা|ঢাকা|মায়ের|২ ঘণ্টা/;
@@ -1415,11 +1415,11 @@ const choicePostId = r.data.post.id;
 sqlite.prepare("UPDATE posts SET created_at=? WHERE id=?").run(Date.now() - 4 * 86400000, choicePostId);
 for (let i = 0; i < 12; i++) {
   r = await call("POST", "/api/ai/activity", { cookie: rinaC, body: {} });
-  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v74-%'").get(choicePostId).n;
+  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v75-%'").get(choicePostId).n;
   if (n >= 15 && !r.data.commentsAdded) break;
 }
 const choiceComments = sqlite.prepare(
-  "SELECT body FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v74-%'").all(choicePostId);
+  "SELECT body FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v75-%'").all(choicePostId);
 check("choice-question comments answer cha/coffee logically",
   choiceComments.length >= 15 &&
   choiceComments.filter((c) => /cha|coffee|চা|কফি/i.test(c.body)).length / choiceComments.length >= 0.7 &&
@@ -1428,9 +1428,44 @@ check("choice-question comments answer cha/coffee logically",
 check("logical comment engine guards (analysis + version + uniqueness)", (() => {
   const src = readFileSync(root + "functions/_lib/app.js", "utf8");
   return src.includes("aiPostAnalysis") && src.includes("aiLogicalComment") &&
-    src.includes('AI_COMMENT_VERSION = "v74"') && !src.includes("AI_COMMENT_POOLS") &&
+    src.includes('AI_COMMENT_VERSION = "v75"') && !src.includes("AI_COMMENT_POOLS") &&
     src.includes("never duplicate a comment on one post") &&
     src.includes("commentsReplaced");
+})());
+
+// Hello world = programming/new invention: tech comments, old v74 replaced.
+r = await call("POST", "/api/posts", { cookie: shahinCookie, body: { body: "Hello world" } });
+const helloPostId = r.data.post.id;
+sqlite.prepare("UPDATE posts SET created_at=? WHERE id=?").run(Date.now() - 4 * 86400000, helloPostId);
+sqlite.prepare("INSERT INTO comments(id,post_id,user_id,body,created_at) VALUES(?,?,?,?,?)")
+  .run(`ai-comment-v74-${helloPostId}-${anyAi.id}`, helloPostId, anyAi.id,
+    "sotti vai", Date.now() - 24 * 3600000);
+sqlite.prepare("INSERT INTO comments(id,post_id,user_id,body,created_at,parent_id) VALUES(?,?,?,?,?,?)")
+  .run(`ai-reply-v74-hello-old`, helloPostId, anyAi.id,
+    "hm bujhlam", Date.now() - 23 * 3600000, `ai-comment-v74-${helloPostId}-${anyAi.id}`);
+let helloReplaced = 0;
+for (let i = 0; i < 12; i++) {
+  r = await call("POST", "/api/ai/activity", { cookie: shahinCookie, body: {} });
+  helloReplaced += r.data.commentsReplaced || 0;
+  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v75-%' AND parent_id IS NULL").get(helloPostId).n;
+  if (n >= 35 && !r.data.commentsAdded) break;
+}
+const helloComments = sqlite.prepare(
+  "SELECT id, body, parent_id FROM comments WHERE post_id=? AND id LIKE 'ai-%'").all(helloPostId);
+const helloTop = helloComments.filter((c) => !c.parent_id);
+const techRe = /code|app|launch|bug|invention|website|programming|project|server|beta|feature|user|link|test|version|login/i;
+check("hello world post gets programming/invention comments, v74 replaced by v75",
+  helloReplaced >= 2 && helloTop.length >= 35 &&
+  helloComments.every((c) => c.id.startsWith("ai-comment-v75-") || c.id.startsWith("ai-reply-v75-")) &&
+  helloTop.filter((c) => techRe.test(c.body)).length / helloTop.length >= 0.85 &&
+  helloTop.some((c) => /first code|new app|launch kobe|bug ashle|new invention/i.test(c.body)) &&
+  helloTop.filter((c) => c.body.includes("?")).length >= 8,
+  JSON.stringify({ helloReplaced, n: helloTop.length, sample: helloTop.slice(0, 6).map((c) => c.body) }));
+check("tech comment detection guards (hello world/code/app/website/invention)", (() => {
+  const src = readFileSync(root + "functions/_lib/app.js", "utf8");
+  return src.includes("aiTechPost") && src.includes("helloWorld") &&
+    src.includes("first code naki vai?") && src.includes("bug ashle janaiyo") &&
+    src.includes("new app banaila?") && src.includes("launch kobe?");
 })());
 
 // --- v70: comment threading + question/reply distribution ---
@@ -1459,8 +1494,8 @@ for (let i = 0; i < 20; i++) {
 }
 const qRows = sqlite.prepare(
   `SELECT c.id, c.post_id, c.body,
-     (SELECT COUNT(*) FROM comments x WHERE x.parent_id=c.id AND x.id LIKE 'ai-reply-v74-%') AS replies
-   FROM comments c WHERE c.post_id IN (?,?,?) AND c.id LIKE 'ai-comment-v74-%' AND c.parent_id IS NULL`)
+     (SELECT COUNT(*) FROM comments x WHERE x.parent_id=c.id AND x.id LIKE 'ai-reply-v75-%') AS replies
+   FROM comments c WHERE c.post_id IN (?,?,?) AND c.id LIKE 'ai-comment-v75-%' AND c.parent_id IS NULL`)
   .all(logicalPostId, choicePostId, ownerPostId);
 const qComments = qRows.filter((c) => c.body.includes("?"));
 const topTotal = qRows.length;
@@ -1478,7 +1513,7 @@ check("reply distribution: ~40% faka / ~40% 1-2 / ~20% onek (5-12)",
   JSON.stringify({ q: qComments.length, faka, few, many,
     counts: qComments.map((c) => c.replies).sort((a, b) => a - b) }));
 const replyRows = sqlite.prepare(
-  "SELECT body, created_at, parent_id FROM comments WHERE id LIKE 'ai-reply-v74-%'").all();
+  "SELECT body, created_at, parent_id FROM comments WHERE id LIKE 'ai-reply-v75-%'").all();
 check("AI replies exist, human short, threaded, no illogical generic",
   replyRows.length >= 20 && replyRows.every((x) => x.parent_id && x.body.length <= 85 && !/আজকের কথা|এইটা পড়ে মনে হলো/.test(x.body)),
   JSON.stringify(replyRows.slice(0, 5)));

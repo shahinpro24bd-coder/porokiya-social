@@ -1038,13 +1038,13 @@ async function ensureAiDailyPosts(env, opts = {}) {
 // successive feed loads). Notifications: no rows to AI authors; real
 // authors get at most 10 reaction + 5 comment notification rows per post
 // (first ones) — engagement counts flood, notification list does not.
-// AI comments (v74 human short): analyse the actual post first — concrete
+// AI comments (v75 human short + tech-aware): analyse the actual post first — concrete
 // details (Bangla + Roman Bangla), topic, sentiment, question/choice,
 // photo — then build a spoken-Bangla reply that references those details.
 // Combinatorial openers/modes/closers + slot-filled topic templates mean
 // comments on the same post vary in length and angle instead of repeating
 // a small generic pool. Persona city/interest is used only when relevant.
-const AI_COMMENT_VERSION = "v74";
+const AI_COMMENT_VERSION = "v75";
 const AI_DETAIL_RULES = [
   ["rain", "বৃষ্টি", "weather", /বৃষ্টি|brishti|rain/],
   ["sky", "আকাশ", "weather", /আকাশ|akash|sky/],
@@ -1058,7 +1058,9 @@ const AI_DETAIL_RULES = [
   ["business", "ব্যবসা", "work", /ব্যবসা|business/],
   ["job", "চাকরি", "work", /চাকরি|chakri|\bjob\b/],
   ["work", "কাজ", "work", /কাজ|\bkaj\b|\bwork\b/],
-  ["coding", "কোডিং", "tech", /কোডিং|coding|programming/],
+  ["coding", "কোডিং", "tech", /কোডিং|কোড|coding|programming|\bcode\b/],
+  ["app", "অ্যাপ", "tech", /অ্যাপ|\bapp\b|application/],
+  ["invention", "উদ্ভাবন", "tech", /উদ্ভাবন|আবিষ্কার|invention|invented|prototype/],
   ["phone", "ফোন", "tech", /ফোন|phone|mobile/],
   ["money", "টাকা", "money", /টাকা|taka|money/],
   ["exam", "পরীক্ষা", "study", /পরীক্ষা|porikkha|exam/],
@@ -1114,6 +1116,25 @@ const AI_PLACE_RULES = [
   ["ময়মনসিংহ", /ময়মনসিংহ|mymensingh/], ["রংপুর", /রংপুর|rangpur/],
 ];
 const bnDigits = (s) => String(s).replace(/\d/g, (d) => "০১২৩৪৫৬৭৮৯"[+d]);
+// "Hello world" mane programming/new invention related post — owner
+// clarification. Also code/programming/app/website/invention posts get
+// tech comments, not generic adda comments.
+function aiTechPost(body) {
+  const lower = String(body || "").toLowerCase();
+  const helloWorld = /\bhello[\s,!.]*world\b|হ্যালো\s*ওয়ার্ল্ড/.test(lower);
+  const invention = /উদ্ভাবন|আবিষ্কার|\binvention\b|\binvented\b|\bprototype\b|notun kichu banai|নতুন কিছু বানাই/.test(lower);
+  const app = /অ্যাপ|\bapp\b|\bapplication\b/.test(lower);
+  const website = /ওয়েবসাইট|ওয়েবসাইট|\bwebsite\b|\bweb\s*site\b/.test(lower);
+  const code = /কোডিং|কোড|প্রোগ্রামিং|সফটওয়্যার|ডেভেলপার|বাগ|\bcoding\b|\bprogramming\b|\bcode\b|\bsoftware\b|\bdeveloper\b|\bbug\b|\bjavascript\b|\bpython\b|\bgithub\b|\bapi\b|\bserver\b|\bdatabase\b|\bdeploy(?:ed|ment)?\b/.test(lower);
+  const launch = /লঞ্চ|\blaunch(?:ed|ing)?\b/.test(lower);
+  if (!(helloWorld || invention || app || website || code || launch)) return null;
+  const kind = helloWorld ? "hello" : invention ? "invention" : app ? "app" : website ? "website" : "code";
+  const nouns = {
+    hello: ["project", "প্রজেক্ট"], invention: ["invention", "উদ্ভাবন"],
+    app: ["app", "অ্যাপ"], website: ["website", "ওয়েবসাইট"], code: ["code", "কোড"],
+  }[kind];
+  return { kind, helloWorld, nounRoman: nouns[0], nounBn: nouns[1] };
+}
 function aiPostAnalysis(post) {
   const body = String(post.body || "").trim();
   const lower = body.toLowerCase();
@@ -1150,15 +1171,16 @@ function aiPostAnalysis(post) {
     sentiment === "sad" || sentiment === "happy" || sentiment === "funny" ? "emotion" :
     hasPhoto ? "photo" : "life");
   return { body, details: deduped, sentiment, isQuestion, opinion, clause, hasPhoto, topic,
+    tech: aiTechPost(body),
     choices: isQuestion && deduped.length >= 2 ? deduped.slice(0, 2) : null };
 }
-// Human short comments (v74): owner style — short Roman Bangla / short
+// Human short comments (v75): owner style — short Roman Bangla / short
 // Bangla, direct reaction to what the post actually says. No formal
 // sajano sentence, no generic template talk. Emoji majhe majhe (~25%).
 const AI_DETAIL_ROMAN = {
   rain: "brishti", sky: "akash", heat: "gorom", cold: "shit", traffic: "jam",
   home: "basha", office: "office", website: "website", client: "client",
-  business: "business", job: "chakri", work: "kaj", coding: "coding",
+  business: "business", job: "chakri", work: "kaj", coding: "coding", app: "app", invention: "invention",
   phone: "phone", money: "taka", exam: "porikkha", study: "porashona",
   school: "school", college: "college", university: "varsity", sick: "osustho",
   health: "shorir", doctor: "doctor", mother: "mayer ranna", mother2: "ma",
@@ -1207,7 +1229,99 @@ function aiLogicalComment(post, actor, i, attempt = 0, forceQuestion = false) {
   // s(romanPool, banglaPool)
   const S = (roman, bangla) => pick(bn ? bangla : roman);
   let text = "";
-  if (forceQuestion) {
+  if (a.tech) {
+    const noun = bn ? a.tech.nounBn : a.tech.nounRoman;
+    const helloFirst = a.tech.helloWorld && attempt === 0 ? ({
+      0: bn ? "প্রথম কোড নাকি ভাই?" : "first code naki vai?",
+      1: bn ? "নতুন অ্যাপ বানাইলা?" : "new app banaila?",
+      2: bn ? "বাগ আসলে জানাইও 😄" : "bug ashle janaiyo 😄",
+      3: bn ? "নতুন উদ্ভাবন, জোস ভাই" : "new invention, joss vai",
+      5: bn ? "লঞ্চ কবে?" : "launch kobe?",
+    })[i] : null;
+    if (helloFirst) text = helloFirst;
+    else if (forceQuestion) {
+      text = S([
+        "first code naki vai?", "new app banaila?", "launch kobe?",
+        "eta ki new invention?", `${noun} ta kobe launch diba?`,
+        "code ta nijei likhsila?", "website ta live hoise?", "bug fix hoise?",
+        "user ra use korte parbe kobe?", "eta diye ki ki kora jabe?",
+        `${noun} tar nam ki?`, "next feature ki ashtese?", "mobile app o banaba?",
+        "test korsila thik moto?", "server e tulso naki local e?",
+        "launch er age beta test hobe?", "eta banate kotodin laglo?",
+        "first version naki update?", "login system o ache?",
+        "free te use kora jabe?", "link ta kobe diba?",
+        "bug paile report korbo koi? 😄", "eta ki sobar jonno?",
+        "new invention ta kaj kore kemne?", `${noun} ta test korsila?`,
+        `${noun} diye ki kora jabe?`, `${noun} ta sobai use korte parbe?`,
+        `${noun} er next update kobe?`, "hello world er por next ki?",
+        "code e bug ashle ki korba?", "app ta phone e cholbe to?",
+        "website er speed kemon?", "eta ki ekai banaila?",
+        "launch hoile link diba to?", "user account khula jabe?",
+        "eta diye taka income hobe naki?", "project ta ki sesh naki cholse?",
+      ], [
+        "প্রথম কোড নাকি ভাই?", "নতুন অ্যাপ বানাইলা?", "লঞ্চ কবে?",
+        "এটা কি নতুন উদ্ভাবন?", `${noun}টা কবে লঞ্চ দিবা?`,
+        "কোডটা নিজেই লিখছিলা?", "ওয়েবসাইটটা লাইভ হইছে?", "বাগ ফিক্স হইছে?",
+        "ইউজাররা ব্যবহার করতে পারবে কবে?", "এটা দিয়ে কী কী করা যাবে?",
+        `${noun}টার নাম কী?`, "পরের ফিচার কী আসতেছে?", "মোবাইল অ্যাপও বানাবা?",
+        "টেস্ট করছিলা ঠিকমতো?", "সার্ভারে তুলছো নাকি লোকালে?",
+        "লঞ্চের আগে বেটা টেস্ট হবে?", "এটা বানাতে কতদিন লাগলো?",
+        "প্রথম ভার্সন নাকি আপডেট?", "লগইন সিস্টেমও আছে?",
+        "ফ্রিতে ব্যবহার করা যাবে?", "লিংকটা কবে দিবা?",
+        "বাগ পাইলে রিপোর্ট করবো কই? 😄", "এটা কি সবার জন্য?",
+        "নতুন উদ্ভাবনটা কাজ করে কেমনে?", `${noun}টা টেস্ট করছিলা?`,
+        `${noun} দিয়ে কী করা যাবে?`, `${noun}টা সবাই ব্যবহার করতে পারবে?`,
+        `${noun}এর পরের আপডেট কবে?`, "হ্যালো ওয়ার্ল্ডের পর নেক্সট কী?",
+        "কোডে বাগ আসলে কী করবা?", "অ্যাপটা ফোনে চলবে তো?",
+        "ওয়েবসাইটের স্পিড কেমন?", "এটা কি একাই বানাইলা?",
+        "লঞ্চ হইলে লিংক দিবা তো?", "ইউজার অ্যাকাউন্ট খোলা যাবে?",
+      ]);
+    } else {
+      text = S([
+        "bug ashle janaiyo 😄", "first code er feel e alada",
+        "new invention, joss vai", "launch hoile link dio",
+        "code ta clean mone hocche", "app ta use kore dekhbo",
+        "website ta live hoile janaiyo", "eta to boro kaj hoise",
+        "programming er moja eikhanei", "bug fix kore launch dio",
+        "project ta egiye jak", "next update er opekkhay",
+        "eta diye onek kaj hobe", "valo idea paisila",
+        "test kore janabo", "server e tullei sobai dekhbe",
+        "first version hisebe joss", "user der jonno valo hobe",
+        "eta banano sohoj chilo na bujhi", "launch er din janaiyo",
+        "feature gula dekhte chai", "code likhte likhte matha ghure 😄",
+        "hello world thekei sob suru", "eta ekta new suru",
+        "app ta phone e cholbe mone hoy", "website er speed valo raikho",
+        "bug thakleo fix hoye jabe", "invention ta kaj e lagbe",
+        "amake beta tester banaiyo", "link paile first ami dhukbo",
+        `${noun} ta joss hoise`, `${noun} er launch er opekkhay`,
+        `${noun} ta use kore dekhbo`, `${noun} niye kaj ta valo hoise`,
+        "code cholse mane ordhek kaj sesh", "launch er age valo kore test koiro",
+        "bug dhora porle fix kore felba", "eta sobai use korle moja hobe",
+        "new kichu banano tei moja", "project ta boro hok vai",
+      ], [
+        "বাগ আসলে জানাইও 😄", "প্রথম কোডের ফিলই আলাদা",
+        "নতুন উদ্ভাবন, জোস ভাই", "লঞ্চ হইলে লিংক দিও",
+        "কোডটা ক্লিন মনে হচ্ছে", "অ্যাপটা ব্যবহার করে দেখবো",
+        "ওয়েবসাইটটা লাইভ হইলে জানাইও", "এটা তো বড় কাজ হইছে",
+        "প্রোগ্রামিংয়ের মজা এইখানেই", "বাগ ফিক্স করে লঞ্চ দিও",
+        "প্রজেক্টটা এগিয়ে যাক", "পরের আপডেটের অপেক্ষায়",
+        "এটা দিয়ে অনেক কাজ হবে", "ভালো আইডিয়া পাইছিলা",
+        "টেস্ট করে জানাবো", "সার্ভারে তুললেই সবাই দেখবে",
+        "প্রথম ভার্সন হিসেবে জোস", "ইউজারদের জন্য ভালো হবে",
+        "এটা বানানো সহজ ছিল না বুঝি", "লঞ্চের দিন জানাইও",
+        "ফিচারগুলা দেখতে চাই", "কোড লিখতে লিখতে মাথা ঘুরে 😄",
+        "হ্যালো ওয়ার্ল্ড থেকেই সব শুরু", "এটা একটা নতুন শুরু",
+        "অ্যাপটা ফোনে চলবে মনে হয়", "ওয়েবসাইটের স্পিড ভালো রাইখো",
+        "বাগ থাকলেও ফিক্স হয়ে যাবে", "উদ্ভাবনটা কাজে লাগবে",
+        "আমাকে বেটা টেস্টার বানাইও", "লিংক পাইলে প্রথম আমি ঢুকবো",
+        `${noun}টা জোস হইছে`, `${noun}এর লঞ্চের অপেক্ষায়`,
+        `${noun}টা ব্যবহার করে দেখবো`, `${noun} নিয়ে কাজটা ভালো হইছে`,
+        "কোড চলছে মানে অর্ধেক কাজ শেষ", "লঞ্চের আগে ভালো করে টেস্ট কইরো",
+        "বাগ ধরা পড়লে ফিক্স করে ফেলবা", "এটা সবাই ব্যবহার করলে মজা হবে",
+        "নতুন কিছু বানানোতেই মজা", "প্রজেক্টটা বড় হোক ভাই",
+      ]);
+    }
+  } else if (forceQuestion) {
     if (a.choices) {
       const c1 = aiDetailWord(a.choices[0], lang, post), c2 = aiDetailWord(a.choices[1], lang, post);
       text = S([`${c1} naki ${c2}, konta?`, `tomar konta beshi valo lage?`, `${c1} team naki ${c2} team?`],
@@ -1217,9 +1331,9 @@ function aiLogicalComment(post, actor, i, attempt = 0, forceQuestion = false) {
         [`আর ${d2}?`, `${d2}টা কেমন ছিল?`, `${d} এর পর কী হইলো?`]);
     } else {
       text = S([`eta kobe hoilo?`, `${d} ta kemon chilo?`, `${d} niye pore ki hoilo?`,
-        `${d} kothay?`, `sotti naki?`, `${d} ekhono ache?`, `tarpor ki hoilo?`, `${d} ta kobe theke?`],
+        `${d} kothay?`, `${d} ekhono ache?`, `${d} er por ki hoilo?`, `${d} ta kobe theke?`, `${d} ta abar hobe?`],
         [`এটা কবে হইলো?`, `${d}টা কেমন ছিল?`, `${d} নিয়ে পরে কী হইলো?`,
-        `${d} কোথায়?`, `সত্যি নাকি?`, `তারপর কী হইলো?`]);
+        `${d} কোথায়?`, `${d} এখনো আছে?`, `${d} এর পর কী হইলো?`]);
     }
   } else if (a.choices) {
     const chosen = aiDetailWord(a.choices[seed % 2], lang, post);
@@ -1237,8 +1351,8 @@ function aiLogicalComment(post, actor, i, attempt = 0, forceQuestion = false) {
   } else {
     const roll = (i * 37 + (seed % 23)) % 100;
     if (roll < 22) { // short direct reaction
-      text = S([`sotti vai`, `hm thik bolsila`, `ekdom thik`, `tai to`, `valo laglo`, `sotti kotha`, `hm bujhlam`, `${d} ta sotti e valo`],
-        [`সত্যি ভাই`, `হুম ঠিক বলছিলা`, `একদম ঠিক`, `তাই তো`, `ভালো লাগলো`, `সত্যি কথা`, `হুম বুঝলাম`]);
+      text = S([`sotti vai`, `hm thik bolsila`, `${d} niye thik bolsila`, `tai to`, `${d} ta valo laglo`, `sotti kotha`, `${d} bujhlam vai`, `${d} ta sotti e valo`],
+        [`সত্যি ভাই`, `হুম ঠিক বলছিলা`, `${d} নিয়ে ঠিক বলছিলা`, `তাই তো`, `${d}টা ভালো লাগলো`, `সত্যি কথা`, `${d} বুঝলাম ভাই`, `${d}টা সত্যিই ভালো`]);
     } else if (roll < 48) { // specific to detail
       text = S([`${d} shunlei valo lage`, `${d} ta niye amio vabtesilam`, `${d} hoile emon e hoy`, `amar o ${d} valo lage`, `${d} er bepar ta sotti`, second ? `${d} ar ${d2}, duitai joss` : `${d} ta joss chilo`],
         [`${d} শুনলেই ভালো লাগে`, `${d}টা নিয়ে আমিও ভাবতেছিলাম`, `${d} হইলে এমনই হয়`, `আমারও ${d} ভালো লাগে`, second ? `${d} আর ${d2}, দুইটাই জোস` : `${d}টা জোস ছিল`]);
@@ -1259,8 +1373,8 @@ function aiLogicalComment(post, actor, i, attempt = 0, forceQuestion = false) {
           [`জায়গাটা সুন্দর মনে হচ্ছে`, `আমাকেও নিয়ে যাবা নাকি?`]),
         sport: S([`khela ta joss chilo`, `seshe ki hoilo?`, `${d} dekhle tension lage`],
           [`খেলাটা জোস ছিল`, `শেষে কী হইলো?`]),
-        family: S([`eta e asol shanti`, `${d} thakle mon valo thake`, `valo laglo sune`],
-          [`এটাই আসল শান্তি`, `${d} থাকলে মন ভালো থাকে`]),
+        family: S([`${d} e asol shanti`, `${d} thakle mon valo thake`, `${d} er kotha valo laglo`],
+          [`${d}ই আসল শান্তি`, `${d} থাকলে মন ভালো থাকে`, `${d}এর কথা ভালো লাগলো`]),
         health: S([`ekhn valo acho to?`, `rest nao vai`, `shorir age, baki pore`],
           [`এখন ভালো আছো তো?`, `রেস্ট নাও ভাই`]),
         study: S([`porikkha niye tension bujhi`, `poro, hoye jabe`, `koyta baki ache?`],
@@ -1275,8 +1389,8 @@ function aiLogicalComment(post, actor, i, attempt = 0, forceQuestion = false) {
         : S([`haha sotti 😄`, `eta valo chilo`, `haha thik bolsila`, `moja paisi pore`],
           [`হাহা সত্যি 😄`, `এটা ভালো ছিল`, `মজা পাইছি পড়ে`]);
     } else {
-      text = S([`hm vai`, `accha`, `tai naki`, `oii bolo`, `sotti?`, `bujhlam vai`],
-        [`হুম`, `আচ্ছা`, `তাই নাকি`, `সত্যি?`, `বুঝলাম ভাই`]);
+      text = S([`hm vai, ${d}`, `accha, ${d} bujhlam`, `${d} tai naki`, `${d} niye bolo`, `${d} sotti?`, `bujhlam vai, ${d}`],
+        [`হুম ভাই, ${d}`, `আচ্ছা, ${d} বুঝলাম`, `${d} তাই নাকি`, `${d} নিয়ে বলো`, `${d} সত্যি?`, `বুঝলাম ভাই, ${d}`]);
     }
   }
   if (isOwner && seed % 6 === 0 && !/^(vai|ভাই)/.test(text))
@@ -1307,11 +1421,19 @@ function aiReplyText(post, parentBody, actor, r, attempt = 0, isAuthor = false) 
   const main = a.details.find((d) => !d.place && d.key !== "number") || null;
   const d = aiDetailWord(main, lang, post);
   const q = String(parentBody || "");
-  const seed = seedHash(`v74:${post.id}:${q}:${actor.username}:${r}:${attempt}`);
+  const seed = seedHash(`${AI_COMMENT_VERSION}:${post.id}:${q}:${actor.username}:${r}:${attempt}`);
   const pick = (arr) => arr[seed % arr.length];
   const S = (roman, bangla) => pick(bn ? bangla : roman);
   let text;
-  if (isAuthor) text = S(["hm thik bolsila", "eta e to kotha", "amio tai vabtesilam", "pore bolbo details", "tumi ki bolo?"],
+  if (a.tech && isAuthor) text = S(["launch hoile link diye dibo", "bug fix kore janabo", "test cholse ekhn", "first version ta age ber hok", "link paile sobai janba"],
+    ["লঞ্চ হইলে লিংক দিয়ে দিবো", "বাগ ফিক্স করে জানাবো", "টেস্ট চলছে এখন", "প্রথম ভার্সনটা আগে বের হোক"]);
+  else if (a.tech && /launch|লঞ্চ|link|লিংক|kobe|কবে/.test(q)) text = S(["launch hoile janaiyo", "link er opekkhay achi", "first user ami hobo", "beta test e amake nio", "launch er din janaiyo kintu"],
+    ["লঞ্চ হইলে জানাইও", "লিংকের অপেক্ষায় আছি", "প্রথম ইউজার আমি হবো", "বেটা টেস্টে আমাকে নিও"]);
+  else if (a.tech && /bug|বাগ|test|টেস্ট/.test(q)) text = S(["bug paile bolbo 😄", "amio test korte chai", "bug fix hoilei launch dio", "test na kore launch dio na", "code e bug thakbei, fix hobe"],
+    ["বাগ পাইলে বলবো 😄", "আমিও টেস্ট করতে চাই", "বাগ ফিক্স হইলেই লঞ্চ দিও", "টেস্ট না করে লঞ্চ দিও না"]);
+  else if (a.tech) text = S(["hm first code er moja alada", "new invention ta valo lagse", "app ta use kore dekhbo", "programming shikhle emon e hoy", "project ta egiye jak", "hello world thekei suru sob"],
+    ["হুম প্রথম কোডের মজা আলাদা", "নতুন উদ্ভাবনটা ভালো লাগছে", "অ্যাপটা ব্যবহার করে দেখবো", "প্রজেক্টটা এগিয়ে যাক"]);
+  else if (isAuthor) text = S(["hm thik bolsila", "eta e to kotha", "amio tai vabtesilam", "pore bolbo details", "tumi ki bolo?"],
     ["হুম ঠিক বলছিলা", "এটাই তো কথা", "আমিও তাই ভাবতেছিলাম", "তুমি কী বলো?"]);
   else if (/কোথায়|kothay|কোন জায়গা/.test(q)) text = S(["amio jante chai jaigata", "gele amakeo janaiyo", `${d} dekhe jaigata valo mone hoy`, "kothay eta, bolo to"],
     ["আমিও জানতে চাই জায়গাটা", "গেলে আমাকেও জানাইও", "কোথায় এটা, বলো তো"]);
@@ -1385,12 +1507,12 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000 } = 
     .map((x) => x.post_id + "|" + x.user_id));
   const existingRows = (await env.DB.prepare(
     `SELECT id, post_id, user_id, parent_id, body, created_at FROM comments WHERE post_id IN (${ph}) AND (id LIKE 'ai-comment-%' OR id LIKE 'ai-reply-%')`).bind(...ids).all()).results;
-  // v74: replace pre-v74 generic AI comments + replies on sampled recent posts with
+  // v75: replace pre-v75 AI comments + replies on sampled recent posts with
   // logical ones (deterministic id version bump). Old notification ids are
   // reused below, so owners are not re-notified for replaced comments.
   const oldCommentIds = existingRows.filter((x) =>
     (x.id.startsWith('ai-comment-') && !x.id.startsWith(`ai-comment-${AI_COMMENT_VERSION}-`)) ||
-    (x.id.startsWith('ai-reply-') && !x.id.startsWith('ai-reply-v74-'))).map((x) => x.id);
+    (x.id.startsWith('ai-reply-') && !x.id.startsWith(`ai-reply-${AI_COMMENT_VERSION}-`))).map((x) => x.id);
   let commentsReplaced = 0;
   if (oldCommentIds.length) {
     for (let i = 0; i < oldCommentIds.length; i += 100) {
@@ -1400,11 +1522,11 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000 } = 
     commentsReplaced = oldCommentIds.length;
   }
   const existingC = new Set(existingRows.filter((x) => x.id.startsWith(`ai-comment-${AI_COMMENT_VERSION}-`)).map((x) => x.id));
-  const existingReplies = new Set(existingRows.filter((x) => x.id.startsWith("ai-reply-v74-")).map((x) => x.id));
+  const existingReplies = new Set(existingRows.filter((x) => x.id.startsWith(`ai-reply-${AI_COMMENT_VERSION}-`)).map((x) => x.id));
   const existingBodyById = new Map(existingRows.map((x) => [x.id, x.body]));
   const usedBodies = new Map();
   for (const x of existingRows) {
-    if (!x.id.startsWith(`ai-comment-${AI_COMMENT_VERSION}-`) && !x.id.startsWith("ai-reply-v74-")) continue;
+    if (!x.id.startsWith(`ai-comment-${AI_COMMENT_VERSION}-`) && !x.id.startsWith(`ai-reply-${AI_COMMENT_VERSION}-`)) continue;
     if (!usedBodies.has(x.post_id)) usedBodies.set(x.post_id, new Set());
     usedBodies.get(x.post_id).add(x.body);
   }
@@ -1488,7 +1610,7 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000 } = 
           : actors[(parent.i * 53 + rIdx * 29 + 11) % actors.length];
         if (!authorReply && (actor.id === parent.actor.id || actor.id === post.user_id))
           actor = actors[(parent.i * 53 + rIdx * 29 + 47) % actors.length];
-        const rid = `ai-reply-v74-${parent.cid}-${actor.id}-${rIdx}`;
+        const rid = `ai-reply-${AI_COMMENT_VERSION}-${parent.cid}-${actor.id}-${rIdx}`;
         const gapMins = 12 + (seedHash(rid) % 150) + rIdx * (25 + (seedHash(rid + ":gap") % 80));
         const at = parent.at + gapMins * 60000;
         if (at > t || existingReplies.has(rid)) continue;

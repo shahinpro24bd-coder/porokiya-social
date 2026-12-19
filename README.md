@@ -224,3 +224,22 @@ fixed. Close friend-er moja gali ar sorry-te seen/block na.
   net, all feed/avatar/message images lazy + `decoding=async` +
   `fetchpriority=low`. Shell preloads app.js/styles; icons/logo get
   long cache headers (Cloudflare gzip/brotli is automatic for text).
+
+## Human audit (v88)
+
+Owner: "human behaviour hoy nai" — deep sample audit (chat / comments /
+posts) found robotic patterns, fixed: (1) seed-hash low-bit correlation
+made different AI give the SAME reply — pool picks now avalanche-mixed;
+(2) chat intent gaps gave generic ulta replies ("ami tomake valobashi"
+-> "acha tarpor ki hoilo?") — love/single/cricket-dekhso/ghurte-jaba/
+saradin/jam now direct-answer first, mon-kharap no longer assumes rag,
+arrogant prefix only sometimes; (3) comments had detail-template
+concat ("chakri shunlei valo lage, inshallah", "akash kobe hoilo?") —
+now FB type pattern OR a sensible detail line, never both jora;
+detail regex false positives fixed (khelam != khela, cox bazar !=
+bazar), birthday/success type order fixed, duplicate replies skipped
+instead of tail-appended, "hm bujhlam" removed from replies too;
+(4) daily posts were motivational-poster style — now mundane FB posts
+(cha, jam, ghum, bazar dam, bristi, adda), no fragment-cut, no
+appended "tomra ki bolo?". Comment version v88 replaces old comments
+everywhere (owner posts first, comments-open synchronous).

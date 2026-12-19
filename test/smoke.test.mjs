@@ -782,12 +782,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v87/assets v87",
+check("cache: shell no-cache, versioned code immutable + SW v88/assets v88",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v87") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=87"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v88") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=88"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1456,14 +1456,14 @@ let replacedSeen = 0;
 for (let i = 0; i < 12; i++) {
   r = await call("POST", "/api/ai/activity", { cookie: shahinCookie, body: {} });
   replacedSeen += r.data.commentsReplaced || 0;
-  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v83-%'").get(logicalPostId).n;
+  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v88-%'").get(logicalPostId).n;
   if (n >= 35 && !r.data.commentsAdded) break;
 }
 const logicalComments = sqlite.prepare(
   "SELECT id, body FROM comments WHERE post_id=? AND id LIKE 'ai-comment-%'").all(logicalPostId);
 check("old illogical AI comments replaced by v83 coherent short comments",
   replacedSeen >= 1 && logicalComments.length >= 35 &&
-  logicalComments.every((c) => c.id.startsWith("ai-comment-v83-")) &&
+  logicalComments.every((c) => c.id.startsWith("ai-comment-v88-")) &&
   !sqlite.prepare("SELECT id FROM comments WHERE id LIKE 'ai-reply-v70-%'").get(),
   JSON.stringify({ replacedSeen, n: logicalComments.length }));
 const detailRe = /বৃষ্টি|খিচুড়ি|অফিস|বাসা|ঢাকা|মায়ের|২ ঘণ্টা/;
@@ -1491,11 +1491,11 @@ const choicePostId = r.data.post.id;
 sqlite.prepare("UPDATE posts SET created_at=? WHERE id=?").run(Date.now() - 4 * 86400000, choicePostId);
 for (let i = 0; i < 12; i++) {
   r = await call("POST", "/api/ai/activity", { cookie: rinaC, body: {} });
-  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v83-%'").get(choicePostId).n;
+  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v88-%'").get(choicePostId).n;
   if (n >= 15 && !r.data.commentsAdded) break;
 }
 const choiceComments = sqlite.prepare(
-  "SELECT body FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v83-%'").all(choicePostId);
+  "SELECT body FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v88-%'").all(choicePostId);
 check("choice-question comments answer cha/coffee logically",
   choiceComments.length >= 15 &&
   choiceComments.filter((c) => /cha|coffee|চা|কফি/i.test(c.body)).length / choiceComments.length >= 0.7 &&
@@ -1504,7 +1504,7 @@ check("choice-question comments answer cha/coffee logically",
 check("logical comment engine guards (analysis + version + uniqueness)", (() => {
   const src = readFileSync(root + "functions/_lib/app.js", "utf8");
   return src.includes("aiPostAnalysis") && src.includes("aiLogicalComment") &&
-    src.includes('AI_COMMENT_VERSION = "v83"') && src.includes("aiPostType") && src.includes("AI_FB_COMMENTS") && src.includes("PERMANENT RULE") && !src.includes("AI_COMMENT_POOLS") &&
+    src.includes('AI_COMMENT_VERSION = "v88"') && src.includes("aiPostType") && src.includes("AI_FB_COMMENTS") && src.includes("PERMANENT RULE") && !src.includes("AI_COMMENT_POOLS") &&
     src.includes("never duplicate a comment on one post") &&
     src.includes("commentsReplaced");
 })());
@@ -1523,7 +1523,7 @@ let helloReplaced = 0;
 for (let i = 0; i < 12; i++) {
   r = await call("POST", "/api/ai/activity", { cookie: shahinCookie, body: {} });
   helloReplaced += r.data.commentsReplaced || 0;
-  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v83-%' AND parent_id IS NULL").get(helloPostId).n;
+  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v88-%' AND parent_id IS NULL").get(helloPostId).n;
   if (n >= 35 && !r.data.commentsAdded) break;
 }
 const helloComments = sqlite.prepare(
@@ -1532,7 +1532,7 @@ const helloTop = helloComments.filter((c) => !c.parent_id);
 const techRe = /code|app|launch|bug|invention|website|programming|project|server|beta|feature|user|link|test|version|login/i;
 check("hello world post gets programming/invention comments, v74 replaced by v83",
   helloReplaced >= 2 && helloTop.length >= 35 &&
-  helloComments.every((c) => c.id.startsWith("ai-comment-v83-") || c.id.startsWith("ai-reply-v83-")) &&
+  helloComments.every((c) => c.id.startsWith("ai-comment-v88-") || c.id.startsWith("ai-reply-v88-")) &&
   helloTop.filter((c) => techRe.test(c.body)).length / helloTop.length >= 0.75 &&
   helloTop.some((c) => /first code|new app|launch kobe|bug ashle|new invention/i.test(c.body)) &&
   helloTop.filter((c) => c.body.includes("?")).length >= 8,
@@ -1570,8 +1570,8 @@ for (let i = 0; i < 40; i++) {
 }
 const qRows = sqlite.prepare(
   `SELECT c.id, c.post_id, c.body,
-     (SELECT COUNT(*) FROM comments x WHERE x.parent_id=c.id AND x.id LIKE 'ai-reply-v83-%') AS replies
-   FROM comments c WHERE c.post_id IN (?,?,?) AND c.id LIKE 'ai-comment-v83-%' AND c.parent_id IS NULL`)
+     (SELECT COUNT(*) FROM comments x WHERE x.parent_id=c.id AND x.id LIKE 'ai-reply-v88-%') AS replies
+   FROM comments c WHERE c.post_id IN (?,?,?) AND c.id LIKE 'ai-comment-v88-%' AND c.parent_id IS NULL`)
   .all(logicalPostId, choicePostId, ownerPostId);
 const qComments = qRows.filter((c) => c.body.includes("?"));
 const topTotal = qRows.length;
@@ -1589,7 +1589,7 @@ check("reply distribution: ~40% faka / ~40% 1-2 / ~20% onek (5-12)",
   JSON.stringify({ q: qComments.length, faka, few, many,
     counts: qComments.map((c) => c.replies).sort((a, b) => a - b) }));
 const replyRows = sqlite.prepare(
-  "SELECT body, created_at, parent_id FROM comments WHERE id LIKE 'ai-reply-v83-%'").all();
+  "SELECT body, created_at, parent_id FROM comments WHERE id LIKE 'ai-reply-v88-%'").all();
 check("AI replies exist, human short, threaded, no illogical generic",
   replyRows.length >= 20 && replyRows.every((x) => x.parent_id && x.body.length <= 85 && !/আজকের কথা|এইটা পড়ে মনে হলো/.test(x.body)),
   JSON.stringify(replyRows.slice(0, 5)));
@@ -1610,7 +1610,7 @@ for (const [body, re] of fbTypes) {
   const pid = r.data.post.id;
   sqlite.prepare("UPDATE posts SET created_at=? WHERE id=?").run(Date.now() - 4 * 86400000, pid);
   for (let i = 0; i < 25; i++) { r = await call("POST", "/api/ai/activity", { cookie: rinaC, body: {} }); }
-  const cs = sqlite.prepare("SELECT body FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v83-%' AND parent_id IS NULL").all(pid);
+  const cs = sqlite.prepare("SELECT body FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v88-%' AND parent_id IS NULL").all(pid);
   fbSamples.push(cs.slice(0,3).map(c=>c.body));
   if (cs.length >= 5 && cs.filter(c => re.test(c.body)).length / cs.length >= 0.6) fbTypeOk++;
 }
@@ -1628,7 +1628,7 @@ r = await call("GET", `/api/posts/${oldOwnerPostId}/comments`, { cookie: shahinC
 const oldOwnerComments = sqlite.prepare("SELECT id, body FROM comments WHERE post_id=? AND (id LIKE 'ai-comment-%' OR id LIKE 'ai-reply-%')").all(oldOwnerPostId);
 check("v83 owner old post illogical comments replaced first open",
   r.status === 200 && oldOwnerComments.length >= 10 &&
-  oldOwnerComments.every((c) => c.id.startsWith("ai-comment-v83-") || c.id.startsWith("ai-reply-v83-")) &&
+  oldOwnerComments.every((c) => c.id.startsWith("ai-comment-v88-") || c.id.startsWith("ai-reply-v88-")) &&
   !oldOwnerComments.some((c) => c.body.includes("আজকের কথাটা")),
   JSON.stringify(oldOwnerComments.slice(0, 5)));
 check("v83 replacement queue + client trigger guards", (() => {
@@ -1820,8 +1820,8 @@ if (lateOne) {
 }
 // Comments/posts/reactions variation
 const allAiComments80 = sqlite.prepare(
-  "SELECT body FROM comments WHERE id LIKE 'ai-comment-v83-%'").all();
-check("v83 comments per-person style: emoji mixed, length varied, slang/spelling ache",
+  "SELECT body FROM comments WHERE id LIKE 'ai-comment-v88-%'").all();
+check("v88 comments per-person style: emoji mixed, length varied, slang/spelling ache",
   allAiComments80.length > 50 &&
   allAiComments80.some((c) => /[\u{1F300}-\u{1FAFF}]/u.test(c.body)) &&
   allAiComments80.some((c) => !/[\u{1F300}-\u{1FAFF}]/u.test(c.body)) &&
@@ -2182,7 +2182,7 @@ check("v86 boot splash in index: logo/spinner/watchdog reload, never blank", (()
   const idx = readFileSync(root + "public/index.html", "utf8");
   return idx.includes('id="boot-splash"') && idx.includes("boot-spin") &&
     idx.includes("__dnjBootTimer") && idx.includes('id="boot-reload"') &&
-    idx.includes("styles.css?v=87") && idx.includes("config.js?v=87");
+    idx.includes("styles.css?v=88") && idx.includes("config.js?v=88");
 })());
 check("v86 api timeout + me retry + booted flag on first paint", (() => {
   return appJs.includes("AbortController") && appJs.includes("timeoutMs = 15000") &&
@@ -2196,8 +2196,8 @@ check("v86 guest reels: retry, error+Retry, No videos only on true empty", (() =
 })());
 check("v86 SW resilient install + navigation falls back to cached shell", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
-  return sw.includes("dnjbook-shell-v87") && sw.includes("Promise.allSettled") &&
-    sw.includes('caches.match("/index.html")') && sw.includes("/app.js?v=87");
+  return sw.includes("dnjbook-shell-v88") && sw.includes("Promise.allSettled") &&
+    sw.includes('caches.match("/index.html")') && sw.includes("/app.js?v=88");
 })());
 check("v86 server cold-start: parallel PRAGMA, marker stays 85 (no full reseed)", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
@@ -2213,11 +2213,11 @@ check("v87 slow-net adapt: connection detect, poll/limit scale down", (() => {
     appJs.includes("pollMs(10000, 25000)") && appJs.includes("pollMs(2500, 5000)") &&
     appJs.includes("pageLimit(20, 8)") && appJs.includes("pageLimit(12, 6)");
 })());
-check("v87 SW photo+image runtime cache, shell v87", (() => {
+check("v87 SW photo+image runtime cache, shell v88", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
-  return sw.includes("dnjbook-img-v87") && sw.includes('url.pathname.startsWith("/api/photo/")') &&
+  return sw.includes("dnjbook-img-v88") && sw.includes('url.pathname.startsWith("/api/photo/")') &&
     sw.includes('e.request.destination === "image"') && sw.includes("trimImgCache") &&
-    sw.includes("/app.js?v=87") && sw.includes("/styles.css?v=87");
+    sw.includes("/app.js?v=88") && sw.includes("/styles.css?v=88");
 })());
 check("v87 cached feed instant paint + save", (() =>
   appJs.includes("dnjbook-feed-cache") && appJs.includes("cached.userId === me.id"))());
@@ -2232,7 +2232,7 @@ check("v87 lazy images + smaller avatar/photo on slow net", (() =>
 check("v87 preload + headers long-cache static", (() => {
   const idx = readFileSync(root + "public/index.html", "utf8");
   const hdrs = readFileSync(root + "public/_headers", "utf8");
-  return idx.includes('rel="preload" href="/app.js?v=87"') &&
+  return idx.includes('rel="preload" href="/app.js?v=88"') &&
     hdrs.includes("/icons/*") && hdrs.includes("max-age=604800");
 })());
 r = await call("GET", "/api/me?lite=1", { cookie: shahinCookie });
@@ -2242,6 +2242,53 @@ check("v87 /api/me?lite=1 badge counts only, no user payload",
   JSON.stringify(r.data).slice(0, 160));
 r = await call("GET", "/api/me", { cookie: shahinCookie });
 check("v87 /api/me full still returns user", r.status === 200 && r.data.user.username === "shahin");
+
+// --- v88 HUMAN AUDIT: robotic pattern fix (owner: "human behaviour
+// hoy nai") — sample chat/comments/posts, no ulta-palta template ---
+const v88chat = async (gender, trait, n, msg) => {
+  const d = (await call("POST", `/api/messages/${traitUserN(gender, trait, n)}`,
+    { cookie: shahinCookie, body: { body: msg } })).data;
+  return (d.aiReply && d.aiReply.body) || "";
+};
+const v88loveGirl = await v88chat("girl", "attitude", 41, "ami tomake valobashi");
+const v88loveBoy = await v88chat("boy", "friendly", 45, "ami tomake valobashi");
+check("v88 love direct: attitude bf ase, friendly lojja (generic ulta na)",
+  /bf ase/.test(v88loveGirl) && /lojja|kobe theke|bondhu/.test(v88loveBoy) &&
+  !/tarpor ki hoilo|details bolo/.test(v88loveGirl + v88loveBoy),
+  JSON.stringify([v88loveGirl, v88loveBoy]));
+const v88single = await v88chat("boy", "friendly", 42, "single acho?");
+const v88cricket = await v88chat("boy", "friendly", 43, "cricket khela dekhso?");
+const v88ghura = await v88chat("girl", "friendly", 43, "kalke ghurte jaba?");
+const v88saradin = await v88chat("boy", "friendly", 44, "tumi ki korla saradin");
+const v88sad = await v88chat("girl", "friendly", 44, "mon kharap ajke");
+check("v88 direct answer: single/cricket/ghurte/saradin/mon-kharap",
+  /single/.test(v88single) && /dekhsi|miss kore|last over/.test(v88cricket) &&
+  /jabo|iccha|plan/.test(v88ghura) && /chilam|cha|bashay|kaj/.test(v88saradin) &&
+  /ki hoise|mon kharap ken/.test(v88sad) && !/kar upor rag/.test(v88sad),
+  JSON.stringify([v88single, v88cricket, v88ghura, v88saradin, v88sad]));
+// Alada AI, ek-i prosno: reply sob ek na (seed avalanche)
+const v88same = [];
+for (let n = 50; n < 62; n++) v88same.push(await v88chat("boy", "friendly", n, "kemon acho?"));
+check("v88 alada AI alada reply (ek-i template sobar na)",
+  new Set(v88same).size >= 4, JSON.stringify(v88same));
+// Comments: detail-template ulta line nai, type onujayi logical
+const v88posts = sqlite.prepare(
+  "SELECT body FROM comments WHERE id LIKE 'ai-comment-v88-%'").all().map((c) => c.body);
+check("v88 comments: no detail-template ulta-palta, no hm bujhlam",
+  v88posts.length > 50 &&
+  !v88posts.some((b) => /shunlei valo lage,|ta kemon chilo\?|hm bujhlam|হুম বুঝলাম|শুনলেই ভালো লাগে,|কবে হইলো\?/.test(b)),
+  JSON.stringify(v88posts.filter((b) => /shunlei valo lage,|ta kemon chilo\?|hm bujhlam|হুম বুঝলাম|শুনলেই ভালো লাগে,|কবে হইলো\?/.test(b)).slice(0, 5)));
+const v88daily = sqlite.prepare("SELECT body FROM posts WHERE ai_day IS NOT NULL").all().map((x) => x.body);
+check("v88 daily posts: mundane FB style, motivational poster na",
+  v88daily.length >= 50 &&
+  !v88daily.some((b) => /পরিশ্রম কখনো|ছোট ছোট খুশি|নিজের যত্ন নাও|ধৈর্য ধরো|তোমরা কী বলো\?$/.test(b)) &&
+  new Set(v88daily).size >= 15,
+  JSON.stringify(v88daily.slice(0, 5)));
+check("v88 guards: SW/assets v88 + comment version v88 + audit rule",
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v88") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=88") &&
+  readFileSync(root + "functions/_lib/app.js", "utf8").includes('AI_COMMENT_VERSION = "v88"') &&
+  readFileSync(root + "README.md", "utf8").includes("Human audit (v88)"));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

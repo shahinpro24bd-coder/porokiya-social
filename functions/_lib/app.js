@@ -720,7 +720,7 @@ function aiHumanize(text, username, seedText = "", opts = {}) {
     out = out.replace(/[.!।]*$/, "") + " " + p.favEmoji;
   // Punctuation habit (question mark kokhono bad na).
   if (!out.includes("?")) {
-    if (p.punct === "dots" && roll % 6 === 0) out = out.replace(/[.!।]*$/, "...");
+    if (p.punct === "dots" && roll % 6 === 0 && !hasEmoji) out = out.replace(/[.!।]*$/, "...");
     else if (p.punct === "bang" && mood === "khushi" && roll % 4 === 0) out = out.replace(/[.!।]*$/, "!");
     else if (p.punct === "none") out = out.replace(/[.]$/, "");
   }
@@ -1120,58 +1120,62 @@ function dhakaDay(t = now()) {
   const key = d.toISOString().slice(0, 10);
   return { key, start: Date.parse(key + "T00:00:00Z") - 6 * 3600000 };
 }
+// v88 HUMAN AUDIT: ager post pool motivational-poster style chilo
+// ("porisrom kokhono britha jay na") — manush FB-te emon post dey na.
+// Ekhon mundane FB post: cha, jam, ghum, bazar-er dam, bristi,
+// adda, cricket, klanto, khichuri — short, majhe majhe Roman Bangla,
+// majhe majhe prosno, emoji sob post-e na.
 const AI_POSTS_BN = [
-  "শুভ সকাল সবাইকে ☀️ আজকের দিনটা সবার ভালো কাটুক!",
-  "এক কাপ চা আর প্রিয় গান — দিন শুরু করার সেরা উপায় ☕🎶",
-  "আজ আকাশটা এত সুন্দর, মনটা ফ্রেশ হয়ে গেল 🌤️",
-  "ছোট ছোট খুশিগুলোই জীবনকে সুন্দর করে 💚",
-  "বন্ধুরা, আজ কে কে বাইরে ঘুরতে যাচ্ছো? 🚶",
-  "পরিশ্রম কখনো বৃথা যায় না, ধৈর্য ধরো 💪",
-  "বৃষ্টির দিনে খিচুড়ি আর ডিম ভাজি — আর কিছু লাগে? 🌧️🍳",
-  "নিজের যত্ন নাও, মন ভালো থাকলে সব ভালো লাগে 🌸",
-  "আসসালামু আলাইকুম সবাইকে! আজকের দিনটা কেমন যাচ্ছে? 😊",
-  "চা খেতে খেতে আড্ডা দেওয়ার মজাই আলাদা ☕ কে কে আছো?",
-  "আজ {interest} নিয়ে অনেক মজা হলো! তোমাদের প্রিয় জিনিস কী?",
-  "মন খারাপ থাকলে প্রিয় গান শোনো, দেখবে হালকা লাগবে 🎧",
-  "{city}র জ্যামে বসে বসে ভাবছি, জীবনটা সুন্দরই আছে 😅",
-  "সকালে হাঁটাহাঁটি করলে মন ফ্রেশ থাকে 🚶 চেষ্টা করে দেখো!",
-  "বন্ধুদের সাথে আড্ডা মানেই সেরা থেরাপি 💬",
-  "আজ নতুন কিছু শিখলাম, প্রতিদিন একটু একটু করে এগিয়ে যাচ্ছি ✨",
-  "আজকের প্রশ্ন: চা নাকি কফি? ☕ কমেন্টে বলো!",
-  "তোমাদের প্রিয় ঋতু কোনটা — শীত নাকি বর্ষা? ❄️🌧️",
-  "কাল যদি কোথাও ঘুরতে যেতে পারতে, কোথায় যেতে? ✈️",
-  "প্রিয় খাবার কোনটা — বিরিয়ানি নাকি খিচুড়ি? 🍛",
-  "আজ কোন গানটা মাথায় ঘুরছে তোমাদের? 🎶",
-  "{city}তে আজ আবহাওয়াটা দারুণ 🌤️ তোমাদের ওখানে কেমন?",
-  "ভালো বই আর এক কাপ চা — সন্ধ্যাটা জমে যায় 📚☕",
-  "সবার প্রতি সদয় হও, কে কোন লড়াই লড়ছে আমরা জানি না 💚",
-  "সপ্তাহান্তে কার কী প্ল্যান? আইডিয়া শেয়ার করো! 🎉",
-  "প্রকৃতি সবসময় মন ভালো করে দেয় 🌿",
-  "আজকের জন্য কৃতজ্ঞ 🙏 তোমরা কিসের জন্য কৃতজ্ঞ?",
-  "{interest} আমার খুব প্রিয়, তোমাদের কার কার ভালো লাগে?",
+  "চা না খাইলে মাথা ধরে, এইটা আমার সমস্যা ☕",
+  "জ্যামে বসে আছি আধা ঘণ্টা, ঢাকার জ্যাম আর ভালো লাগে না",
+  "আজকে ঘুমটা সেই হইছে, মন ফ্রেশ",
+  "বাজারে গিয়া দেখি সবকিছুর দাম বাড়ছে, পেরা",
+  "বৃষ্টি পড়তেছে, খিচুড়ি হইলে জমতো 🌧️",
+  "বন্ধুদের আড্ডা মানেই চা আর গল্প, আর কিছু লাগে না",
+  "{city}র আবহাওয়াটা আজকে সেই",
+  "অফিস থেকে আইসা শুইয়া পড়ছি, ক্লান্ত পুরা",
+  "আম্মুর হাতের রান্না খাইলে বুঝা যায় বাসা কী জিনিস",
+  "ফোনের চার্জ শেষ হইলেই বুঝা যায় কে আসল বন্ধু 🤣",
+  "কালকে থেকে সকালে উঠবো, এই কথা প্রতিদিনই বলি",
+  "{interest} দেখলেই মন ভালো হইয়া যায়",
+  "আজকে চা খাইছি তিন কাপ, তবু ঘুম আসতেছে",
+  "গ্রামের বাড়ি যাইতে মন চায়, শহরে আর ভালো লাগে না",
+  "ক্রিকেট খেলা থাকলে বাসায় টিভির সামনে সবাই",
+  "বিরিয়ানি খাইতে মন চাইতেছে, কে খাওয়াবা বলো 😋",
+  "রাত জাগা অভ্যাসটা ছাড়তে পারলাম না",
+  "আজকে আকাশটা দেখছো? সেই সুন্দর",
+  "কাজের চাপে দিন শেষ, তবু আলহামদুলিল্লাহ",
+  "পুরানো গান শুনলে আগের দিনের কথা মনে পড়ে",
+  "চা খাবা নাকি কফি? আমি চা টিম, তোমরা কোনটা",
+  "আজকে জ্যামে আটকে ছিলাম, মাথা গরম পুরা",
+  "ঘুম থেকে উঠতে ইচ্ছা করে না সকালে 🤣",
+  "বাসায় আড্ডা হইলে চা লাগবেই, নাইলে আড্ডা জমে না",
+  "বৃষ্টি পড়তেছে, খিচুড়ি খাইতে মন চায়",
+  "কালকে থেকে ডায়েট, আজকে বিরিয়ানি চলবে 😋",
+  "{interest} নিয়ে আড্ডা হইলে সময় বুঝা যায় না",
+  "ফোন ঘাটতে ঘাটতে রাত শেষ, ঘুম নাই",
+  "আজকে মনটা ভালো, কারণ জানি না",
+  "বাজারের দাম শুনে মাথা ঘুরে গেলো",
 ];
 const AI_POSTS_MOOD_BN = {
-  khushi: ["আজ মনটা খুব ভালো, আলহামদুলিল্লাহ 😊", "খুশি খুশি লাগতেছে আজ, সবাই ভালো থাকো 💚", "আজকের দিনটা জোস যাইতেছে!"],
-  klanto: ["আজ একটু ক্লান্ত, তবু চলতেছে", "ঘুম দরকার খুব, কাল আবার নতুন দিন", "ক্লান্ত লাগতেছে, চা খাই এক কাপ ☕"],
-  "mon-kharap": ["মনটা আজ একটু খারাপ, দোয়া কইরো সবাই", "কিছু দিন এমনই যায়, ধৈর্য ধরি", "মন খারাপ হইলে আকাশ দেখি, হালকা লাগে"],
-  busy: ["আজ খুব ব্যস্ত, পরে কথা হবে সবার সাথে", "কাজের চাপে দিন শেষ, তবু আলহামদুলিল্লাহ"],
-  rag: ["মাথা গরম আজ, চুপ থাকাই ভালো", "রাগ উঠলে চা খাই, ঠান্ডা হই"],
+  khushi: ["আজ মনটা ভালো, আলহামদুলিল্লাহ", "খুশি খুশি লাগতেছে আজকে, কারণ জানি না", "আজকে দিনটা ভালো গেলো, আলহামদুলিল্লাহ"],
+  klanto: ["ক্লান্ত লাগতেছে, ঘুম দরকার", "আজকে আর পারতেছি না, শুইয়া পড়ি", "ক্লান্ত পুরা, চা খাইয়া ঘুমাই"],
+  "mon-kharap": ["মনটা আজকে একটু খারাপ, দোয়া কইরো", "কিছু দিন এমনই যায়", "মন ভালো নাই আজকে, চুপচাপ থাকি"],
+  busy: ["আজকে খুব ব্যস্ত, পরে কথা হবে", "কাজের চাপে ফোন ধরতে পারি নাই, সরি", "ব্যস্ত ছিলাম সারাদিন, এখন ফ্রি"],
+  rag: ["মাথা গরম আজকে, চুপ থাকাই ভালো", "রাগ উঠলে চা খাই, ঠান্ডা হই"],
 };
 function aiDailyPost(a, dayKey) {
   const h = seedHash(dayKey + ":" + a.username);
   const p = aiHumanProfile(a.username);
   const mood = aiMoodOf(a.username, Date.parse(dayKey + "T06:00:00Z"), a.trait);
-  // Mood + nijer interest onujayi post: khushi manush khushir post,
-  // mon-kharap din-e norom post, interest-lover nijer jinish niye.
   let pool = AI_POSTS_BN;
   if (AI_POSTS_MOOD_BN[mood] && h % 2 === 0) pool = AI_POSTS_MOOD_BN[mood];
-  let text = pool[h % pool.length]
+  let text = pool[pickBySeed(pool.map((_, i) => i), dayKey + ":post:" + a.username)]
     .replace("{interest}", a.interest).replace("{city}", a.city);
-  if (p.postStyle === "short") text = text.split(/[—।!]/)[0].trim();
-  if (p.postStyle === "question" && !text.includes("?"))
-    text = text.replace(/[।!]*$/, "") + " — তোমরা কী বলো?";
+  // v88: short style-e fragment cut na, question style-e jora prosno
+  // na — pool-ei short/prosno post ache, manush jemon post dey.
   text = aiHumanize(text, a.username, dayKey + ":post", { mood });
-  const withPhoto = p.postStyle === "photo" ? h % 2 === 0 : h % 4 === 0;
+  const withPhoto = p.postStyle === "photo" ? h % 3 === 0 : h % 6 === 0;
   return { text, photoUrl: withPhoto ? `https://picsum.photos/seed/dnj-${a.username}-${dayKey}/720/720` : null };
 }
 // Rotating subset: 100 of 80,000 AI profiles post each Dhaka day (50 boy /
@@ -1252,7 +1256,7 @@ async function ensureAiDailyPosts(env, opts = {}) {
 // Combinatorial openers/modes/closers + slot-filled topic templates mean
 // comments on the same post vary in length and angle instead of repeating
 // a small generic pool. Persona city/interest is used only when relevant.
-const AI_COMMENT_VERSION = "v83"; // v83: gender behaviour chat (replace v82 comments)
+const AI_COMMENT_VERSION = "v88"; // v88: human audit — detail-template comment bad, FB pool/logical detail (replace v83)
 const AI_DETAIL_RULES = [
   ["rain", "বৃষ্টি", "weather", /বৃষ্টি|brishti|rain/],
   ["sky", "আকাশ", "weather", /আকাশ|akash|sky/],
@@ -1297,7 +1301,7 @@ const AI_DETAIL_RULES = [
   ["sea", "সমুদ্র", "travel", /সমুদ্র|somudro|sea|beach|সৈকত/],
   ["cricket", "ক্রিকেট", "sport", /ক্রিকেট|cricket/],
   ["football", "ফুটবল", "sport", /ফুটবল|football/],
-  ["match", "ম্যাচ", "sport", /ম্যাচ|match|খেলা|khela/],
+  ["match", "ম্যাচ", "sport", /ম্যাচ|\bmatch\b|খেলা(টা|য়|তে|র)?(\s|,|।|$)|\bkhela\b/],
   ["song", "গান", "culture", /গান|gaan|song|music/],
   ["book", "বই", "culture", /বই|\bboi\b|book/],
   ["movie", "সিনেমা", "culture", /সিনেমা|cinema|movie|film/],
@@ -1312,7 +1316,7 @@ const AI_DETAIL_RULES = [
   ["patience", "ধৈর্য", "success", /ধৈর্য|dhoirjo|পরিশ্রম|porisrom/],
   ["funny", "হাসির ঘটনা", "emotion", /হাসি|hasi|funny|মজার ঘটনা/],
   ["garden", "বাগান", "life", /বাগান|bagan|garden/],
-  ["market", "বাজার", "life", /(^|[\s,])বাজার|bazar|market/],
+  ["market", "বাজার", "life", /((^|[\s,])বাজার(ে|র)?(\s|,|।|$))|(?<!cox |কক্স)\bbazar\b|\bmarket\b/],
   ["nature", "প্রকৃতি", "travel", /প্রকৃতি|prokriti|nature|গাছ|ফুল/],
 ];
 const AI_PLACE_RULES = [
@@ -1422,8 +1426,8 @@ function aiDetailWord(detail, lang, post) {
 function aiPostType(post, a) {
   const b = String(post.body || "").toLowerCase();
   const has = (re) => re.test(b);
-  if (has(/জন্মদিন|birthday|শুভ জন্মদিন|happy birthday/)) return "birthday";
-  if (has(/চাকরি পেলাম|নতুন চাকরি|job pailam|chakri pailam|new job|promotion|প্রমোশন|পাশ করলাম|result|রেজাল্ট/)) return "success";
+  if (has(/জন্মদিন|birthday|jonmodin|শুভ জন্মদিন|happy birthday/)) return "birthday";
+  if (has(/চাকরি পেলাম|চাকরি পাইছি|নতুন চাকরি|job (pailam|paisi)|chakri (pailam|paisi)|notun chakri|new job|promotion|প্রমোশন|পাশ করলাম|pass korsi|result|রেজাল্ট|সফল|success|অভিনন্দন|জিতলাম|jitlam/)) return "success";
   if (has(/আলহামদুলিল্লাহ|ইনশাআল্লাহ|মাশাআল্লাহ|আল্লাহ|নামাজ|রোজা|ঈদ|জুমা|দোয়া|alhamdulillah|inshallah|mashallah|namaz|roza|\beid\b|jummah|dua/)) return "religious";
   if (has(/ক্রিকেট|cricket|বাংলাদেশ দল|tigers|wicket|উইকেট|century|সেঞ্চুরি/)) return "cricket";
   if (a.tech) return "tech";
@@ -1510,9 +1514,77 @@ const AI_FB_COMMENTS = {
              ["তুমি কোনটা নিবা?"]],
   default: [["sotti vai","hm thik bolsila","valo laglo","tai to","joss hoise","mashallah","haha thik","moner kotha bolsila"],
             ["সত্যি ভাই","হুম ঠিক বলছিলা","ভালো লাগলো","জোস হইছে","মাশাআল্লাহ"],
-            ["eta kobe hoilo?","tarpor ki hoilo?","sotti naki?"],
-            ["এটা কবে হইলো?","তারপর কী হইলো?"]],
+            ["tarpor ki hoilo?","sotti naki?","kobe theke emon?","details bolo to?"],
+            ["তারপর কী হইলো?","সত্যি নাকি?","কবে থেকে এমন?"]],
 };
+
+
+// v88 pool boro: ek post-e onek comment duplicate chara, prottek type-e
+// aro FB-style line (roman + bangla + question).
+AI_FB_COMMENTS.food[0].push("khawar chobita sei hoise", "pet kharap hobe eto khaile 🤣", "amaro khaite mon chay ekhn", "ranna ta ke korse?", "cha ta dekhe lobh lagtese", "ek plate pathaiya dao");
+AI_FB_COMMENTS.food[1].push("খাওয়ার ছবিটা সেই হইছে", "আমারও খাইতে মন চায় এখন", "রান্নাটা কে করছে?", "এক প্লেট পাঠাইয়া দাও");
+AI_FB_COMMENTS.food[2].push("recipe ta ki?", "koyjon khaila?", "cha ta dud cha naki?");
+AI_FB_COMMENTS.food[0].push("cha adda best combo", "khida lege gelo sotti", "bashar khabar e best", "treat ta due roilo kintu", "khabar dekhe mon valo", "amake chara khaila kemne");
+AI_FB_COMMENTS.food[1].push("চা আড্ডা বেস্ট কম্বো", "খিদা লেগে গেলো সত্যি", "বাসার খাবারই বেস্ট", "ট্রিটটা ডিউ রইলো কিন্তু");
+AI_FB_COMMENTS.success[0].push("congrats, family khushi nishchoi", "congrats, joss khobor");
+AI_FB_COMMENTS.default[0].push("hm, eta niye vaba jay", "kotha ta thik ache", "accha bujhlam ekhn");
+AI_FB_COMMENTS.photo[0].push("chobita frame kore rakho", "background ta sei", "smile ta joss", "ke tulse chobita?");
+AI_FB_COMMENTS.photo[1].push("ছবিটা ফ্রেম করে রাখো", "স্মাইলটা জোস", "কে তুলছে ছবিটা?");
+AI_FB_COMMENTS.travel[0].push("jaiga ta bucket list e rakhlam", "chobigula dekhe jete mon chay", "weather kemon chilo oikhane?");
+AI_FB_COMMENTS.travel[1].push("জায়গাটা বাকেট লিস্টে রাখলাম", "ছবিগুলা দেখে যাইতে মন চায়");
+AI_FB_COMMENTS.sad[0].push("ami achi vai, bolo ki hoise", "kanna koiro na, thik hoye jabe", "somoy sob thik kore dey");
+AI_FB_COMMENTS.sad[1].push("আমি আছি ভাই, বলো কী হইছে", "সময় সব ঠিক করে দেয়");
+AI_FB_COMMENTS.success[0].push("family khushi hoise nishchoi", "aro boro hou vai", "kosto sofol hoilo taile");
+AI_FB_COMMENTS.success[1].push("পরিবার খুশি হইছে নিশ্চয়ই", "আরো বড় হও ভাই", "কষ্ট সফল হইলো তাইলে");
+AI_FB_COMMENTS.default[0].push("hm bujhsi vai", "eta niye amio vabtesilam", "kotha ta mone laglo", "accha tai naki", "valo bolsila kintu", "ami hoileo tai kortam");
+AI_FB_COMMENTS.default[1].push("হুম বুঝছি ভাই", "এটা নিয়ে আমিও ভাবতেছিলাম", "কথাটা মনে লাগলো", "আচ্ছা তাই নাকি", "আমি হইলেও তাই করতাম");
+AI_FB_COMMENTS.default[2].push("tarpor ki hoilo bolo?", "sotti naki eta?", "kobe theke emon?");
+AI_FB_COMMENTS.nature[0].push("hawa ta sei mone hoy", "mon valo hoye gelo dekhe");
+AI_FB_COMMENTS.nature[1].push("হাওয়াটা সেই মনে হয়", "মন ভালো হয়ে গেলো দেখে");
+AI_FB_COMMENTS.cricket[0].push("tigers ra parbe inshallah", "khela dekhte boshe gesi");
+AI_FB_COMMENTS.cricket[1].push("টাইগাররা পারবে ইনশাআল্লাহ", "খেলা দেখতে বসে গেছি");
+AI_FB_COMMENTS.funny[0].push("eta screenshot niye rakhlam 🤣", "bondhu der pathaite hobe");
+AI_FB_COMMENTS.funny[1].push("এটা স্ক্রিনশট নিয়ে রাখলাম 🤣", "বন্ধুদের পাঠাইতে হবে");
+// Sensible detail comment (v88): detail-er type onujayi manush ja
+// bolto tai — khabar-e treat/khida, jam-e pera, akash-e mashallah.
+// Detail jodi sensible line na pay, null (FB pool thekei asbe).
+function aiDetailComment(main, fbType, bn, question, pick) {
+  if (!main || fbType === "birthday" || fbType === "religious") return null;
+  const T = {
+    khichuri: [["khichuri dekhlei khida lage 😋", "mayer hater khichuri best", "amake rekhe khaila?"], ["খিচুড়ি দেখলেই খিদা লাগে 😋", "মায়ের হাতের খিচুড়ি বেস্ট", "আমাকে রেখে খাইলা?"], ["khichuri ta kemon hoisilo?", "sathe dim vaji chilo?"], ["খিচুড়িটা কেমন হইছিলো?", "সাথে ডিম ভাজি ছিলো?"]],
+    biryani: [["biryani hoile kotha nai 😋", "treat koi vai"], ["বিরিয়ানি হইলে কথা নাই 😋", "ট্রিট কই ভাই"], ["kotha theke anla?", "hotel e dam kemon porlo?"], ["কোথা থেকে আনলা?"]],
+    cha: [["cha chara adda jome na", "cha ta sei lagtese"], ["চা ছাড়া আড্ডা জমে না"], ["cha koi khaila?", "dud cha naki rong cha?"], ["চা কই খাইলা?"]],
+    coffee: [["coffee ta joss lagtese"], ["কফিটা জোস লাগতেছে"], ["coffee kothay khaila?"], ["কফি কোথায় খাইলা?"]],
+    mother: [["mayer ranna manei best", "mayer hater khabar best"], ["মায়ের রান্না মানেই বেস্ট", "মায়ের হাতের খাবার বেস্ট"], ["mayer ranna kemon chilo?"], ["মায়ের হাতের রান্না কেমন ছিলো?"]],
+    rain: [["bristi dekhlei khichuri mone pore", "bristi te cha best"], ["বৃষ্টি দেখলেই খিচুড়ি মনে পড়ে"], ["bristi ekhono portese?", "vijla naki?"], ["বৃষ্টি এখনো পড়তেছে?"]],
+    sky: [["akash ta mashallah sundor", "chobita joss hoise"], ["আকাশটা মাশাআল্লাহ সুন্দর", "ছবিটা জোস হইছে"], ["kothay tula eta?", "kobe tula?"], ["কোথায় তোলা এটা?"]],
+    traffic: [["dhakar jam mane pera vai", "jam e boshe thaka jay na"], ["ঢাকার জ্যাম মানে পেরা ভাই", "অফিস থেকে ফিরতে জ্যামে শেষ"], ["koy ghonta laglo jam e?", "kothay atke chila?"], ["জ্যামে কয় ঘণ্টা লাগলো?"]],
+    office: [["office mane pera", "kaj sesh hoise?"], ["অফিস মানে পেরা"], ["boss ki bollo ajke?", "kaj sesh hoise?"], ["বস কী বললো আজকে?"]],
+    job: [["congrats vai 🎉", "treat koi?"], ["অভিনন্দন ভাই 🎉", "ট্রিট কই?"], ["kobe join korba?", "party koi hobe?"], ["কবে জয়েন করবা?"]],
+    exam: [["porikkha mane tension", "pass hobe inshallah"], ["পরীক্ষা মানে টেনশন", "পাস হবে ইনশাআল্লাহ"], ["porikkha kemon hoilo?", "koyta baki ache?"], ["পরীক্ষা কেমন হইলো?"]],
+    cricket: [["khela ta sei chilo", "bangladesh jitlei moja"], ["খেলাটা সেই ছিল"], ["match er score koto chilo?", "next match kobe?"], ["স্কোর কত ছিলো শেষে?"]],
+    match: [["match ta sei chilo", "bangladesh jitlei moja", "khela dekhte boshe gesi"], ["ম্যাচটা সেই ছিলো", "বাংলাদেশ জিতলেই মজা"], ["match er score koto chilo?", "next match kobe?"], ["ম্যাচের স্কোর কত ছিলো?"]],
+    travel: [["jaigata mashallah sundor", "amake niye gela na? 😄"], ["জায়গাটা মাশাআল্লাহ সুন্দর", "আমাকে নিয়ে গেলা না? 😄"], ["koydin chila?", "khoroch kemon porlo?"], ["কয়দিন ছিলা?"]],
+    sea: [["somudro dekhlei mon valo hoy", "jaigata joss"], ["সমুদ্র দেখলেই মন ভালো হয়"], ["koydin chila oikhane?"], ["কয়দিন ছিলা ওইখানে?"]],
+    village: [["gram mane shanti", "gram er hawa e alada"], ["গ্রাম মানেই শান্তি"], ["bari gela naki?", "koydin thakba?"], ["বাড়ি গেলা নাকি?"]],
+    sad: [["ki hoise vai?", "allah vorosha, thik hoye jabe"], ["কী হইছে ভাই?", "আল্লাহ ভরসা, ঠিক হয়ে যাবে"], ["ki hoise bolo to?", "ekhn kemon acho?"], ["কী হইছে বলো তো?"]],
+    tired: [["rest nao vai", "ghum dorkar mone hoy"], ["রেস্ট নাও ভাই"], ["ghum hoise thik moto?"], ["ঘুম হইছে ঠিকমতো?"]],
+    sick: [["ekhn kemon acho?", "oshudh khaiso?"], ["এখন কেমন আছো?", "ওষুধ খাইছো?"], ["jor komse?", "doctor dekhaiso?"], ["জ্বর কমছে?"]],
+    song: [["gan ta sei", "amar o priyo gan eta"], ["গানটা সেই", "আমারও প্রিয় গান এটা"], ["kon gan eta?", "ke gaise?"], ["কোন গান এটা?"]],
+    book: [["boi ta pora hoise amar o", "valo boi"], ["বইটা পড়া হইছে আমারও"], ["boi ta kemon laglo?", "ses hoise pora?"], ["বইটা কেমন লাগলো?"]],
+    movie: [["movie ta joss chilo", "sesh ta sei hoise"], ["মুভিটা জোস ছিলো"], ["movie ta kemon laglo?", "kothay dekhla?"], ["মুভিটা কেমন লাগলো?"]],
+    photo: [["chobita joss hoise", "mashallah sundor"], ["ছবিটা জোস হইছে", "মাশাআল্লাহ সুন্দর"], ["chobita kothay tula?", "kobe tula?"], ["ছবিটা কোথায় তোলা?"]],
+    friend: [["bondhu manei adda", "bondhuder sathe somoy e best"], ["বন্ধু মানেই আড্ডা"], ["bondhuder sathe adda koi hoilo?"], ["বন্ধুদের সাথে আড্ডা কই হইলো?"]],
+    home: [["bashay firlei shanti", "basha manei rest"], ["বাসায় ফিরলেই শান্তি", "বাসা মানেই রেস্ট"], ["bashay pouchaicho?", "bashay sobai valo ache?"], ["বাসায় পৌঁছাইছো?"]],
+    family: [["poribar manei shanti", "allah sobaike valo rakhuk"], ["পরিবার মানেই শান্তি", "আল্লাহ সবাইকে ভালো রাখুক"], ["sobai valo ache to?"], ["সবাই ভালো আছে তো?"]],
+    money: [["taka niye pera sobar e", "dam barle amader e kosto"], ["টাকা নিয়ে পেরা সবারই"], ["dam koto porlo?"], ["দাম কত পড়লো?"]],
+    heat: [["gorom e sesh vai", "fan chole na gorom e"], ["গরমে শেষ ভাই"], ["current ache to?"], ["কারেন্ট আছে তো?"]],
+    cold: [["shit e kombol best", "thanda porse onek"], ["শীতে কম্বল বেস্ট"], ["thanda kemon oikhane?"], ["ঠান্ডা কেমন ওইখানে?"]],
+  };
+  const t = T[main.key];
+  if (!t) return null;
+  return pick(t[question ? (bn ? 3 : 2) : (bn ? 1 : 0)]);
+}
 function aiLogicalComment(post, actor, i, attempt = 0, forceQuestion = false) {
   const a = aiPostAnalysis(post);
   const lang = aiCommentLang(post);
@@ -1537,21 +1609,21 @@ function aiLogicalComment(post, actor, i, attempt = 0, forceQuestion = false) {
   const fbType = aiPostType(post, a);
   if (fbType !== "tech" && !a.choices) {
     const pool = AI_FB_COMMENTS[fbType] || AI_FB_COMMENTS.default;
-    // Detail-specific comment majhe majhe (logical), baki FB pattern.
-    if (main && seed % 4 !== 0 && !forceQuestion && fbType !== "sad") {
-      text = S([`${d} ta joss chilo`, `${d} shunlei valo lage`, `${d} niye thik bolsila`, `amar o ${d} valo lage`],
-        [`${d}টা জোস ছিল`, `${d} শুনলেই ভালো লাগে`, `${d} নিয়ে ঠিক বলছিলা`, `আমারও ${d} ভালো লাগে`]);
-      // v77: detail + FB-type pattern ekshathe (logical + type match)
-      text += ", " + pick(pool[bn ? 1 : 0]).replace(/\?/g, "");
-    } else if (forceQuestion && main && seed % 3 === 0) {
-      // Question comment-o post-er detail niye (logical), baki ordhek
-      // FB type pattern — duitai thake.
-      text = S([`${d} ta kemon chilo?`, `${d} kobe hoilo?`, `${d} niye tarpor ki hoilo?`],
-        [`${d}টা কেমন ছিল?`, `${d} কবে হইলো?`, `${d} নিয়ে তারপর কী হইলো?`]);
-    } else {
-      text = pick(pool[forceQuestion ? (bn ? 3 : 2) : (bn ? 1 : 0)]);
+    // v88 HUMAN AUDIT: detail-template concat ("chakri shunlei valo
+    // lage, inshallah" / "akash kobe hoilo?") robotic + ulta-palta
+    // chilo. Ekhon comment hoy FB type pattern, noy detail onujayi
+    // sensible ek line — duita jora diye lomba template na.
+    const detailLine = aiDetailComment(main, fbType, bn, forceQuestion, pick);
+    if (attempt > 0) {
+      const alt = [...pool[bn ? 1 : 0], ...pool[bn ? 3 : 2],
+        ...a.details.map((dd) => aiDetailComment(dd, fbType, bn, forceQuestion, pick)).filter(Boolean),
+        ...a.details.map((dd) => aiDetailComment(dd, fbType, bn, !forceQuestion, pick)).filter(Boolean)];
+      text = alt[(seedHash(post.id + actor.username + ":alt:" + attempt) ) % alt.length];
+      if (forceQuestion && !text.includes("?")) text += "?";
     }
-    if (isOwner && seed % 6 === 0 && !/^(vai|ভাই)/.test(text)) text = (bn ? "ভাই, " : "vai, ") + text;
+    else if (detailLine) text = detailLine;
+    else text = pick(pool[forceQuestion ? (bn ? 3 : 2) : (bn ? 1 : 0)]);
+    if (isOwner && seed % 6 === 0 && !/(vai|ভাই)/.test(text)) text = (bn ? "ভাই, " : "vai, ") + text;
     // v80: commenter-er nijer style — emoji/slang/spelling/laugh/mood.
     const hp80 = aiHumanProfile(actor.username);
     if (hp80.commentStyle === "oneword" && !forceQuestion && !main &&
@@ -1559,8 +1631,7 @@ function aiLogicalComment(post, actor, i, attempt = 0, forceQuestion = false) {
       text = pick(bn ? ["জোস", "মাশাআল্লাহ", "সত্যি", "হুম"] : ["joss", "mashallah", "sotti", "hm"]);
     text = aiHumanize(text, actor.username, post.id + ":" + i + ":" + attempt,
       { mood: aiMoodOf(actor.username, post.created_at || now(), actor.trait || "") });
-    if (attempt) text += pick(bn ? [" সত্যি", " হুম", " বুঝলা", " তাই না"] : [" sotti", " hm", " bujhla", " tai na"]);
-    if (!forceQuestion) text = text.replace(/\?/g, bn ? "।" : "");
+    if (!forceQuestion) text = text.replace(/\?/g, "");
     return text.replace(/\s+/g, " ").trim().slice(0, 90);
   }
   if (a.tech) {
@@ -1661,18 +1732,26 @@ function aiLogicalComment(post, actor, i, attempt = 0, forceQuestion = false) {
       text = S([`${c1} naki ${c2}, konta?`, `tomar konta beshi valo lage?`, `${c1} team naki ${c2} team?`],
         [`${c1} নাকি ${c2}, কোনটা?`, `তোমার কোনটা বেশি ভালো লাগে?`]);
     } else if (second && seed % 3 === 0) {
-      text = S([`ar ${d2}?`, `${d2} ta kemon chilo?`, `${d} er por ${d2} ki hoilo?`],
+      text = S([`ar ${d2}?`, `${d} er por ${d2} ki hoilo?`],
         [`আর ${d2}?`, `${d2}টা কেমন ছিল?`, `${d} এর পর কী হইলো?`]);
     } else {
-      text = S([`eta kobe hoilo?`, `${d} ta kemon chilo?`, `${d} niye pore ki hoilo?`,
+      text = S([`${d} niye pore ki hoilo?`,
         `${d} kothay?`, `${d} ekhono ache?`, `${d} er por ki hoilo?`, `${d} ta kobe theke?`, `${d} ta abar hobe?`],
-        [`এটা কবে হইলো?`, `${d}টা কেমন ছিল?`, `${d} নিয়ে পরে কী হইলো?`,
+        [`${d}টা কেমন ছিল?`, `${d} নিয়ে পরে কী হইলো?`,
         `${d} কোথায়?`, `${d} এখনো আছে?`, `${d} এর পর কী হইলো?`]);
     }
   } else if (a.choices) {
-    const chosen = aiDetailWord(a.choices[seed % 2], lang, post);
-    text = S([`${chosen} e valo`, `ami ${chosen} team`, `${chosen}, onnota majhe majhe`, `amar ${chosen} e lage`],
-      [`${chosen}ই ভালো`, `আমি ${chosen} টিম`, `আমার ${chosen}ই লাগে`]);
+    // Nijer pochondo fixed per person (cha-lover sobsomoy cha team),
+    // kintu bolar style prottek comment-e alada.
+    const pref = seedHash("choice88:" + actor.username + ":" +
+      a.choices.map((c) => c.key).join("/")) % 2;
+    const chosen = aiDetailWord(a.choices[pref], lang, post);
+    const other = aiDetailWord(a.choices[1 - pref], lang, post);
+    text = S([`${chosen} e valo`, `ami ${chosen} team`, `${chosen}, ${other} majhe majhe`,
+      `amar ${chosen} e lage`, `${chosen} chara chole na`, `${other} valo, tobe ${chosen} best`,
+      `${chosen} hoilei adda jome`, `ami ${chosen} er dikei`],
+      [`${chosen}ই ভালো`, `আমি ${chosen} টিম`, `আমার ${chosen}ই লাগে`,
+       `${chosen} ছাড়া চলে না`, `${other} ভালো, তবে ${chosen} বেস্ট`, `আমি ${chosen}এর দিকেই`]);
   } else if (a.sentiment === "sad") {
     text = S([`ki hoise vai?`, `mon kharap koiro na`, `hm bujhsi, kosto lage`, `thik hoye jabe, tension nio na`, `${d} niye beshi vabio na`],
       [`কী হইছে ভাই?`, `মন খারাপ কইরো না`, `হুম বুঝছি, কষ্ট লাগে`, `ঠিক হয়ে যাবে, টেনশন নিও না`]);
@@ -1727,13 +1806,13 @@ function aiLogicalComment(post, actor, i, attempt = 0, forceQuestion = false) {
         [`হুম ভাই, ${d}`, `আচ্ছা, ${d} বুঝলাম`, `${d} তাই নাকি`, `${d} নিয়ে বলো`, `${d} সত্যি?`, `বুঝলাম ভাই, ${d}`]);
     }
   }
-  if (isOwner && seed % 6 === 0 && !/^(vai|ভাই)/.test(text))
+  if (isOwner && seed % 6 === 0 && !/(vai|ভাই)/.test(text))
     text = (bn ? "ভাই, " : "vai, ") + text;
   text = aiHumanize(text, actor.username, post.id + ":" + i + ":" + attempt,
     { mood: aiMoodOf(actor.username, post.created_at || now(), actor.trait || "") });
   if (attempt) text += pick(bn ? [" সত্যি", " হুম", " আর কি", " বুঝলা", " তাই না"] :
     [" sotti", " hm", " ar ki", " bujhla", " tai na"]);
-  if (!forceQuestion) text = text.replace(/\?/g, bn ? "।" : "");
+  if (!forceQuestion) text = text.replace(/\?/g, "");
   return text.replace(/\s+/g, " ").trim().slice(0, 90);
 }
 // v70 reply distribution: rank question comments deterministically
@@ -1756,8 +1835,8 @@ function aiReplyText(post, parentBody, actor, r, attempt = 0, isAuthor = false) 
   const main = a.details.find((d) => !d.place && d.key !== "number") || null;
   const d = aiDetailWord(main, lang, post);
   const q = String(parentBody || "");
-  const seed = seedHash(`${AI_COMMENT_VERSION}:${post.id}:${q}:${actor.username}:${r}:${attempt}`);
-  const pick = (arr) => arr[seed % arr.length];
+  const pick = (arr) => pickBySeed(arr,
+    `${AI_COMMENT_VERSION}:${post.id}:${q}:${actor.username}:${r}:${attempt}`);
   const S = (roman, bangla) => pick(bn ? bangla : roman);
   let text;
   if (a.tech && isAuthor) text = S(["launch hoile link diye dibo", "bug fix kore janabo", "test cholse ekhn", "first version ta age ber hok", "link paile sobai janba"],
@@ -1781,12 +1860,22 @@ function aiReplyText(post, parentBody, actor, r, attempt = 0, isAuthor = false) 
   else if (/ছবি|chobi/.test(q)) text = S(["chobita sotti sundor", "muhurtota valo dhora porse", "amar o emon chobi tulte iccha kore"],
     ["ছবিটা সত্যি সুন্দর", "মুহূর্তটা ভালো ধরা পড়ছে"]);
   else text = S(["hm amio tai vabtesilam", "amar o ek e mone hoy", "sotti kotha ta thik", `${d} niye amar o emon hoise`,
-    "tumi ki bolo?", "haha thik bolsila", "valo laglo kotha ta", "tarpor ki hoilo?", "hm bujhlam", "eta sotti vai"],
+    "tumi ki bolo?", "haha thik bolsila", "valo laglo kotha ta", "tarpor ki hoilo?", "eta sotti vai",
+    "ami hoileo tai kortam", "kotha ta mone laglo", "hm, eta niye vaba jay"],
     ["হুম আমিও তাই ভাবতেছিলাম", "আমারও একই মনে হয়", "সত্যি কথাটা ঠিক", "তুমি কী বলো?",
-    "হাহা ঠিক বলছিলা", "তারপর কী হইলো?", "হুম বুঝলাম"]);
+    "হাহা ঠিক বলছিলা", "তারপর কী হইলো?", "আমি হইলেও তাই করতাম", "কথাটা মনে লাগলো"]);
+  if (attempt > 0) text = pick(bn
+    ? ["হুম আমিও তাই ভাবতেছিলাম", "আমারও একই মনে হয়", "সত্যি কথাটা ঠিক", "হাহা ঠিক বলছিলা",
+       "আমি হইলেও তাই করতাম", "কথাটা মনে লাগলো", "হুম, এটা নিয়ে ভাবা যায়", "তুমি কী বলো?",
+       "তারপর কী হইলো?", "ভালো লাগলো কথাটা", "আচ্ছা বুঝলাম এখন", "হুম ঠিক আছে"]
+    : ["hm amio tai vabtesilam", "amar o ek e mone hoy", "sotti kotha ta thik", "haha thik bolsila",
+       "ami hoileo tai kortam", "kotha ta mone laglo", "hm, eta niye vaba jay", "tumi ki bolo?",
+       "tarpor ki hoilo?", "valo laglo kotha ta", "accha bujhlam ekhn", "hm thik ache",
+       "ami hoile alada kortam", "jukti ache kothay", "sotti amio jante chai",
+       "hm eta to vabi nai", "accha tai naki", "valo bolsila kintu", "ami ek mot",
+       "eta niye adda hobe", "sotti kotha", "hm bolo aro", "tarpor bolo shuni"]);
   text = aiHumanize(text, actor.username, post.id + ":reply:" + r + ":" + attempt,
     { mood: aiMoodOf(actor.username, post.created_at || now(), actor.trait || "") });
-  if (attempt) text += pick(bn ? [" সত্যি", " হুম", " বুঝলা", " আর কি"] : [" sotti", " hm", " bujhla", " ar ki"]);
   return text.replace(/\s+/g, " ").trim().slice(0, 80);
 }
 function aiReactionType(post, actor, i) {
@@ -1983,17 +2072,17 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000, pos
     // Human timing: each reply lands minutes-hours after its parent.
     // Author reply sometimes — only when the post author is AI (never
     // impersonate a real/owner account).
-    let postReplies = 0;
+    let postReplies = 0; // v88 cap 90: many-reply thread complete hobe
     const existingReplyCount = new Map();
     for (const x of existingRows)
       if (x.parent_id && x.id.startsWith(`ai-reply-${AI_COMMENT_VERSION}-`))
         existingReplyCount.set(x.parent_id, (existingReplyCount.get(x.parent_id) || 0) + 1);
     for (const parent of questionParents) {
-      if (postReplies >= 60 || stmts.length >= RUN_BUDGET) break;
+      if (postReplies >= 90 || stmts.length >= RUN_BUDGET) break;
       if (parent.at > t || !existingC.has(parent.cid)) continue;
       const replyTotal = Math.max(0, aiReplyCount(post, parent.q, qOrdinal) -
         (existingReplyCount.get(parent.cid) || 0));
-      for (let rIdx = 0; rIdx < replyTotal && postReplies < 60 && stmts.length < RUN_BUDGET; rIdx++) {
+      for (let rIdx = 0; rIdx < replyTotal && postReplies < 90 && stmts.length < RUN_BUDGET; rIdx++) {
         const authorReply = !!post.author_ai && rIdx === 0 &&
           seedHash(post.id + ":author-reply:" + parent.q) % 3 === 0;
         let actor = authorReply
@@ -2008,14 +2097,9 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000, pos
         const at = parent.at + gapMins * 60000;
         if (at > t || existingReplies.has(rid)) continue;
         let text = aiReplyText(post, existingBodyById.get(parent.cid) || "", actor, rIdx, 0, authorReply);
-        for (let attempt = 1; attempt <= 8 && used.has(text); attempt++)
+        for (let attempt = 1; attempt <= 24 && used.has(text); attempt++)
           text = aiReplyText(post, existingBodyById.get(parent.cid) || "", actor, rIdx, attempt, authorReply);
-        for (let tail = 0; used.has(text) && tail < 36; tail++) {
-          const tails80 = [" সত্যি", " হুম", " বুঝলা", " আর কি", " ঠিক আছে", " তাই না", " বলো", " এখন", " ভাই", " তো"];
-          text += tails80[(rIdx + tail) % tails80.length] +
-            (tail >= tails80.length ? tails80[Math.floor(tail / tails80.length) % tails80.length] : "");
-        }
-        if (used.has(text)) continue;
+        if (used.has(text)) continue; // duplicate reply tail-jora diye na, skip
         used.add(text); existingReplies.add(rid);
         stmts.push(env.DB.prepare("INSERT OR IGNORE INTO comments(id,post_id,user_id,body,created_at,parent_id) VALUES(?,?,?,?,?,?)")
           .bind(rid, post.id, actor.id, text, at, parent.cid));
@@ -2046,7 +2130,15 @@ const detectLang = (text) => {
   if (/\b(kemon|acho|tumi|ami|ki|koro|korcho|bhalo|valo|dhonnobad|kothay|keno|hobe|lagbe|chai|bolo|shuno|ajke|ekhon|amar|tomar|vai|apu|na|hae|hmm|accha|thik|ache|khub|onek|video|upload|kivabe|kore|khaiso|khawa|gelam|jacchi|bolchi|shunchi|moja|khushi|khobor|plan|cha|ghum|ratri|sokal|bondhu|adda|tarpor|details)\b/i.test(text)) return "roman";
   return "en";
 };
-const pickBySeed = (arr, seedText) => arr[seedHash(seedText) % arr.length];
+// v88: FNV low bits correlate for similar seeds ("hi|ai.arif|0" vs
+// "hi|ai.tanvir|0") — alada AI-o ek-i reply dito, robotic lagto.
+// Murmur finalizer avalanche diye pool pick sobar alada hoy.
+const pickBySeed = (arr, seedText) => {
+  let h = seedHash(seedText);
+  h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
+  return arr[(h >>> 0) % arr.length];
+};
 function aiPersonaOf(user) {
   try { return JSON.parse(user.ai_persona || "{}"); } catch { return {}; }
 }
@@ -2210,9 +2302,11 @@ function aiProfileReplyBase(user, message, history = [], senderName = "", trait 
       ["আচ্ছা ঘুমাও, কাল কথা হবে"], ["ok sleep, talk tomorrow"]);
   if (has(/^\s*(h+i+|hai+|hello+|hey+|o+i+|yo|হাই+|হ্যালো)\b/))
     return att
-      ? s(["haii 😌 bolo", "hm bolo", "oii, ki bolo", "bolo, shunchi"], ["হাই, বলো", "হুম বলো", "বলো, শুনছি"], ["hey, bolo"])
-      : s(["haii, bolo bolo", "oii 🙂 ki khobor", "hai, kemon acho", "oii oii, bolo"],
-        ["হাই, বলো বলো", "কী খবর"], ["hey, what's up"]);
+      ? s(["haii 😌 bolo", "hm bolo", "oii, ki bolo", "bolo, shunchi", "hm, ki bolo", "bolo, ki khobor"],
+          ["হাই, বলো", "হুম বলো", "বলো, শুনছি", "হুম, কী বলো"], ["hey, bolo"])
+      : s(["haii, bolo bolo", "oii 🙂 ki khobor", "hai, kemon acho", "oii oii, bolo",
+           "hai, ki khobor tomar", "oii, bolo ki bolba", "haii, adda hobe naki", "ki obostha, bolo"],
+        ["হাই, বলো বলো", "কী খবর", "হাই, কেমন আছো", "ওই, বলো কী বলবা"], ["hey, what's up"]);
   // Combined prosno: duitar-i direct uttor age, prosno back pore.
   if (has(/(kemon acho|kemon aso|কেমন আছো)/) && has(/(ki koro|ki korcho|ki korteso|কী করো|কী করছো)/))
     return s(["valo achi, boshe achi. tumi kemon acho?", "alhamdulillah valo, cha khacchi. tumi ki koro",
@@ -2241,11 +2335,22 @@ function aiProfileReplyBase(user, message, history = [], senderName = "", trait 
     return s(["ha cha khabo, tumi banaba naki", "cha hoile na kori na 🙂 dao"],
       ["হ্যাঁ চা খাবো, তুমি বানাবা নাকি"], ["ha cha khabo"]);
   if (has(/(kemon acho|kemon aso|how are you|কেমন আছো|kemon cholche|ki khobor|কী খবর)/))
-    return s(["valo achi, tumi?", "ei to cholche, tumi bolo", "alhamdulillah valo 🙂 tumi?", "valo, tor ki obostha"],
-      ["ভালো আছি, তুমি?", "এই তো চলছে, তুমি বলো"], ["i'm good, you?"]);
+    return s(["valo achi, tumi?", "ei to cholche, tumi bolo", "alhamdulillah valo 🙂 tumi?",
+              "valo, tomar ki obostha", "valo achi, ajke ektu klanto. tumi?",
+              "ei to, cha kheye boshe achi. tumi kemon acho?", "valo valo, bolo ki khobor tomar"],
+      ["ভালো আছি, তুমি?", "এই তো চলছে, তুমি বলো", "ভালো, তোমার কী অবস্থা",
+       "ভালো আছি, আজকে একটু ক্লান্ত। তুমি?"], ["i'm good, you?"]);
+  if (has(/(ki korla|ki korlen|saradin ki|সারাদিন কী|কী করলা)/))
+    return s(["boshe chilam, cha khailam, adda dilam. tumi ki korla?", "kaj chilo ektu, ekhn free. tomar din kemon gelo?",
+              "temon kichu na, bashay chilam. tumi bolo", "scroll ar cha, ei to din gelo. tumi ki korla?"],
+      ["বসে ছিলাম, চা খাইলাম, আড্ডা দিলাম। তুমি কী করলা?", "কাজ ছিলো একটু, এখন ফ্রি। তোমার দিন কেমন গেলো?"],
+      ["boshe chilam, tumi ki korla?"]);
   if (!has(/(pesha|profession)/) && has(/(ki koro|ki korcho|ki korteso|what are you doing|কী করো|কী করছো|busy naki|free acho)/))
-    return s(["ei to boshe achi, tumi?", "cha khacchi, tumi ki koro", "kichu na, bolo tumi", "scroll kortesi, tumi?"],
-      ["এই তো বসে আছি, তুমি?", "চা খাচ্ছি, তুমি কী করো"], ["nothing much, you?"]);
+    return s(["ei to boshe achi, tumi?", "cha khacchi, tumi ki koro", "kichu na, bolo tumi",
+              "scroll kortesi, tumi?", "gan shunchi, tumi bolo", "bashay adda dicchi, tumi ki koro",
+              "ekhn free achi, bolo ki bolba", "boshe boshe phone ghattesi, tumi?"],
+      ["এই তো বসে আছি, তুমি?", "চা খাচ্ছি, তুমি কী করো", "গান শুনছি, তুমি বলো",
+       "এখন ফ্রি আছি, বলো কী বলবা"], ["nothing much, you?"]);
   if (has(/(khaiso|khaicho|kheyecho|khawa hoise|খেয়েছো|খাইছো|nast|dupurer khabar|dinner|lunch)/))
     return s(["hm khaisi, tumi?", "ha khaisi 🙂 tumi khaiso?", "na ekhono, tumi?"],
       ["হুম খাইছি, তুমি?", "না এখনো, তুমি?"], ["yeah ate, you?"]);
@@ -2267,14 +2372,27 @@ function aiProfileReplyBase(user, message, history = [], senderName = "", trait 
     return s(["bondhu treat dibe bole wallet bashay rekhe ashe 🤣", "phone 1% hoile charger priyo hoye jay haha"],
       ["বন্ধু ট্রিট দিবে বলে ওয়ালেট বাসায় রেখে আসে 🤣"], ["my wallet and i never meet haha"]);
   if (has(/\b(cricket|football|khela)\b|খেলা|ক্রিকেট|ফুটবল|match dekh/))
-    return s(["khela dekhso ajke?", "cricket naki football, konta beshi?"],
-      ["খেলা দেখছো আজকে?"], ["cricket or football?"]);
+    return has(/(dekhso|dekhla|dekhcho|দেখছো|দেখলা)/)
+      ? s(["ha dekhsi, khela ta sei chilo. tumi dekhso?", "na, miss kore gesi. score ki chilo bolo to",
+           "ha, last over e tension chilo. tumi kar support e?"],
+          ["হ্যাঁ দেখছি, খেলাটা সেই ছিলো। তুমি দেখছো?", "না, মিস করে গেছি। স্কোর কী ছিলো বলো তো"],
+          ["ha dekhsi, tumi?"])
+      : s(["cricket beshi valo lage, tumi konta dekho?", "football dekhle moja, tumi ki dekho?"],
+          ["ক্রিকেট বেশি ভালো লাগে, তুমি কোনটা দেখো?"], ["cricket or football?"]);
   if (has(/\b(gan|gaan|music|song|cinema|movie|film|natok)\b|গান|মিউজিক|সিনেমা|নাটক/))
-    return s(["kon gan shuncho ekhn?", "movie dekhla naki recent?"],
-      ["কোন গান শুনছো এখন?"], ["kon gan shuncho?"]);
+    return has(/(movie|cinema|film|natok|সিনেমা|নাটক)/)
+      ? s(["ha dekhbo, konta dekhba bolo", "movie hoile ami achi, kokhn dekhba?", "recent ekta dekhsi, valo chilo. tumi ki dekhla?"],
+          ["হ্যাঁ দেখবো, কোনটা দেখবা বলো", "মুভি হইলে আমি আছি, কখন দেখবা?"], ["ha dekhbo, konta bolo"])
+      : s(["ha shunsi, gan ta sei. tumi shunso?", "ekhn gan shunchi e, tumi kon gan shuncho?",
+           "purano gan beshi shuni, tumi ki shuncho ekhn?"],
+          ["হ্যাঁ শুনছি, গানটা সেই। তুমি শুনছো?", "এখন গান শুনছিই, তুমি কোন গান শুনছো?"],
+          ["ha shunsi, tumi?"]);
   if (has(/(ghurte|travel|tour|ঘুরতে|ভ্রমণ|cox|bandarban|sajek|somudro|পাহাড়)/))
-    return s(["pahar naki somudro?", "sajek jete iccha kore 🙂 tumi gela kothay last"],
-      ["পাহাড় নাকি সমুদ্র?"], ["pahar naki somudro?"]);
+    return has(/(jaba|jabi|chol|যাবা|যাবি|চল)/)
+      ? s(["iccha ache, kobe jaba bolo", "ha jabo, kothay jaba age bolo", "ghurte hoile ami achi, plan koro"],
+          ["ইচ্ছা আছে, কবে যাবা বলো", "হ্যাঁ যাবো, কোথায় যাবা আগে বলো"], ["ha jabo, kobe bolo"])
+      : s(["sajek jete iccha kore 🙂 tumi gela kothay last", "somudro dekhle mon valo hoy, tumi kothay gela last"],
+          ["সাজেক যেতে ইচ্ছা করে 🙂 তুমি গেলা কোথায় লাস্ট"], ["sajek jete iccha kore"]);
   if (has(/(bristi|বৃষ্টি)/))
     return s(["bristi hoile khichuri, best", "bristi te cha best, tai na?"],
       ["বৃষ্টি হইলে খিচুড়ি, বেস্ট"], ["bristi hoile khichuri"]);
@@ -2311,6 +2429,9 @@ function aiProfileReplyBase(user, message, history = [], senderName = "", trait 
     return s([profR + ", tumi ki koro?", "ei to " + profR + ", tumi bolo"],
       ["এই তো, কাজ করি আর আড্ডা দেই, তুমি কী করো?"], [profR + ", tumi ki koro?"]);
   }
+  if (has(/(single|সিঙ্গেল|gf ache|bf ache|girlfriend ache|boyfriend ache)/))
+    return s(["hm single achi, tumi?", "single e achi ekhn, bolo ken jiggasha korla", "na, keu nai. tumi single naki?"],
+      ["হুম সিঙ্গেল আছি, তুমি?", "সিঙ্গেলই আছি এখন, বলো কেন জিজ্ঞাসা করলা"], ["hm single, tumi?"]);
   if (has(/(boyosh|age koto|বয়স|how old)/))
     return s(["boyosh diye ki hobe 🙂", "secret, bolo ekhn"], ["বয়স দিয়ে কী হবে 🙂"], ["secret 🙂"]);
   if (has(/(dhonnobad|thanks|thank you|ধন্যবাদ|shukriya)/))
@@ -2319,6 +2440,14 @@ function aiProfileReplyBase(user, message, history = [], senderName = "", trait 
     return s(["accha, allah hafez", "bye, abar bolo pore", "accha ja, free hoile msg dis"], ["আচ্ছা, আল্লাহ হাফেজ", "আচ্ছা যা, ফ্রি হইলে মেসেজ দিস"], ["bye, pore bolo"]);
   if (has(/(rag|gali|faltu|baje|রাগ|বাজে|shut up|chup)/))
     return s(["accha thanda hou", "rag koro na, bolo ki hoise"], ["আচ্ছা ঠান্ডা হও"], ["accha thanda hou"]);
+  if (has(/(jam chilo|jam e|জ্যাম)/))
+    return s(["uff jam mane pera, koy ghonta laglo?", "jam e boshe thaka jay na, ekhn bashay pouchaicho?",
+              "dhakar jam e sesh, klanto hoiso mone hoy"],
+      ["উফ জ্যাম মানে পেরা, কয় ঘণ্টা লাগলো?", "জ্যামে বসে থাকা যায় না, এখন বাসায় পৌঁছাইছো?"],
+      ["uff jam, koy ghonta laglo?"]);
+  if (has(/(gelam|ashlam|pouchailam|গেলাম|আসলাম|পৌঁছাইলাম)/))
+    return s(["accha, kemon chilo bolo", "valo, ekhn rest nao. ki korla oikhane?", "hm, tarpor ki hoilo bolo"],
+      ["আচ্ছা, কেমন ছিলো বলো", "ভালো, এখন রেস্ট নাও। কী করলা ওইখানে?"], ["accha, kemon chilo bolo"]);
   if (message.trim().endsWith("?") || has(/\b(keno|kivabe|kobe|konta|why|how|when|which)\b/))
     return s(["eta sure jani na, details bolo to", "hm, eta jana nai amar, ektu bujhaye bolo"],
       ["এটা সিওর জানি না, ডিটেইলস বলো তো"], ["eta sure jani na, details bolo"]);
@@ -2671,7 +2800,7 @@ function aiEmotionReply(user, message, history, trait, lang, rel, genderAction =
           ["হুম, bf আছে কিন্তু 🤣", "মিস করলে কী হবে, bf আছে আমার"])
       : s(["amio miss kori majhe majhe 🙂", "issh, sotti? keno miss koro bolo", "hm, amaro mone pore majhe majhe"],
           ["আমিও মিস করি মাঝে মাঝে 🙂", "ইশ, সত্যি? কেন মিস করো বলো"]);
-  if (has(/(crush|propose|biye korba|biye koro|valobashi tomake|love you|valobasha|prem e por|ক্রাশ|ভালোবাসি|বিয়ে করবা)/) &&
+  if (has(/(crush|propose|biye korba|biye koro|valobashi|bhalobashi|love you|valobasha|prem e por|ক্রাশ|ভালোবাসি|বিয়ে করবা)/) &&
       !(trait === "attitude" && has(/(single|prem kor|bf|boyfriend|relationship)/)))
     return trait === "attitude"
       ? s(["amar bf ase 🤣 oi line e jeo na", "crush khaiso? bf ase amar 😌", "na na, bf ase, bondhu thako"],
@@ -2712,17 +2841,20 @@ function aiEmotionReply(user, message, history, trait, lang, rel, genderAction =
       ["তুমিও না 🤣", "খেপাইও না, রাগ উঠবে কিন্তু 😤"]);
   // Bored -> prosno / adda start kore nije.
   if (has(/(boring|bore lag|time pass|বোরিং)/))
-    return s(["accha bolo, ajke ki korla?", "cha khaba naki coffee, bolo", "ekta prosno kori? pahar naki somudro"],
-      ["আচ্ছা বলো, আজকে কী করলা?", "চা খাবা নাকি কফি, বলো"]);
+    return s(["accha bolo, ajke ki korla?", "cha khaba naki coffee, bolo?", "ekta prosno kori? pahar naki somudro?"],
+      ["আচ্ছা বলো, আজকে কী করলা?", "চা খাবা নাকি কফি, বলো?"]);
   // User nije prosno korte bole -> AI prosno kore.
   if (has(/(kichu jiggasha|prosno koro|tumi bolo kichu|kotha bolo|প্রশ্ন করো|কিছু জিজ্ঞাসা|কথা বলো)/))
     return pick(bn
       ? ["আচ্ছা বলো, আজকে কী করলা?", "তোমার প্রিয় খাবার কী?", "বৃষ্টি নাকি রোদ, কোনটা ভালো লাগে?", "শেষ কবে ঘুরতে গেলা?"]
-      : ["accha bolo, ajke ki korla?", "tomar priyo khabar ki?", "bristi naki rod, konta valo?", "last kobe ghurte gela?", "cha naki coffee, sotti bolo"]);
+      : ["accha bolo, ajke ki korla?", "tomar priyo khabar ki?", "bristi naki rod, konta valo?", "last kobe ghurte gela?", "cha naki coffee, sotti bolo?"]);
   // User rag / mon kharap -> empathy + prosno (attitude-o norom).
   if (has(/(rag uthse|matha gorom|mon kharap|sad|kosto|kanna|valo lagtese na|bhalo lagche na|রাগ উঠছে|মাথা গরম|মন খারাপ|কষ্ট|কান্না|ভালো লাগতেছে না)/))
-    return s(["ki hoise bolo to, shuni", "kar upor rag, bolo amake", "accha thanda hou, ki hoise age bolo"],
-      ["কী হইছে বলো তো, শুনি", "কার উপর রাগ, বলো আমাকে"]);
+    return has(/(rag uthse|matha gorom|রাগ উঠছে|মাথা গরম)/)
+      ? s(["kar upor rag, bolo amake", "accha thanda hou, ki hoise age bolo"],
+          ["কার উপর রাগ, বলো আমাকে", "আচ্ছা ঠান্ডা হও, কী হইছে আগে বলো"])
+      : s(["ki hoise bolo to, shuni", "mon kharap ken, bolo amake", "accha bolo, ki hoise, ami shunchi"],
+          ["কী হইছে বলো তো, শুনি", "মন খারাপ কেন, বলো আমাকে"]);
   return null;
 }
 function aiProfileReplyRaw(user, message, history = [], senderName = "", rel = null, genderAction = null) {
@@ -2755,9 +2887,10 @@ function aiProfileReplyRaw(user, message, history = [], senderName = "", rel = n
   const selfCtx = /^\s*(h+i+|hai+|hello+|hey+|o+i+)\b/.test(m.trim()) ||
     /(kemon acho|ki koro|কেমন আছো|কী করো)/.test(m);
   if (selfCtx && trait === "arrogant" && lang !== "en")
-    base = pickBySeed(lang === "bn" ? ["আমি তো সেরাই, জানোই তো। ", "আমার লেভেল আলাদা। "]
-      : ["ami to serai, janoi to. ", "amar level alada. "],
-      message + "|" + user.username + "|arrogant") + base;
+    base = pickBySeed(lang === "bn"
+      ? ["আমি তো সেরাই, জানোই তো। ", "আমার লেভেল আলাদা। ", "আমি ভালোই থাকি সবসময়। "]
+      : ["ami to serai, janoi to. ", "amar level alada. ", "ami valoi thaki sobsomoy, serai to. "],
+      message + "|" + user.username + "|arrogant|" + history.length) + base;
   // Purano gali unresolved + substantive prosno: rag-o thake, direct
   // uttor-o age — sorry na bolle bhalo behave na, uttor bhul-o na.
   // v84: rag thakle "rag komse ki na" nije bole na — plan layer-e

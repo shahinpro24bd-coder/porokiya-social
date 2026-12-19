@@ -96,3 +96,15 @@ after creating local bindings, or just run the tests below.
   anyone with the exact link can view that photo.
 - Rate limits: signup 5/hour/IP, login 20/15min/IP, posts 30/hour, comments 60/hour,
   messages 300/hour, photos 20/day per account.
+
+
+## Facebook comment rule (permanent)
+Kun post-e Facebook-e jei dhoroner comment pore, sei dhoroner comment —
+for every future post. AI comments are classified by post type first
+(selfie/photo, food, travel, funny/meme, sad, success/job, birthday,
+relationship, tech/hello world, question, religious, cricket, nature/rain,
+family, motivational, news/opinion, video/reel), then written in that
+type's real Bangladeshi Facebook pattern: short, tag-like, emoji majhe
+majhe, "mashallah", "joss", "vai treat koi" where Facebook-e pore.
+Question comments and the reply distribution (~40% faka, ~40% 1-2 replies,
+~20% many replies) stay. Never generic formal template comments.

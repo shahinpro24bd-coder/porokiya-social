@@ -1038,13 +1038,13 @@ async function ensureAiDailyPosts(env, opts = {}) {
 // successive feed loads). Notifications: no rows to AI authors; real
 // authors get at most 10 reaction + 5 comment notification rows per post
 // (first ones) — engagement counts flood, notification list does not.
-// AI comments (v75 human short + tech-aware): analyse the actual post first — concrete
+// AI comments (v76 Facebook-type): analyse the actual post first — concrete
 // details (Bangla + Roman Bangla), topic, sentiment, question/choice,
 // photo — then build a spoken-Bangla reply that references those details.
 // Combinatorial openers/modes/closers + slot-filled topic templates mean
 // comments on the same post vary in length and angle instead of repeating
 // a small generic pool. Persona city/interest is used only when relevant.
-const AI_COMMENT_VERSION = "v75";
+const AI_COMMENT_VERSION = "v76";
 const AI_DETAIL_RULES = [
   ["rain", "বৃষ্টি", "weather", /বৃষ্টি|brishti|rain/],
   ["sky", "আকাশ", "weather", /আকাশ|akash|sky/],
@@ -1208,6 +1208,107 @@ function aiStripEmojiMostly(text, seed) {
   if (seed % 4 === 0) return text;
   return text.replace(/[\u{1F300}-\u{1FAFF}☕🌸💚✨🌿]/gu, "").replace(/\s+/g, " ").trim();
 }
+
+// PERMANENT RULE (owner, 2026-12-19): future-eo ei rule cholbe — kun
+// post-e Facebook-e jei dhoroner comment pore, sei dhoroner comment.
+// Every future post is classified by type first, then comments come from
+// that type's real Bangladeshi Facebook pattern (short, tag-like, emoji,
+// mashallah/joss/treat-koi where Facebook-e pore). Never generic formal
+// template comments. Question-comment + reply distribution preserved.
+function aiPostType(post, a) {
+  const b = String(post.body || "").toLowerCase();
+  const has = (re) => re.test(b);
+  if (has(/জন্মদিন|birthday|শুভ জন্মদিন|happy birthday/)) return "birthday";
+  if (has(/চাকরি পেলাম|নতুন চাকরি|job pailam|chakri pailam|new job|promotion|প্রমোশন|পাশ করলাম|result|রেজাল্ট/)) return "success";
+  if (has(/আলহামদুলিল্লাহ|ইনশাআল্লাহ|মাশাআল্লাহ|আল্লাহ|নামাজ|রোজা|ঈদ|জুমা|দোয়া|alhamdulillah|inshallah|mashallah|namaz|roza|\beid\b|jummah|dua/)) return "religious";
+  if (has(/ক্রিকেট|cricket|বাংলাদেশ দল|tigers|wicket|উইকেট|century|সেঞ্চুরি/)) return "cricket";
+  if (a.tech) return "tech";
+  if (has(/ভিডিও|video|reel|রিল|clip/)) return "video";
+  if (has(/মিম|meme|হাহা|haha|😂|🤣|funny|মজার|হাসির/)) return "funny";
+  if (has(/মন খারাপ|কষ্ট|দুঃখ|কান্না|ভেঙে গেছে|হারিয়ে|mon kharap|kosto|\bsad\b|miss kori|মিস করি/)) return "sad";
+  if (has(/চাকরি পেলাম|নতুন চাকরি|job pailam|chakri pailam|new job|promotion|প্রমোশন|সফল|success|পাশ করলাম|result|রেজাল্ট|অভিনন্দন|achieved|জিতলাম/)) return "success";
+  if (has(/ভালোবাসা|প্রেম|বউ|স্বামী|girlfriend|boyfriend|\bbf\b|\bgf\b|anniversary|বিয়ে|biye|relationship|couple/)) return "relationship";
+  if (has(/খিচুড়ি|বিরিয়ানি|ফুচকা|খাবার|রান্না|খাওয়া|চা|কফি|khichuri|biryani|fuchka|khabar|ranna|\bcha\b|coffee|restaurant|treat/)) return "food";
+  if (has(/ঘুরতে|ভ্রমণ|কক্সবাজার|সাজেক|বান্দরবান|সিলেট|সমুদ্র|নদী|গ্রাম|ghurte|travel|trip|tour|cox|sajek|beach/)) return "travel";
+  if (has(/বৃষ্টি|আকাশ|প্রকৃতি|ফুল|গাছ|সূর্যাস্ত|brishti|rain|akash|nature|sunset/)) return "nature";
+  if (has(/মা|বাবা|পরিবার|ভাই|বোন|ছেলে|মেয়ে|family|poribar|\bma\b|baba/)) return "family";
+  if (has(/ধৈর্য|পরিশ্রম|হাল ছেড়ো না|স্বপ্ন|motivation|inspiration|dhoirjo|porisrom|shopno|never give up/)) return "motivational";
+  if (has(/খবর|news|সরকার|দাম বেড়ে|উচিত|মনে হয়|opinion|should|bazar|বাজার/)) return "news";
+  if (a.isQuestion) return "question";
+  if (a.hasPhoto || has(/সেলফি|selfie|ছবি|chobi|photo|profile pic/)) return "photo";
+  return "default";
+}
+// Facebook BD comment patterns per post type: [roman, bangla, romanQ, banglaQ]
+const AI_FB_COMMENTS = {
+  photo: [["mashallah, chobita joss hoise 😍","joss lagtese vai 🔥","hero hero vibe","chobita kothay tula?","sundor hoise onek","profile pic banaiya felo","camera ta valo mone hoy","look ta sei hoise"],
+          ["মাশাআল্লাহ, ছবিটা জোস হইছে 😍","জোস লাগতেছে ভাই 🔥","ছবিটা কোথায় তোলা?","সুন্দর হইছে অনেক","প্রোফাইল পিক বানাইয়া ফেলো","লুকটা সেই হইছে"],
+          ["chobita kothay tula?","kobe tula eta?","camera konta?","edit korsila naki natural?"],
+          ["ছবিটা কোথায় তোলা?","কবে তোলা এটা?","ক্যামেরা কোনটা?"]],
+  food: [["vai treat koi? 😋","dekhei khida peye gelo","amake rekhe khaila?","joss lagtese khabar ta","ekdin khawaba naki?","recipe ta dio to","pet vore gelo dekhei","cha ta sei mone hoy"],
+         ["ভাই ট্রিট কই? 😋","দেখেই খিদা পেয়ে গেল","আমাকে রেখে খাইলা?","একদিন খাওয়াবা নাকি?","রেসিপিটা দিও তো"],
+         ["kothay khaila eta?","dam kemon porlo?","bashay banano naki hotel er?","treat kobe diba?"],
+         ["কোথায় খাইলা এটা?","বাসায় বানানো নাকি হোটেলের?","ট্রিট কবে দিবা?"]],
+  travel: [["mashallah jaigata sundor","amake niye gela na? 😄","ghurte giye moja paiso mone hoy","joss trip hoise","jaigata kothay vai?","abar jaba naki?","chobigula sei hoise","ekdin amrao jabo inshallah"],
+           ["মাশাআল্লাহ জায়গাটা সুন্দর","আমাকে নিয়ে গেলা না? 😄","জায়গাটা কোথায় ভাই?","আবার যাবা নাকি?","একদিন আমরাও যাবো ইনশাআল্লাহ"],
+           ["jaigata kothay?","koydin chila?","khoroch kemon porlo?","kar sathe gela?"],
+           ["জায়গাটা কোথায়?","কয়দিন ছিলা?","খরচ কেমন পড়লো?"]],
+  funny: [["haha sei hoise 😂","haste haste sesh 🤣","eta ki chilo vai 😂","meme ta joss","bondhu ke tag dite hobe","haha thik bolsila","pet betha hoye gelo hese","aro emon dio"],
+          ["হাহা সেই হইছে 😂","হাসতে হাসতে শেষ 🤣","মিমটা জোস","বন্ধুকে ট্যাগ দিতে হবে","আরো এমন দিও"],
+          ["eta koi paiso? 😂","aro ache naki emon?","kar kotha mone porlo?"],
+          ["এটা কই পাইছো? 😂","আরো আছে নাকি এমন?"]],
+  sad: [["ki hoise vai?","mon kharap koiro na","allah vorosha, thik hoye jabe","kosto ta bujhi","dhoirjo rakho vai","pashe achi","inshallah valo din asbe","tension nio na"],
+        ["কী হইছে ভাই?","মন খারাপ কইরো না","আল্লাহ ভরসা, ঠিক হয়ে যাবে","ধৈর্য রাখো ভাই","ইনশাআল্লাহ ভালো দিন আসবে"],
+        ["ki hoise bolo to?","ekhn kemon acho?","kisu lagle bolo?"],
+        ["কী হইছে বলো তো?","এখন কেমন আছো?"]],
+  success: [["congrats vai 🎉","mashallah, treat koi?","kosto ta kaj e lagse","proud of you vai","misty khawaba kobe?","alhamdulillah, aro egiye jao","joss khobor","party hobe naki?"],
+            ["অভিনন্দন ভাই 🎉","মাশাআল্লাহ, ট্রিট কই?","কষ্টটা কাজে লাগছে","মিষ্টি খাওয়াবা কবে?","আলহামদুলিল্লাহ, আরো এগিয়ে যাও"],
+            ["treat kobe diba?","kobe join korba?","party koi hobe?","khobor ta kobe paiso?"],
+            ["ট্রিট কবে দিবা?","পার্টি কই হবে?"]],
+  birthday: [["happy birthday vai 🎂","shuvo jonmodin, treat koi?","many many happy returns","cake koi vai? 😄","allah nek hayat dik","party hobe naki ajke?","jonmodin mubarak"],
+             ["শুভ জন্মদিন ভাই 🎂","শুভ জন্মদিন, ট্রিট কই?","কেক কই ভাই? 😄","আল্লাহ নেক হায়াত দিক","পার্টি হবে নাকি আজকে?"],
+             ["cake koi?","party kothay hobe?","treat kobe?"],
+             ["কেক কই?","পার্টি কোথায় হবে?"]],
+  relationship: [["mashallah, juti ta sundor","allah tomader valo rakhuk","joss couple","biye kobe khabo? 😄","sukhe thako dujone","chobita sei hoise"],
+                 ["মাশাআল্লাহ, জুটিটা সুন্দর","আল্লাহ তোমাদের ভালো রাখুক","বিয়ে কবে খাবো? 😄","সুখে থাকো দুজনে"],
+                 ["biye kobe?","koy bosor hoilo?","treat koi?"],
+                 ["বিয়ে কবে?","কয় বছর হইলো?"]],
+  religious: [["alhamdulillah","mashallah","allah kobul koruk, amin","subhanallah","inshallah","allah sobaike hedayet dik","amin"],
+              ["আলহামদুলিল্লাহ","মাশাআল্লাহ","আল্লাহ কবুল করুক, আমিন","সুবহানাল্লাহ","ইনশাআল্লাহ","আমিন"],
+              ["doa koiro amar jonno?","amin bolbo to?"],
+              ["দোয়া কইরো আমার জন্য?"]],
+  cricket: [["bangladesh jitlei moja","khela ta sei chilo","ajke jitbe inshallah","tigers ra joss khelse","last over e tension chilo","abar harlo naki?","next match kobe?"],
+            ["বাংলাদেশ জিতলেই মজা","খেলাটা সেই ছিল","আজকে জিতবে ইনশাআল্লাহ","লাস্ট ওভারে টেনশন ছিল"],
+            ["next match kobe?","score koto ekhn?","ke jitlo seshe?"],
+            ["পরের ম্যাচ কবে?","স্কোর কত এখন?"]],
+  nature: [["mashallah, akash ta sundor","brishti dekhlei mon valo hoy","jaigata sei","chobita joss hoise","prokriti manei shanti","kothay tula eta?"],
+           ["মাশাআল্লাহ, আকাশটা সুন্দর","বৃষ্টি দেখলেই মন ভালো হয়","ছবিটা জোস হইছে","প্রকৃতি মানেই শান্তি"],
+           ["kothay tula eta?","brishti ekhono hocche?","kobe tula?"],
+           ["কোথায় তোলা এটা?","বৃষ্টি এখনো হচ্ছে?"]],
+  family: [["mashallah, poribar manei shanti","allah sobaike valo rakhuk","ma baba thaklei sob ache","sundor muhurto","poribarer sathe somoy e asol"],
+           ["মাশাআল্লাহ, পরিবার মানেই শান্তি","আল্লাহ সবাইকে ভালো রাখুক","মা বাবা থাকলেই সব আছে","সুন্দর মুহূর্ত"],
+           ["sobai valo ache to?","kobe tula chobita?"],
+           ["সবাই ভালো আছে তো?"]],
+  motivational: [["thik bolsila vai","hal chara jabe na","kotha gula mone laglo","inshallah parbo","dhoirjo tai asol","share dilam","sotti kotha"],
+                 ["ঠিক বলছিলা ভাই","হাল ছাড়া যাবে না","কথাগুলা মনে লাগলো","ইনশাআল্লাহ পারবো","সত্যি কথা"],
+                 ["tumi nije emon kore parso?","kivabe suru korbo?"],
+                 ["কীভাবে শুরু করবো?"]],
+  news: [["sotti kotha bolsila","dam barle amader e kosto","eta niye kichu bola uchit","hm thik bolsila","desher obostha valo na","ami ek mot"],
+         ["সত্যি কথা বলছিলা","দাম বাড়লে আমাদেরই কষ্ট","হুম ঠিক বলছিলা","আমি একমত"],
+         ["eta ki sotti khobor?","source koi paiso?","tomar ki mone hoy?"],
+         ["এটা কি সত্যি খবর?","তোমার কী মনে হয়?"]],
+  video: [["video ta joss hoise","sesh porjonto dekhlam","aro emon video dio","edit ta sei hoise","kothay shoot korsila?","haste haste sesh 😂"],
+          ["ভিডিওটা জোস হইছে","শেষ পর্যন্ত দেখলাম","আরো এমন ভিডিও দিও","এডিটটা সেই হইছে"],
+          ["kothay shoot korsila?","aro video asbe?","edit ki diye korso?"],
+          ["কোথায় শুট করছিলা?","আরো ভিডিও আসবে?"]],
+  question: [["amar mone hoy prothom tai","ami hoile ditiyo ta nitam","hm vebe bolte hobe","tumi konta niba?","amar vote prothom tar dike"],
+             ["আমার মনে হয় প্রথমটাই","আমি হইলে দ্বিতীয়টা নিতাম","তুমি কোনটা নিবা?"],
+             ["tumi konta niba?","keno jante chaila?"],
+             ["তুমি কোনটা নিবা?"]],
+  default: [["sotti vai","hm thik bolsila","valo laglo","tai to","joss hoise","mashallah","haha thik","moner kotha bolsila"],
+            ["সত্যি ভাই","হুম ঠিক বলছিলা","ভালো লাগলো","জোস হইছে","মাশাআল্লাহ"],
+            ["eta kobe hoilo?","tarpor ki hoilo?","sotti naki?"],
+            ["এটা কবে হইলো?","তারপর কী হইলো?"]],
+};
 function aiLogicalComment(post, actor, i, attempt = 0, forceQuestion = false) {
   const a = aiPostAnalysis(post);
   const lang = aiCommentLang(post);
@@ -1229,6 +1330,22 @@ function aiLogicalComment(post, actor, i, attempt = 0, forceQuestion = false) {
   // s(romanPool, banglaPool)
   const S = (roman, bangla) => pick(bn ? bangla : roman);
   let text = "";
+  const fbType = aiPostType(post, a);
+  if (fbType !== "tech" && !a.choices) {
+    const pool = AI_FB_COMMENTS[fbType] || AI_FB_COMMENTS.default;
+    // Detail-specific comment majhe majhe (logical), baki FB pattern.
+    if (main && seed % 2 === 0 && !forceQuestion && fbType !== "sad") {
+      text = S([`${d} ta joss chilo`, `${d} shunlei valo lage`, `${d} niye thik bolsila`, `amar o ${d} valo lage`],
+        [`${d}টা জোস ছিল`, `${d} শুনলেই ভালো লাগে`, `${d} নিয়ে ঠিক বলছিলা`, `আমারও ${d} ভালো লাগে`]);
+    } else {
+      text = pick(pool[forceQuestion ? (bn ? 3 : 2) : (bn ? 1 : 0)]);
+    }
+    if (isOwner && seed % 6 === 0 && !/^(vai|ভাই)/.test(text)) text = (bn ? "ভাই, " : "vai, ") + text;
+    text = aiStripEmojiMostly(text, seed);
+    if (attempt) text += pick(bn ? [" সত্যি", " হুম", " বুঝলা", " তাই না"] : [" sotti", " hm", " bujhla", " tai na"]);
+    if (!forceQuestion) text = text.replace(/\?/g, bn ? "।" : "");
+    return text.replace(/\s+/g, " ").trim().slice(0, 90);
+  }
   if (a.tech) {
     const noun = bn ? a.tech.nounBn : a.tech.nounRoman;
     const helloFirst = a.tech.helloWorld && attempt === 0 ? ({
@@ -1507,7 +1624,7 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000 } = 
     .map((x) => x.post_id + "|" + x.user_id));
   const existingRows = (await env.DB.prepare(
     `SELECT id, post_id, user_id, parent_id, body, created_at FROM comments WHERE post_id IN (${ph}) AND (id LIKE 'ai-comment-%' OR id LIKE 'ai-reply-%')`).bind(...ids).all()).results;
-  // v75: replace pre-v75 AI comments + replies on sampled recent posts with
+  // v76: replace pre-v76 AI comments + replies on sampled recent posts with
   // logical ones (deterministic id version bump). Old notification ids are
   // reused below, so owners are not re-notified for replaced comments.
   const oldCommentIds = existingRows.filter((x) =>

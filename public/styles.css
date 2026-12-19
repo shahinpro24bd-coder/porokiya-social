@@ -500,11 +500,11 @@ table.admin td,table.admin th{padding:11px 6px;border-bottom:1px solid var(--bor
     font-size:12.5px;font-weight:750;transition:flex .38s var(--spring),background .25s,color .25s,transform .16s var(--ease);
   }
   .bottomnav button svg{width:24px;height:24px;flex:none}
-  .bottomnav button span{max-width:0;opacity:0;overflow:hidden;white-space:nowrap;
+  .bottomnav .nav-label{max-width:0;opacity:0;overflow:hidden;white-space:nowrap;
     transition:max-width .38s var(--spring),opacity .25s,margin .38s var(--spring)}
   .bottomnav button.active{flex:1.9 1 0;background:var(--grad);color:#fff;
     box-shadow:0 12px 26px rgba(24,119,242,.42),inset 0 1px 0 rgba(255,255,255,.32)}
-  .bottomnav button.active span{max-width:86px;opacity:1;margin-left:7px}
+  .bottomnav button.active .nav-label{max-width:86px;opacity:1;margin-left:7px}
   .bottomnav button.active svg{animation:pop .38s var(--spring)}
   .bottomnav .badge{top:1px;right:calc(50% - 24px)}
   .bottomnav button.active .badge{background:#fff;color:var(--red)}
@@ -1097,7 +1097,7 @@ body.overlay-open{overflow:hidden}
   .bottomnav{width:min(480px,calc(100vw - 20px))}
   .bottomnav button svg{width:22px;height:22px}
   .bottomnav button.active{flex:1.75 1 0}
-  .bottomnav button.active span{max-width:74px}
+  .bottomnav button.active .nav-label{max-width:74px}
 }
 @media(max-width:380px){
   .bottomnav button svg{width:20px;height:20px}
@@ -1491,7 +1491,7 @@ body::before,[data-theme="dark"] body::before{background:var(--bg)}
   .bottomnav button{min-height:48px;padding:6px 2px;font-size:12px}
   .bottomnav button svg{width:22px;height:22px}
   .bottomnav button.active{flex:1.65 1 0}
-  .bottomnav button.active span{max-width:70px;margin-left:5px}
+  .bottomnav button.active .nav-label{max-width:70px;margin-left:5px}
   #toast{bottom:calc(84px + env(safe-area-inset-bottom))}
   .install-banner{bottom:calc(84px + env(safe-area-inset-bottom))}
 }
@@ -1766,9 +1766,8 @@ body::before,[data-theme="dark"] body::before{background:var(--bg)}
 .fb-notif-empty{padding:28px 16px;text-align:center}
 
 /* ---------- v60 basic UI fixes: badges visible, no clipping ---------- */
-.bottomnav button,.tab,.iconbtn,.top-badge-btn{overflow:visible}
+.bottomnav button,.tab,.iconbtn{overflow:visible}
 .badge{z-index:5;pointer-events:none;line-height:1}
-.top-badge-btn{flex:none}
 .top-actions{gap:8px}
 @media(max-width:560px){
   .topbar{gap:8px;padding:0 10px}
@@ -1789,3 +1788,18 @@ button,.tab,.convo-row,.fb-notif{min-height:44px}
 [data-theme="dark"]{--muted:#c2c6cc}
 .empty-state{padding:28px 18px;text-align:center}
 img{max-width:100%}
+
+/* ---------- v61: bottom dock badge number (Alerts + Messages) ---------- */
+/* Root cause of invisible dock badge: the expanding-label rule hid every
+   span in the button, including the badge. Label is .nav-label now; the
+   badge sits on the icon wrapper, red + white number, never clipped. */
+.bottomnav{overflow:visible}
+.bottomnav button{overflow:visible}
+.bottomnav .nav-ic{position:relative;display:flex;flex:none;overflow:visible}
+.bottomnav .nav-ic .badge{position:absolute;top:-9px;right:-13px;left:auto;z-index:20;
+  opacity:1!important;max-width:none!important;overflow:visible!important;
+  min-width:20px;height:20px;padding:0 5px;background:#e41e3f;color:#fff;
+  border:2px solid var(--surface);font-size:11px;font-weight:800;line-height:1;
+  box-shadow:0 3px 8px rgba(228,30,63,.45);pointer-events:none}
+.bottomnav button.active .nav-ic .badge{background:#e41e3f;color:#fff}
+.bottomnav .nav-ic .badge[hidden]{display:none!important}

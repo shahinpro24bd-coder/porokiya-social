@@ -768,12 +768,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v60/assets v60",
+check("cache: shell no-cache, versioned code immutable + SW v61/assets v61",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v60") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=60"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v61") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=61"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1239,14 +1239,82 @@ r = await call("GET", "/api/posts/rina-old-post", { cookie: shahinCookie });
 check("non-owner post gets no virtual boost", r.data.post.reactionCount < 1000, String(r.data.post.reactionCount));
 check("client fmtCount 40K + followers sheet", appJs.includes("fmtCount") && appJs.includes("openFollowList"));
 
-// --- v60 badge/UI fixes ---
-check("topbar bell+message badges + no clip + login refresh", (() => {
+// --- v61: dock badge only (no topbar bell/message), logical AI comments ---
+check("dock Alerts/Messages red badge visible, no topbar icons, live refresh", (() => {
   const css = readFileSync(root + "public/styles.css", "utf8");
-  return appJs.includes('top-badge-btn') && appJs.includes('tabBadge({badge:"notifications"})') &&
+  return !appJs.includes('top-badge-btn') &&
+    appJs.includes('<span class="nav-ic">${icon(t.ic)}${tabBadge(t)}</span><span class="nav-label">') &&
+    css.includes('.bottomnav .nav-label{max-width:0;opacity:0') &&
+    !css.includes('.bottomnav button span{') &&
+    css.includes('.bottomnav .nav-ic .badge{position:absolute;top:-9px;right:-13px') &&
+    css.includes('z-index:20') && css.includes('background:#e41e3f;color:#fff') &&
+    css.includes('.bottomnav button.active .nav-ic .badge{background:#e41e3f') &&
     appJs.includes('await route(); refreshBadges();') &&
-    css.includes('.bottomnav button,.tab,.iconbtn,.top-badge-btn{overflow:visible}') &&
+    appJs.includes('if (!document.hidden && me) refreshBadges();') &&
     appJs.includes('unreadN = d.unread || 0; updateBadges();') &&
     appJs.includes('unreadM = d.conversations.reduce');
+})());
+
+// Logical comments: specific owner post + old fake comment replacement.
+r = await call("POST", "/api/posts", { cookie: shahinCookie,
+  body: { body: "আজ ঢাকায় বৃষ্টির মধ্যে অফিস থেকে বাসায় ফিরতে ২ ঘণ্টা লাগলো, তবু মায়ের হাতের খিচুড়ি খেয়ে মন ভালো হয়ে গেল" } });
+const logicalPostId = r.data.post.id;
+sqlite.prepare("UPDATE posts SET created_at=? WHERE id=?").run(Date.now() - 25 * 3600000, logicalPostId);
+const anyAi = sqlite.prepare("SELECT id FROM users WHERE is_ai=1 LIMIT 1").get();
+sqlite.prepare("INSERT INTO comments(id,post_id,user_id,body,created_at) VALUES(?,?,?,?,?)")
+  .run(`ai-comment-${logicalPostId}-${anyAi.id}`, logicalPostId, anyAi.id,
+    "দারুণ পোস্ট! ভালো লাগলো 😊", Date.now() - 24 * 3600000);
+let replacedSeen = 0;
+for (let i = 0; i < 12; i++) {
+  r = await call("POST", "/api/ai/activity", { cookie: shahinCookie, body: {} });
+  replacedSeen += r.data.commentsReplaced || 0;
+  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v61-%'").get(logicalPostId).n;
+  if (n >= 35 && !r.data.commentsAdded) break;
+}
+const logicalComments = sqlite.prepare(
+  "SELECT id, body FROM comments WHERE post_id=? AND id LIKE 'ai-comment-%'").all(logicalPostId);
+check("old fake AI comments replaced by v61 logical comments",
+  replacedSeen >= 1 && logicalComments.length >= 35 &&
+  logicalComments.every((c) => c.id.startsWith("ai-comment-v61-")),
+  JSON.stringify({ replacedSeen, n: logicalComments.length }));
+const detailRe = /বৃষ্টি|খিচুড়ি|অফিস|বাসা|ঢাকা|মায়ের|২ ঘণ্টা/;
+check("AI comments specific to post details (not generic)",
+  logicalComments.filter((c) => detailRe.test(c.body)).length / logicalComments.length >= 0.75,
+  JSON.stringify(logicalComments.slice(0, 5).map((c) => c.body)));
+const genericOld = ["দারুণ পোস্ট! ভালো লাগলো 😊", "খুব সুন্দর লিখেছো 💚", "মন ভালো হয়ে গেল পড়ে 🌸",
+  "আড্ডা জমে উঠুক এখানে 💬", "এমন পোস্ট আরও চাই 😊", "ছবিটা অনেক সুন্দর 📸"];
+check("no old generic pool comments remain",
+  logicalComments.every((c) => !genericOld.includes(c.body)));
+const logicalBodies = logicalComments.map((c) => c.body);
+check("AI comments varied: unique, mixed lengths, some questions",
+  new Set(logicalBodies).size === logicalBodies.length &&
+  Math.min(...logicalBodies.map((b) => b.length)) <= 30 &&
+  Math.max(...logicalBodies.map((b) => b.length)) >= 55 &&
+  logicalBodies.filter((b) => b.includes("?")).length >= 2,
+  JSON.stringify({ unique: new Set(logicalBodies).size, n: logicalBodies.length,
+    lens: logicalBodies.map((b) => b.length).sort((a, b) => a - b).slice(0, 3) }));
+// Choice question: comments answer cha/coffee specifically.
+r = await call("POST", "/api/posts", { cookie: rinaC, body: { body: "Cha naki coffee? Konta beshi valo lage tomader?" } });
+const choicePostId = r.data.post.id;
+sqlite.prepare("UPDATE posts SET created_at=? WHERE id=?").run(Date.now() - 25 * 3600000, choicePostId);
+for (let i = 0; i < 12; i++) {
+  r = await call("POST", "/api/ai/activity", { cookie: rinaC, body: {} });
+  const n = sqlite.prepare("SELECT COUNT(*) AS n FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v61-%'").get(choicePostId).n;
+  if (n >= 15 && !r.data.commentsAdded) break;
+}
+const choiceComments = sqlite.prepare(
+  "SELECT body FROM comments WHERE post_id=? AND id LIKE 'ai-comment-v61-%'").all(choicePostId);
+check("choice-question comments answer cha/coffee logically",
+  choiceComments.length >= 15 &&
+  choiceComments.filter((c) => /চা|কফি/.test(c.body)).length / choiceComments.length >= 0.8 &&
+  choiceComments.some((c) => /বেছে নেবো|ভোট|সেরা/.test(c.body)),
+  JSON.stringify(choiceComments.slice(0, 5).map((c) => c.body)));
+check("logical comment engine guards (analysis + version + uniqueness)", (() => {
+  const src = readFileSync(root + "functions/_lib/app.js", "utf8");
+  return src.includes("aiPostAnalysis") && src.includes("aiLogicalComment") &&
+    src.includes('AI_COMMENT_VERSION = "v61"') && !src.includes("AI_COMMENT_POOLS") &&
+    src.includes("never duplicate a comment on one post") &&
+    src.includes("commentsReplaced");
 })());
 
 console.log(`\n${passed} passed, ${failed} failed`);

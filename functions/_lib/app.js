@@ -764,40 +764,418 @@ async function ensureAiDailyPosts(env, opts = {}) {
 // with INSERT OR IGNORE, pre-checked so reruns add/notify nothing twice.
 // Engagement flood caps: real post (incl. owner/admin) 80-200 AI
 // reactions / 20-40 AI comments; AI post 30-80 reactions / 10-20
-// comments, all spread over ~24h. Per-run statement budget + per-post
+// comments, all spread over ~24h. Comments are logical/specific (v61:
+// post analysis + slot-filled templates, unique per post). Per-run budget + per-post
 // per-run caps keep each activity run bounded (catch-up fills over
 // successive feed loads). Notifications: no rows to AI authors; real
 // authors get at most 10 reaction + 5 comment notification rows per post
 // (first ones) — engagement counts flood, notification list does not.
-const AI_COMMENT_POOLS = {
-  cha: ["চা মানেই আড্ডা ☕ দারুণ পোস্ট!", "এক কাপ চা হলে জমে যেত ☕", "চা আর আড্ডা, সেরা জুটি 😊", "চা খেতে খেতে পড়লাম, মজা লাগলো!"],
-  food: ["দেখে খিদা লেগে গেল 🍛", "এটা তো দারুণ খাবার!", "মজার খাবার! রেসিপিটা শেয়ার করো 😋", "বিরিয়ানি হলে তো কথাই নেই 😄"],
-  weather: ["আজকের আবহাওয়াটা সত্যিই সুন্দর 🌤️", "আকাশটা আজ অসাধারণ!", "হাঁটতে বের হওয়ার মতো আবহাওয়া 🚶", "বৃষ্টি হলে চা নিয়ে বসতাম 🌧️"],
-  travel: ["জায়গাটা অনেক সুন্দর লাগছে ✈️", "ঘুরতে যাওয়ার ইচ্ছা বেড়ে গেল!", "দারুণ জায়গা! এটা কোথায়?", "আমাকেও নিয়ে যাও পরের বার 😄"],
-  music: ["গানটা মন ছুঁয়ে গেল 🎶", "প্রিয় গান মানেই শান্তি 🎧", "বারবার শুনছি এখন 🎵", "গানই সেরা থেরাপি 💚"],
-  book: ["বইটা পড়তে হবে 📚", "বই পড়ার মজাই আলাদা!", "ভালো পছন্দ! আমারও প্রিয় 📖", "চা আর বই, সন্ধ্যাটা জমে যাবে ☕"],
-  sport: ["খেলাটা জমে উঠেছে 🏏", "আজকের ম্যাচটা দারুণ ছিল!", "কী ম্যাচ! 🔥", "দলটা আজ ফর্মে আছে 💪"],
-  photo: ["ছবিটা অনেক সুন্দর 📸", "ছবিটা মন ভালো করে দিলো 🌸", "অসাধারণ ছবি! 😍", "ফ্রেম করে রাখার মতো ছবি ✨"],
-  morning: ["শুভ সকাল! দিনটা ভালো কাটুক ☀️", "শুভ সকাল, দিনটা সুন্দর হোক!", "সকালটা ফ্রেশ লাগছে এখন 😊", "শুভ সকাল সবাইকে 🌞"],
-  question: ["আমার মতে চা-ই সেরা ☕", "আমার উত্তর: দুটোই ভালো 😄", "মজার প্রশ্ন! আমি ভাবছি 🤔", "কমেন্টে সবার মতামত দেখি 👀"],
-  motivation: ["কথাগুলো মন ছুঁয়ে গেল 💪", "ধৈর্য ধরলেই সফলতা আসে ✨", "আজ এটা দরকার ছিল, ধন্যবাদ 🙏", "একটু একটু করে এগিয়ে যাই আমরা 🌱"],
-  generic: ["দারুণ পোস্ট! ভালো লাগলো 😊", "খুব সুন্দর লিখেছো 💚", "দারুণ! পোস্ট করতে থাকো ✨", "মন ভালো হয়ে গেল পড়ে 🌸",
-    "একদম ঠিক কথা বলেছো 👍", "সহমত! দারুণ বলেছো 👏", "খুব ভালো লাগলো! ❤️", "আড্ডা জমে উঠুক এখানে 💬",
-    "সুন্দর ভাবনা, শেয়ার করার জন্য ধন্যবাদ 🙏", "এমন পোস্ট আরও চাই 😊"],
+// Logical AI comments (v61): analyse the actual post first — concrete
+// details (Bangla + Roman Bangla), topic, sentiment, question/choice,
+// photo — then build a spoken-Bangla reply that references those details.
+// Combinatorial openers/modes/closers + slot-filled topic templates mean
+// comments on the same post vary in length and angle instead of repeating
+// a small generic pool. Persona city/interest is used only when relevant.
+const AI_COMMENT_VERSION = "v61";
+const AI_DETAIL_RULES = [
+  ["rain", "বৃষ্টি", "weather", /বৃষ্টি|brishti|rain/],
+  ["sky", "আকাশ", "weather", /আকাশ|akash|sky/],
+  ["heat", "গরম", "weather", /গরম|gorom|heat/],
+  ["cold", "শীত", "weather", /শীত|ঠান্ডা|shit|thanda|winter|cold/],
+  ["traffic", "জ্যাম", "life", /জ্যাম|\bjam\b|traffic/],
+  ["home", "বাসা", "life", /বাসায়|বাসা|basha|\bhome\b/],
+  ["office", "অফিস", "work", /অফিস|office/],
+  ["website", "ওয়েবসাইট", "tech", /ওয়েবসাইট|website/],
+  ["client", "ক্লায়েন্ট", "work", /ক্লায়েন্ট|client/],
+  ["business", "ব্যবসা", "work", /ব্যবসা|business/],
+  ["job", "চাকরি", "work", /চাকরি|chakri|\bjob\b/],
+  ["work", "কাজ", "work", /কাজ|\bkaj\b|\bwork\b/],
+  ["coding", "কোডিং", "tech", /কোডিং|coding|programming/],
+  ["phone", "ফোন", "tech", /ফোন|phone|mobile/],
+  ["money", "টাকা", "money", /টাকা|taka|money/],
+  ["exam", "পরীক্ষা", "study", /পরীক্ষা|porikkha|exam/],
+  ["study", "পড়াশোনা", "study", /পড়াশোনা|porashona|study|পড়া/],
+  ["school", "স্কুল", "study", /স্কুল|school/],
+  ["college", "কলেজ", "study", /কলেজ|college/],
+  ["university", "বিশ্ববিদ্যালয়", "study", /বিশ্ববিদ্যালয়|university|varsity/],
+  ["sick", "অসুস্থতা", "health", /অসুস্থ|osustho|sick|জ্বর|fever/],
+  ["health", "শরীর", "health", /শরীর|shorir|health/],
+  ["doctor", "ডাক্তার", "health", /ডাক্তার|doctor/],
+  ["mother", "মায়ের হাতের রান্না", "family", /মায়ের হাত|মায়ের রান্না|mother'?s cooking/],
+  ["mother2", "মা", "family", /(^|[\s,])মা([\s,।]|য়ের|কে|র\b)|mother|\bma\b/],
+  ["father", "বাবা", "family", /বাবা|father|\bbaba\b/],
+  ["family", "পরিবার", "family", /পরিবার|poribar|family/],
+  ["friend", "বন্ধু", "family", /বন্ধু|bondhu|friend/],
+  ["khichuri", "খিচুড়ি", "food", /খিচুড়ি|khichuri/],
+  ["biryani", "বিরিয়ানি", "food", /বিরিয়ানি|biryani|biriyani/],
+  ["fuchka", "ফুচকা", "food", /ফুচকা|fuchka/],
+  ["cha", "চা", "food", /(^|[\s,])চা([\s,।]|য়ের|টা|খা)|\bcha\b|\btea\b/],
+  ["coffee", "কফি", "food", /কফি|coffee/],
+  ["cooking", "রান্না", "food", /রান্না|ranna|cooking|recipe/],
+  ["food", "খাবার", "food", /খাবার|khabar|food|খাওয়া|khawa/],
+  ["travel", "ঘুরতে যাওয়া", "travel", /ঘুরতে|ঘোরা|ভ্রমণ|ghurte|travel|trip|tour/],
+  ["village", "গ্রাম", "travel", /গ্রাম|gram|village/],
+  ["river", "নদী", "travel", /নদী|nodi|river/],
+  ["sea", "সমুদ্র", "travel", /সমুদ্র|somudro|sea|beach|সৈকত/],
+  ["cricket", "ক্রিকেট", "sport", /ক্রিকেট|cricket/],
+  ["football", "ফুটবল", "sport", /ফুটবল|football/],
+  ["match", "ম্যাচ", "sport", /ম্যাচ|match|খেলা|khela/],
+  ["song", "গান", "culture", /গান|gaan|song|music/],
+  ["book", "বই", "culture", /বই|\bboi\b|book/],
+  ["movie", "সিনেমা", "culture", /সিনেমা|cinema|movie|film/],
+  ["photo", "ছবি", "photo", /ছবি|chobi|photo|picture/],
+  ["morning", "সকাল", "time", /সকাল|sokal|morning/],
+  ["night", "রাত", "time", /রাত|raat|night/],
+  ["sleep", "ঘুম", "time", /ঘুম|ghum|sleep/],
+  ["tired", "ক্লান্তি", "emotion", /ক্লান্ত|klanto|tired/],
+  ["sad", "মন খারাপ", "emotion", /মন খারাপ|mon kharap|কষ্ট|দুঃখ|kosto|\bsad\b/],
+  ["happy", "খুশি", "emotion", /খুশি|khushi|আনন্দ|happy/],
+  ["success", "সফলতা", "success", /সফল|sofol|success|অর্জন|পেরেছি|জিতেছি|win/],
+  ["patience", "ধৈর্য", "success", /ধৈর্য|dhoirjo|পরিশ্রম|porisrom/],
+  ["funny", "হাসির ঘটনা", "emotion", /হাসি|hasi|funny|মজার ঘটনা/],
+  ["garden", "বাগান", "life", /বাগান|bagan|garden/],
+  ["market", "বাজার", "life", /(^|[\s,])বাজার|bazar|market/],
+  ["nature", "প্রকৃতি", "travel", /প্রকৃতি|prokriti|nature|গাছ|ফুল/],
+];
+const AI_PLACE_RULES = [
+  ["ঢাকা", /ঢাকা|dhaka/], ["চট্টগ্রাম", /চট্টগ্রাম|chattogram|chittagong/],
+  ["খুলনা", /খুলনা|khulna/], ["সিলেট", /সিলেট|sylhet/], ["রাজশাহী", /রাজশাহী|rajshahi/],
+  ["বরিশাল", /বরিশাল|barishal/], ["কুমিল্লা", /কুমিল্লা|cumilla|comilla/],
+  ["কক্সবাজার", /কক্সবাজার|cox/], ["সাজেক", /সাজেক|sajek/], ["বান্দরবান", /বান্দরবান|bandarban/],
+  ["গাজীপুর", /গাজীপুর|gazipur/], ["নারায়ণগঞ্জ", /নারায়ণগঞ্জ|narayanganj/],
+  ["ময়মনসিংহ", /ময়মনসিংহ|mymensingh/], ["রংপুর", /রংপুর|rangpur/],
+];
+const bnDigits = (s) => String(s).replace(/\d/g, (d) => "০১২৩৪৫৬৭৮৯"[+d]);
+function aiPostAnalysis(post) {
+  const body = String(post.body || "").trim();
+  const lower = body.toLowerCase();
+  const found = [];
+  for (const [key, label, topic, re] of AI_DETAIL_RULES) {
+    const m = re.exec(lower);
+    if (m) found.push({ key, label, topic, at: m.index });
+  }
+  for (const [label, re] of AI_PLACE_RULES) {
+    const m = re.exec(lower);
+    if (m) found.push({ key: "place:" + label, label, topic: "travel", at: m.index, place: true });
+  }
+  const num = /(\d+)\s*(ঘণ্টা|মিনিট|দিন|টাকা|কিলোমিটার|কিমি|hours?|minutes?|days?)/.exec(lower);
+  if (num) {
+    const unit = { hour: "ঘণ্টা", hours: "ঘণ্টা", minute: "মিনিট", minutes: "মিনিট", day: "দিন", days: "দিন" }[num[2]] || num[2];
+    found.push({ key: "number", label: `${bnDigits(num[1])} ${unit}`, topic: "life", at: num.index });
+  }
+  found.sort((a, b) => a.at - b.at);
+  const details = [...new Map(found.map((d) => [d.label, d])).values()];
+  // Mother's cooking already covers plain "মা" — drop the duplicate detail.
+  const deduped = details.filter((d) => !(d.key === "mother2" && details.some((x) => x.key === "mother")));
+  const sentiment =
+    /মন খারাপ|mon kharap|কষ্ট|দুঃখ|kosto|\bsad\b|কান্না/.test(lower) ? "sad" :
+    /সফল|sofol|success|অর্জন|পেরেছি|জিতেছি|অভিনন্দন/.test(lower) ? "success" :
+    /হাসি|hasi|funny|😂|🤣/.test(lower) ? "funny" :
+    /খুশি|khushi|আনন্দ|happy|ভালো লাগ|মন ভালো/.test(lower) ? "happy" : "neutral";
+  const isQuestion = /\?|নাকি|\bnaki\b|কোনটা|কোথায়|কেমন|কেন|কবে|কীভাবে|konta|kothay|keno|kemon/.test(lower);
+  const opinion = /মনে হয়|উচিত|সেরা|দরকার|ভালো|খারাপ|should|\bbest\b/.test(lower);
+  const clauses = body.split(/[।.!?\n]/).map((s) => s.replace(/[#@][^\s]+/g, "").replace(/\s+/g, " ").trim())
+    .filter((s) => /[\u0980-\u09FF]/.test(s) && s.length >= 10 && s.length <= 52 && !/[A-Za-z]{3,}/.test(s));
+  const clause = clauses.sort((a, b) => b.length - a.length)[0] || "";
+  const hasPhoto = !!(post.photo_id || post.photo_url);
+  const topic = deduped[0]?.topic || (sentiment === "success" ? "success" :
+    sentiment === "sad" || sentiment === "happy" || sentiment === "funny" ? "emotion" :
+    hasPhoto ? "photo" : "life");
+  return { body, details: deduped, sentiment, isQuestion, opinion, clause, hasPhoto, topic,
+    choices: isQuestion && deduped.length >= 2 ? deduped.slice(0, 2) : null };
+}
+// Topic templates: {d}=main detail from the post, {d2}=second detail.
+const AI_TOPIC_TEMPLATES = {
+  weather: {
+    short: ["{d}টা আজ সত্যিই অন্যরকম", "আহা, এই {d}!", "{d} দেখলেই মন বদলে যায়"],
+    obs: ["{d} নিয়ে তোমার কথাটা একদম ঠিক, এমন দিনে মনটা আপনাআপনি বদলে যায়",
+      "{d} থাকলে পুরো দিনের মেজাজটাই অন্যরকম হয়ে যায়, তাই না?",
+      "এই {dp} মধ্যে বাইরে বের হলে ছোট্ট পথও লম্বা মনে হয়"],
+    anecdote: ["আমারও একদিন এই {dp} মধ্যে বের হয়ে পুরো ক্লান্ত হয়ে বাসায় ফিরতে হয়েছিল, এখন মনে পড়লে হাসি পায়",
+      "গতবার এমন {dp} দিনে আমিও জানালার পাশে বসে অনেকক্ষণ তাকিয়ে ছিলাম"],
+    question: ["তোমাদের ওদিকে এখন {dp} অবস্থা কেমন?", "এই {dp} মধ্যে বাইরে গিয়েছিলে নাকি বাসাতেই ছিলে?"],
+    advice: ["এমন {dp} দিনে তাড়াহুড়া না করে একটু সময় নিয়ে বের হওয়াই ভালো"],
+    humor: ["{d} দেখে মনে হচ্ছে আজ প্রকৃতি নিজেই পোস্ট দিতে চাইছে 😄"],
+  },
+  food: {
+    short: ["{d} শুনেই খিদা পেয়ে গেল", "আহা {d}!", "{d} মানেই শান্তি"],
+    obs: ["{d} নিয়ে কথা উঠলেই বোঝা যায়, খাবার শুধু পেটের জন্য না, মনের জন্যও",
+      "{dp} ব্যাপারটা এমনই, একবার মন চাইলে আর থামা যায় না",
+      "এই {dp} গল্প শুনে মনে হচ্ছে আজকের দিনটা জমে গেছে"],
+    anecdote: ["আমারও {d} খেতে গিয়ে একবার এত মজা লেগেছিল যে দ্বিতীয়বার নিতে হয়েছিল",
+      "বাসায় {d} হলে আমিও আগে খবর পেয়ে টেবিলে বসে যাই, অপেক্ষা করতে পারি না"],
+    question: ["{d}টা নিজে বানিয়েছো নাকি বাইরে থেকে এনেছো?", "সাথে আর কী ছিল, শুধু {d} নাকি আরও কিছু?"],
+    advice: ["{d} খাওয়ার পর একটু হাঁটাহাঁটি করলে শরীরটাও হালকা লাগবে"],
+    humor: ["{dp} কথা দিয়ে এভাবে খিদা বাড়ানো ঠিক না কিন্তু 😄"],
+  },
+  work: {
+    short: ["{d} নিয়ে এগিয়ে যাও, হবে", "কষ্টের ফল আসবেই", "{dp} চাপটা বুঝি"],
+    obs: ["{d} নিয়ে তোমার এই চেষ্টাটা দেখে ভালো লাগলো, সবাই ধৈর্য ধরে এগোতে পারে না",
+      "{dp} ক্ষেত্রে আসল জিনিসটা হলো নিয়মিত থাকা, তুমি সেটাই করছো মনে হচ্ছে",
+      "বাইরে থেকে {d} সহজ মনে হলেও ভেতরের পরিশ্রমটা শুধু যে করে সেই বোঝে"],
+    anecdote: ["আমারও {d} নিয়ে একসময় অনেক চাপ গেছে, পরে ধীরে ধীরে গুছিয়ে উঠেছিলাম",
+      "{dp} কাজে আমিও একবার আটকে গিয়ে পুরো রাত জেগে সমাধান বের করেছিলাম"],
+    question: ["{d} নিয়ে এখন সবচেয়ে বড় চ্যালেঞ্জ কোনটা তোমার?", "এই {dp} কাজটা শেষ করতে আর কতদিন লাগতে পারে?"],
+    advice: ["{dp} কাজটা ছোট ছোট ভাগে ভাগ করে নিলে চাপটা অনেক কমে যাবে"],
+    humor: ["{d} আর ঘুম—দুটোর মধ্যে আজ কোনটা জিতলো? 😄"],
+  },
+  tech: {
+    short: ["{d}টা দারুণ হয়েছে", "{d} নিয়ে কাজটা জমেছে", "এগিয়ে যাও, {d} হবে"],
+    obs: ["{d} নিয়ে তোমার আপডেটটা পড়ে বোঝা যাচ্ছে কাজটা মন দিয়ে করছো",
+      "{dp} ক্ষেত্রে ছোট ছোট ঠিকঠাকই শেষে বড় পার্থক্য তৈরি করে"],
+    anecdote: ["আমিও {d} নিয়ে একবার ছোট্ট একটা ভুল খুঁজতে গিয়ে পুরো সন্ধ্যা পার করেছিলাম"],
+    question: ["{dp} কোন অংশটা করতে সবচেয়ে বেশি সময় লেগেছে?", "এরপর {d}তে নতুন কী যোগ করার পরিকল্পনা?"],
+    advice: ["{dp} কাজটা মাঝে মাঝে নিজে ব্যবহার করে দেখলে ভুলগুলো আগেই ধরা পড়ে"],
+    humor: ["{d} ঠিকঠাক চললেই মনে হয় আজকের দিনটা সার্থক 😄"],
+  },
+  study: {
+    short: ["{d} নিয়ে চাপটা বুঝি", "পড়ায় মন দাও, হবে", "{d} মানেই টেনশন"],
+    obs: ["{d} নিয়ে তোমার কথাটা অনেকেরই মনের কথা, এই সময়টা সত্যিই চাপের",
+      "{dp} প্রস্তুতিতে নিয়মিত অল্প অল্প পড়াটাই শেষে কাজে দেয়"],
+    anecdote: ["আমারও {dp} আগে শেষ রাতে সব গুলিয়ে যেত, সকালে আবার ঠিক হয়ে যেত"],
+    question: ["{dp} কোন অংশটা তোমার কাছে সবচেয়ে কঠিন লাগছে?", "প্রস্তুতি কতদূর এগোলো {dp}?"],
+    advice: ["{dp} পড়াটা প্রতিদিন নির্দিষ্ট সময়ে ভাগ করে নিলে মাথা ঠান্ডা থাকবে"],
+    humor: ["{dp} কথা শুনলেই ঘুম পালায়, আবার বই খুললেই ঘুম আসে 😄"],
+  },
+  health: {
+    short: ["নিজের যত্ন নাও", "{d} আগে, বাকি পরে", "সুস্থ থাকাটাই আসল"],
+    obs: ["{d} নিয়ে অবহেলা করা ঠিক না, তুমি খেয়াল রেখেছো দেখে ভালো লাগলো",
+      "শরীর খারাপ থাকলে কোনো কাজেই মন বসে না, এটা সত্যি"],
+    anecdote: ["আমারও একবার {d} নিয়ে ভুগতে হয়েছিল, তখন বুঝেছিলাম বিশ্রাম কতটা দরকার"],
+    question: ["এখন আগের চেয়ে একটু ভালো লাগছে তো?", "ডাক্তার দেখিয়েছো নাকি বাসাতেই বিশ্রাম নিচ্ছো?"],
+    advice: ["আজ একটু বিশ্রাম নাও, পানি খাও ঠিকমতো—{d} ঠিক থাকলে সব ঠিক"],
+    humor: ["{dp} সঙ্গে যুদ্ধে আজ বিশ্রামকেই জিততে দাও 😊"],
+  },
+  family: {
+    short: ["{d} মানেই শান্তি", "এই ভালোবাসাটাই আসল", "{dp} কথা মন ছুঁয়ে গেল"],
+    obs: ["{d} নিয়ে তোমার এই অনুভূতিটা খুব সত্যি, কাছের মানুষের যত্নের তুলনা হয় না",
+      "{dp} সঙ্গে কাটানো সময়গুলোই পরে সবচেয়ে বেশি মনে পড়ে"],
+    anecdote: ["আমারও {dp} কথা মনে পড়লে ছোটবেলার অনেক স্মৃতি একসাথে ভেসে ওঠে",
+      "বাসায় {d} থাকলে পুরো পরিবেশটাই অন্যরকম শান্ত লাগে, আমারও এমন হয়"],
+    question: ["{dp} সঙ্গে আজ অনেকক্ষণ আড্ডা হলো নাকি?", "এই মুহূর্তটা কি হঠাৎ করেই তৈরি হলো?"],
+    advice: ["{dp} জন্য সময় বের করাটাই সবচেয়ে বড় উপহার, এটা ধরে রেখো"],
+    humor: ["{dp} কাছে গেলে বয়স যাই হোক, নিজেকে আবার ছোটই মনে হয় 😄"],
+  },
+  travel: {
+    short: ["{d} দেখে মন চলে গেল", "আহা {d}!", "ঘোরার মজাই আলাদা"],
+    obs: ["{d} নিয়ে তোমার বর্ণনাটা পড়ে জায়গাটা চোখের সামনে ভেসে উঠলো",
+      "{dp} মতো জায়গায় গেলে মনটা সত্যিই হালকা হয়ে যায়"],
+    anecdote: ["আমিও একবার {dp} দিকে গিয়ে ফিরতে ইচ্ছা করছিল না, এত শান্ত লেগেছিল",
+      "{d} নিয়ে আমারও একটা সুন্দর স্মৃতি আছে, তোমার পোস্ট দেখে মনে পড়ে গেল"],
+    question: ["{d}তে কয়দিন থাকার পরিকল্পনা?", "ওখানে যাওয়ার পথটা কেমন ছিল, ঝামেলা হয়নি তো?"],
+    advice: ["{d}তে গেলে সকালের সময়টা মিস করো না, তখনই জায়গাটা সবচেয়ে সুন্দর লাগে"],
+    humor: ["{dp} গল্প শুনে আমার ব্যাগ গোছাতে ইচ্ছা করছে 😄"],
+  },
+  sport: {
+    short: ["{d} জমে উঠেছে", "কী খেলা হলো!", "{d} মানেই উত্তেজনা"],
+    obs: ["{d} নিয়ে তোমার উত্তেজনাটা বোঝা যাচ্ছে, এমন ম্যাচে চোখ সরানো যায় না",
+      "{dp} আসল মজা শেষ মুহূর্ত পর্যন্ত টানটান থাকাতেই"],
+    anecdote: ["আমিও {d} দেখতে গিয়ে একবার শেষ মুহূর্তে দাঁড়িয়ে গিয়েছিলাম উত্তেজনায়"],
+    question: ["তোমার মতে আজকের সেরা খেলোয়াড় কে ছিল?", "পরের ম্যাচে কী হবে বলে মনে হয় তোমার?"],
+    advice: ["{d}তে ধৈর্য ধরে খেললেই শেষে ফল আসে, আজ সেটাই দেখা গেল"],
+    humor: ["{dp} উত্তেজনায় চা ঠান্ডা হয়ে যাওয়ার জোগাড় 😄"],
+  },
+  culture: {
+    short: ["{d}টা মন ছুঁয়ে গেল", "আহা {d}!", "{d} মানেই শান্তি"],
+    obs: ["{d} নিয়ে তোমার পছন্দটা ভালো, এমন জিনিস মনকে অন্য জায়গায় নিয়ে যায়",
+      "{dp} মধ্যে একটা শান্তি আছে, ব্যস্ত দিনের শেষে এটাই দরকার"],
+    anecdote: ["আমারও প্রিয় {dp} কাছে ফিরে যাওয়া হয় মন খারাপ থাকলেই"],
+    question: ["এই {d}টা তোমার প্রিয় হলো কীভাবে?", "এরপর কোন {d}টা উপভোগ করার ইচ্ছা আছে?"],
+    advice: ["{dp} জন্য প্রতিদিন একটু সময় রাখলে মনটা অনেক হালকা থাকে"],
+    humor: ["{d} শুরু হলে সময়ের হিসাব হারিয়ে যায় 😄"],
+  },
+  photo: {
+    short: ["ছবিটা সুন্দর হয়েছে", "মুহূর্তটা ধরা পড়েছে", "ভালো লাগলো ছবিটা"],
+    obs: ["ছবিটা দেখে মনে হচ্ছে মুহূর্তটা তোমার কাছে বিশেষ ছিল",
+      "{d} নিয়ে লেখাটা ছবিটাকে আরও অর্থবহ করে তুলেছে"],
+    anecdote: ["আমারও এমন মুহূর্তের ছবি তুলে রাখতে ভালো লাগে, পরে দেখলে দিনটা মনে পড়ে"],
+    question: ["ছবিটা কোথায় তোলা?", "এই ছবির পেছনের গল্পটা কী?"],
+    advice: ["এমন মুহূর্তের ছবি যত্নে রেখো, পরে এগুলোই সবচেয়ে দামি স্মৃতি হয়"],
+    humor: ["ছবিটা দেখে মনে হচ্ছে ক্যামেরাও আজ ভালো মুডে ছিল 😄"],
+  },
+  time: {
+    short: ["{d}টা সুন্দর কাটুক", "আহা এই {d}!", "{d} মানেই নতুন শুরু"],
+    obs: ["{d} নিয়ে তোমার অনুভূতিটা বোঝা যাচ্ছে, দিনের এই সময়টাই সবচেয়ে শান্ত",
+      "এই {dp} মুহূর্তগুলোই পুরো দিনের মেজাজ ঠিক করে দেয়"],
+    anecdote: ["আমারও {dp} এই সময়টা নিজের মতো করে কাটাতে সবচেয়ে ভালো লাগে"],
+    question: ["আজকের {d}টা কীভাবে কাটানোর পরিকল্পনা?", "প্রতিদিনই কি এমন {d} পাও, নাকি আজ বিশেষ?"],
+    advice: ["{dp} এই শান্ত সময়টা নিজের জন্য রাখলে সারাদিন মন ভালো থাকে"],
+    humor: ["{d} এলেই মনে হয় আজ সব ঠিকঠাক হবে 😄"],
+  },
+  emotion: {
+    short: ["মনটা হালকা হোক", "বুঝতে পারছি অনুভূতিটা", "পাশে আছি"],
+    obs: ["{dp} অনুভূতিটা লুকিয়ে না রেখে বলেছো, এটাই ভালো লাগলো",
+      "এমন অনুভূতি সবারই হয়, তুমি একা না"],
+    anecdote: ["আমারও মাঝে মাঝে এমন {d} হয়, তখন একটু হাঁটতে বের হলে হালকা লাগে"],
+    question: ["কী হয়েছে, বলতে চাইলে বলো—শুনছি", "এখন একটু ভালো লাগছে তো আগের চেয়ে?"],
+    advice: ["আজ নিজেকে একটু সময় দাও, {d}টা ধীরে ধীরে হালকা হয়ে যাবে"],
+    humor: ["মন ভালো করতে এক কাপ চা আর প্রিয় গান—আমার পুরনো ওষুধ 😊"],
+  },
+  success: {
+    short: ["অভিনন্দন, প্রাপ্য ছিল", "কষ্টের ফল মিললো", "গর্ব হচ্ছে তোমার জন্য"],
+    obs: ["{dp} এই অর্জনটা হঠাৎ আসেনি, পেছনের পরিশ্রমটা বোঝা যাচ্ছে",
+      "তোমার {dp} গল্পটা অন্যদেরও সাহস দেবে"],
+    anecdote: ["আমারও ছোট একটা সফলতার দিনে এমনই মনে হয়েছিল—পরিশ্রম বৃথা যায় না"],
+    question: ["এই সফলতার পেছনে সবচেয়ে কঠিন ধাপ কোনটা ছিল?", "এরপরের লক্ষ্য কী ঠিক করেছো?"],
+    advice: ["এই ধারাটা ধরে রাখো, {dp} পরের ধাপটাও আসবে ইনশাআল্লাহ"],
+    humor: ["এবার তো মিষ্টি খাওয়ানোর পালা 😄"],
+  },
+  money: {
+    short: ["{dp} হিসাবটাই কঠিন", "সঞ্চয়ই শান্তি", "বুঝে চললেই হবে"],
+    obs: ["{d} নিয়ে তোমার ভাবনাটা বাস্তবসম্মত, এই হিসাবটা সবাই রাখতে পারে না"],
+    anecdote: ["আমারও {dp} হিসাব মেলাতে গিয়ে মাসের শেষে টান পড়ে যেত আগে"],
+    question: ["তুমি কি মাসের শুরুতে বাজেট করে রাখো?", "{d} বাঁচানোর তোমার নিজের কৌশলটা কী?"],
+    advice: ["ছোট ছোট খরচ লিখে রাখলে {d} কোথায় যাচ্ছে বোঝা যায়"],
+    humor: ["{d} হাতে এলেই খরচের তালিকা লম্বা হয়ে যায় 😄"],
+  },
+  life: {
+    short: ["কথাটা সত্যি", "বুঝতে পারছি", "{d} নিয়ে ভাবার আছে"],
+    obs: ["{d} নিয়ে তোমার কথাটা পড়ে নিজের অভিজ্ঞতার সঙ্গে মিল পেলাম",
+      "এই {dp} ব্যাপারটা ছোট মনে হলেও জীবনে এর প্রভাব অনেক"],
+    anecdote: ["আমারও {d} নিয়ে এমন একটা অভিজ্ঞতা হয়েছিল, তাই কথাটা মনে ধরলো"],
+    question: ["{d} নিয়ে তোমার অভিজ্ঞতাটা আরেকটু বলবে?", "শেষ পর্যন্ত {dp} ব্যাপারটা কীভাবে সামলালে?"],
+    advice: ["{dp} ক্ষেত্রে তাড়াহুড়া না করে একটু ভেবে এগোলেই ভালো হয়"],
+    humor: ["{d} নিয়ে গল্প শুরু হলে আড্ডা আর শেষ হতে চায় না 😄"],
+  },
 };
-function aiCommentTopic(body) {
-  const b = (body || "").toLowerCase();
-  if (/cha|coffee|চা|কফি/.test(b)) return "cha";
-  if (/biryani|khichuri|khawa|khabar|food|recipe|খিচুড়ি|বিরিয়ানি|খাবার/.test(b)) return "food";
-  if (/weather|akash|brishti|আকাশ|বৃষ্টি|ঋতু/.test(b)) return "weather";
-  if (/travel|ghura|ghurte|trip|ভ্রমণ|ঘুর/.test(b)) return "travel";
-  if (/gaan|music|song|গান/.test(b)) return "music";
-  if (/book|boi|বই/.test(b)) return "book";
-  if (/cricket|football|khela|match|ক্রিকেট|খেলা/.test(b)) return "sport";
-  if (/sokal|morning|সকাল/.test(b)) return "morning";
-  if (/porisrom|dhoirjo|keep going|grateful|kind|পরিশ্রম|ধৈর্য/.test(b)) return "motivation";
-  if (/\?|naki|konta|where|what|কোনটা/.test(b)) return "question";
-  return "generic";
+
+const aiPossessive = (label) => {
+  if (label === "চা" || label === "মা") return label + "য়ের";
+  const last = label.slice(-1);
+  return label + ("ািীুূেো".includes(last) ? "র" : "ের");
+};
+// Generic slot-filled variants mixed with topic templates so the same
+// angle never reads identically across a post's comment set.
+const AI_GENERIC_TEMPLATES = {
+  short: ["{d}—এইটাই আসল কথা", "{d} শুনেই বোঝা যাচ্ছে", "আহা, {d}!", "{d} মানেই অন্যরকম"],
+  obs: ["{dp} ব্যাপারটা ছোট মনে হলেও অনুভূতিটা কিন্তু বড়",
+    "{d} নিয়ে তোমার কথাটা নিজের অভিজ্ঞতার সঙ্গে মিলে গেল",
+    "{dp} দিকটা তুমি যেভাবে বললে, পড়ে ভালো লাগলো",
+    "{d} থাকলে পুরো দিনের গল্পটাই বদলে যায়, তাই না?"],
+  anecdote: ["আমারও {d} নিয়ে এমন একটা দিন গেছে, এখন মনে পড়লে হাসি পায়",
+    "একবার {dp} কারণে আমার পুরো পরিকল্পনা বদলে গিয়েছিল",
+    "{d} নিয়ে আমারও কাছাকাছি অভিজ্ঞতা আছে, তাই কথাটা মনে ধরলো",
+    "গতবার {dp} সময় আমিও ঠিক এমনটাই অনুভব করেছিলাম"],
+  question: ["{d} নিয়ে শেষ পর্যন্ত কী হলো?", "{dp} কোন অংশটা তোমার সবচেয়ে মনে থাকবে?",
+    "{d} নিয়ে এরপর কী করার ইচ্ছা আছে?"],
+  advice: ["{dp} ক্ষেত্রে একটু ধৈর্য ধরলেই দেখবে সব গুছিয়ে আসছে",
+    "{d} নিয়ে তাড়াহুড়া না করে নিজের গতিতে এগোনোটাই ভালো"],
+  humor: ["{d} নিয়ে গল্প শুরু হলে আড্ডা জমে যাবেই 😄",
+    "{dp} কথা শুনে মনে হচ্ছে আজকের দিনটা ঘটনাবহুল ছিল 😄"],
+};
+function aiLogicalComment(post, actor, i, attempt = 0) {
+  const a = aiPostAnalysis(post);
+  const seed = seedHash(`${AI_COMMENT_VERSION}:${post.id}:${actor.username}:${i}:${attempt}`);
+  let s = seed || 1;
+  const rand = () => { s = (s + 0x6D2B79F5) >>> 0; let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const pick = (arr) => arr[Math.floor(rand() * arr.length)];
+  const details = a.details;
+  const concrete = details.filter((d) => !d.place && d.key !== "number" &&
+    !["time", "emotion"].includes(d.topic) && d.key !== "work");
+  const mainPool = concrete.length ? concrete : details.filter((d) => !d.place && d.key !== "number");
+  const main = mainPool.length ? mainPool[Math.floor(rand() * mainPool.length)] : null;
+  const secondPool = details.filter((d) => main && d.label !== main.label)
+    .sort((x, y) => (x.place || x.key === "number" ? 1 : 0) - (y.place || y.key === "number" ? 1 : 0));
+  const second = secondPool[0] || null;
+  const d = main ? main.label : (a.hasPhoto ? "ছবির মুহূর্তটা" : "আজকের কথাটা");
+  const d2 = second ? second.label : d;
+  const fill = (txt) => txt.replaceAll("{d2p}", aiPossessive(d2)).replaceAll("{dp}", aiPossessive(d))
+    .replaceAll("{d2}", d2).replaceAll("{d}", d)
+    .replaceAll("{city}", actor.city || "ঢাকা").replaceAll("{interest}", actor.interest || "আড্ডা");
+  const T = AI_TOPIC_TEMPLATES[main ? main.topic : a.topic] || AI_TOPIC_TEMPLATES.life;
+  const isOwner = post.author_admin || post.author_username === OWNER_USERNAME;
+  // Mode by index so a post's comment set mixes lengths/angles evenly.
+  const roll = (i * 37 + (seed % 23)) % 100;
+  let mode = roll < 15 ? "short" : roll < 35 ? "obs" : roll < 50 ? "anecdote" :
+    roll < 65 ? "question" : roll < 77 ? "agree" : roll < 87 ? "advice" :
+    roll < 94 ? "humor" : "quote";
+  if (a.sentiment === "sad") mode = roll < 45 ? "support" : roll < 70 ? "anecdote" : roll < 88 ? "question" : "advice";
+  if (a.sentiment === "success") mode = roll < 40 ? "obs" : roll < 60 ? "question" : roll < 80 ? "short" : "anecdote";
+  if (a.isQuestion) mode = roll < 48 ? "answer" : roll < 68 ? "question" : roll < 85 ? "obs" : "anecdote";
+  if (!a.body && a.hasPhoto) mode = roll < 35 ? "short" : roll < 65 ? "obs" : "question";
+  if (mode === "advice" && !["work", "tech", "study", "health", "money", "life"].includes(main ? main.topic : a.topic))
+    mode = roll % 2 ? "obs" : "question";
+  let text = "";
+  if (mode === "answer" && a.choices) {
+    const chosen = a.choices[seed % 2], other = a.choices[(seed + 1) % 2];
+    text = pick([
+      `আমার ভোট ${aiPossessive(chosen.label)} দিকে—${other.label}ও ভালো, কিন্তু এই মুহূর্তে ${chosen.label}টাই বেশি টানছে`,
+      `আমি ${chosen.label} বেছে নেবো, ${aiPossessive(other.label)} চেয়ে এটাতেই বেশি শান্তি পাই`,
+      `${chosen.label}-ই সেরা আমার কাছে, যদিও ${other.label} মাঝে মাঝে মন চায়`,
+      `কঠিন প্রশ্ন! তবু ${chosen.label}—কারণটা হলো এটার সঙ্গে আমার অনেক স্মৃতি জড়িয়ে আছে`,
+    ]);
+  } else if (mode === "answer") {
+    text = pick([
+      `${d} নিয়ে আমার মত হলো, যেটা মনকে শান্তি দেয় সেটাই ঠিক`,
+      `আমার কাছে ${aiPossessive(d)} ব্যাপারে অভিজ্ঞতাটাই আসল, তোমারটা শুনে ভালো লাগলো`,
+      `${d} নিয়ে আমি তোমার সঙ্গেই একমত, কারণটা তুমি ঠিকই ধরেছো`,
+    ]);
+  } else if (mode === "support") {
+    text = pick([
+      `${d} নিয়ে মন খারাপ হওয়াটা খুব স্বাভাবিক, নিজেকে দোষ দিও না`,
+      `শুনে খারাপ লাগলো। ${aiPossessive(d)} এই সময়টা কেটে যাবে, একটু ধৈর্য ধরো`,
+      `তুমি একা না, ${d} নিয়ে এমন অনুভূতি অনেকেরই হয়—পাশে আছি`,
+      `${aiPossessive(d)} কষ্টটা বোঝা যাচ্ছে লেখা পড়েই। আজ একটু বিশ্রাম নাও`,
+    ]);
+    if (second && rand() < 0.4) text += pick([`, বিশেষ করে ${aiPossessive(d2)} ব্যাপারটা ভাবলে আরও বোঝা যায়`, `। ${aiPossessive(d2)} দিকটা সামলে উঠলেই হালকা লাগবে`]);
+  } else if (mode === "agree") {
+    text = a.opinion && rand() < 0.35 ? pick([
+      `আমি একটু অন্যভাবে দেখি—${d} সবার ক্ষেত্রে একরকম হয় না, তবে তোমার অভিজ্ঞতাটা বোঝা যাচ্ছে`,
+      `${d} নিয়ে পুরোপুরি একমত না হলেও তোমার যুক্তিটা ফেলে দেওয়ার মতো না`,
+    ]) : pick([
+      `একদম একমত, বিশেষ করে ${d} নিয়ে কথাটা`,
+      `${aiPossessive(d)} ব্যাপারে তুমি যেটা বললে, সেটাই আসল কথা`,
+      `সহমত। ${d} নিয়ে এমন করে ভাবলে অনেক কিছু সহজ হয়ে যায়`,
+    ]);
+  } else if (mode === "quote" && a.clause) {
+    text = pick([
+      `“${a.clause}”—এই লাইনটাই পুরো পোস্টের প্রাণ`,
+      `“${a.clause}” কথাটা মনে ধরলো, সত্যিই এমন হয়`,
+      `তোমার “${a.clause}” লাইনটা পড়ে থেমে গেলাম একটু`,
+    ]);
+  } else if (mode === "question" && a.choices) {
+    text = pick([
+      `তোমরা কে কোনটা বেছে নেবে—${a.choices[0].label} নাকি ${a.choices[1].label}?`,
+      `${a.choices[0].label} আর ${aiPossessive(a.choices[1].label)} মধ্যে তোমার নিজের পছন্দ কোনটা?`,
+    ]);
+  } else {
+    let pool = (!a.body && a.hasPhoto) ? [...(T[mode] || T.obs)]
+      : [...(T[mode] || T.obs), ...(AI_GENERIC_TEMPLATES[mode] || [])];
+    if (a.sentiment === "sad") pool = pool.filter((x) => !x.includes("হাসি পায়"));
+    if (!a.body && a.hasPhoto) pool = pool.filter((x) => !x.includes("লেখাটা"));
+    text = fill(pick(pool));
+    // Persona only when genuinely relevant: same city mentioned, or the
+    // actor's interest matches the post topic.
+    const interestTopic = { "ক্রিকেট": "sport", "ফুটবল": "sport", "ছবি তোলা": "photo",
+      "গান": "culture", "ভ্রমণ": "travel", "বই পড়া": "culture", "সিনেমা": "culture",
+      "চা-আড্ডা": "food", "প্রকৃতি": "travel", "রান্না": "food", "বাগান করা": "life", "কোডিং": "tech" }[actor.interest];
+    if (mode === "anecdote" && main && main.place && actor.city === main.label)
+      text = `${actor.city}র মানুষ হিসেবে বলছি, ` + text;
+    else if (mode === "obs" && interestTopic === a.topic && rand() < 0.4)
+      text += pick([`। ${actor.interest} আমারও খুব প্রিয়, তাই আরও ভালো লাগলো`, `। নিজেও ${actor.interest} ভালোবাসি বলে কথাটা মনে ধরলো`]);
+    if (second && (mode === "obs" || mode === "anecdote") && rand() < 0.55) {
+      if (second.key === "number")
+        text += pick([`। ${d2} লাগাটা সত্যিই কষ্টের ছিল`, `, তাও আবার ${d2} ধরে—ধৈর্য আছে তোমার`]);
+      else if (second.place)
+        text += pick([`। ${d2}তে এমন হলে তো আরও ঝামেলা`, `, ${aiPossessive(d2)} এই অবস্থাটা আমি বুঝি`]);
+      else
+        text += pick([`, আর ${aiPossessive(d2)} ব্যাপারটাও ঠিকঠাক মিলে গেছে`,
+          `। ${aiPossessive(d2)} দিকটাও কিন্তু কম গুরুত্বপূর্ণ না`,
+          `, সঙ্গে ${d2} থাকায় পুরো ঘটনাটা আরও জীবন্ত লাগছে`]);
+    }
+  }
+  if (isOwner && mode !== "short" && rand() < 0.18 && !text.startsWith("ভাই"))
+    text = "ভাই, " + text;
+  else if (mode !== "short" && rand() < 0.28)
+    text = pick(["সত্যি বলতে, ", "আরে, ", "হুম, ", "এইটা পড়ে মনে হলো—", ""]) + text;
+  if (!/[।!?…]$/.test(text.trim())) text += mode === "question" ? "?" : pick(["।", "।", "!", ""]);
+  if (rand() < 0.22 && !/[\u{1F300}-\u{1FAFF}☕🌸💚]/u.test(text))
+    text += " " + pick(a.sentiment === "sad" ? ["💚", "🌸"] :
+      (main ? main.topic : a.topic) === "food" ? ["😋", "☕"] : (main ? main.topic : a.topic) === "travel" ? ["🌿", "✈️"] :
+      a.sentiment === "funny" ? ["😄", "😂"] : ["😊", "💚", "🌸", "✨"]);
+  return text.replace(/\s+/g, " ").trim();
 }
 function aiReactionType(post, actor, i) {
   const b = (post.body || "").toLowerCase();
@@ -829,19 +1207,19 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000 } = 
   // (catch-up), so 100 daily AI posts never bury owner/real/older posts.
   const posts = (await env.DB.prepare(
     `SELECT * FROM (
-       SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai, COALESCE(u.is_admin,0) AS author_admin, u.username AS author_username
+       SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai, COALESCE(u.is_admin,0) AS author_admin, u.username AS author_username, u.display_name AS author_name
        FROM posts p JOIN users u ON u.id=p.user_id
        WHERE p.created_at >= ? AND p.created_at <= ? AND COALESCE(u.is_ai,0)=0
        ORDER BY p.created_at DESC LIMIT 20)
      UNION ALL
      SELECT * FROM (
-       SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai, COALESCE(u.is_admin,0) AS author_admin, u.username AS author_username
+       SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai, COALESCE(u.is_admin,0) AS author_admin, u.username AS author_username, u.display_name AS author_name
        FROM posts p JOIN users u ON u.id=p.user_id
        WHERE p.created_at >= ? AND p.created_at <= ? AND u.is_ai=1
        ORDER BY p.created_at DESC LIMIT 20)
      UNION ALL
      SELECT * FROM (
-       SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai, COALESCE(u.is_admin,0) AS author_admin, u.username AS author_username
+       SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai, COALESCE(u.is_admin,0) AS author_admin, u.username AS author_username, u.display_name AS author_name
        FROM posts p JOIN users u ON u.id=p.user_id
        WHERE p.created_at >= ? AND p.created_at <= ? AND u.is_ai=1
        ORDER BY p.created_at ASC LIMIT 20)`).bind(since, t, since, t, since, t).all()).results;
@@ -851,8 +1229,27 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000 } = 
   const existingR = new Set(((await env.DB.prepare(
     `SELECT post_id, user_id FROM reactions WHERE post_id IN (${ph}) AND user_id LIKE 'ai-user-%'`).bind(...ids).all()).results)
     .map((x) => x.post_id + "|" + x.user_id));
-  const existingC = new Set(((await env.DB.prepare(
-    `SELECT id FROM comments WHERE post_id IN (${ph}) AND id LIKE 'ai-comment-%'`).bind(...ids).all()).results).map((x) => x.id));
+  const existingRows = (await env.DB.prepare(
+    `SELECT id, post_id, body FROM comments WHERE post_id IN (${ph}) AND id LIKE 'ai-comment-%'`).bind(...ids).all()).results;
+  // v61: replace pre-v61 generic AI comments on sampled recent posts with
+  // logical ones (deterministic id version bump). Old notification ids are
+  // reused below, so owners are not re-notified for replaced comments.
+  const oldCommentIds = existingRows.filter((x) => !x.id.startsWith(`ai-comment-${AI_COMMENT_VERSION}-`)).map((x) => x.id);
+  let commentsReplaced = 0;
+  if (oldCommentIds.length) {
+    for (let i = 0; i < oldCommentIds.length; i += 100) {
+      const chunk = oldCommentIds.slice(i, i + 100);
+      await env.DB.prepare(`DELETE FROM comments WHERE id IN (${chunk.map(() => "?").join(",")})`).bind(...chunk).run();
+    }
+    commentsReplaced = oldCommentIds.length;
+  }
+  const existingC = new Set(existingRows.filter((x) => x.id.startsWith(`ai-comment-${AI_COMMENT_VERSION}-`)).map((x) => x.id));
+  const usedBodies = new Map();
+  for (const x of existingRows) {
+    if (!x.id.startsWith(`ai-comment-${AI_COMMENT_VERSION}-`)) continue;
+    if (!usedBodies.has(x.post_id)) usedBodies.set(x.post_id, new Set());
+    usedBodies.get(x.post_id).add(x.body);
+  }
   const stmts = [];
   let reactionsAdded = 0, commentsAdded = 0;
   const RUN_BUDGET = 900; // max statements per run (bounded D1 burst)
@@ -889,14 +1286,18 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000 } = 
         .bind(`ai-act-r-${post.id}-${actor.id}`, post.user_id, actor.id, type === "like" ? "like" : "reaction", post.id, at));
       reactionsAdded++; postReacts++;
     }
-    const topic = post.photo_id || post.photo_url ? (aiCommentTopic(post.body) === "generic" ? "photo" : aiCommentTopic(post.body)) : aiCommentTopic(post.body);
-    const pool = AI_COMMENT_POOLS[topic] || AI_COMMENT_POOLS.generic;
+    if (!usedBodies.has(post.id)) usedBodies.set(post.id, new Set());
+    const used = usedBodies.get(post.id);
     for (let i = 0; i < commentTotal && postComments < 20 && stmts.length < RUN_BUDGET; i++) {
-      const actor = actors[(i * 5 + 3) % actors.length];
-      const cid = `ai-comment-${post.id}-${actor.id}`;
+      const actor = actors[(i * 37 + 3) % actors.length]; // coprime stride: distinct commenters
+      const cid = `ai-comment-${AI_COMMENT_VERSION}-${post.id}-${actor.id}`;
       const at = post.created_at + aiActivityOffset(post.id, "comment", i, commentTotal);
       if (at > t || existingC.has(cid)) continue;
-      const text = pool[(seedHash(post.id + ":comment:" + actor.username) + i) % pool.length];
+      let text = aiLogicalComment(post, actor, i);
+      for (let attempt = 1; attempt <= 12 && used.has(text); attempt++)
+        text = aiLogicalComment(post, actor, i, attempt);
+      if (used.has(text)) continue; // never duplicate a comment on one post
+      used.add(text); existingC.add(cid);
       stmts.push(env.DB.prepare("INSERT OR IGNORE INTO comments(id,post_id,user_id,body,created_at) VALUES(?,?,?,?,?)")
         .bind(cid, post.id, actor.id, text, at));
       if (notifyReal && i < 5) stmts.push(env.DB.prepare(
@@ -907,7 +1308,7 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000 } = 
   }
   // Batch in slices of 200 statements (bounded D1 batch size).
   for (let i = 0; i < stmts.length; i += 200) await env.DB.batch(stmts.slice(i, i + 200));
-  return { posts: uniqPosts.length, reactionsAdded, commentsAdded, aiSeeded: seeded };
+  return { posts: uniqPosts.length, reactionsAdded, commentsAdded, commentsReplaced, aiSeeded: seeded };
 }
 const detectLang = (text) => {
   if (/[\u0980-\u09FF]/.test(text)) return "bn";

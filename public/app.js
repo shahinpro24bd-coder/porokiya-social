@@ -626,8 +626,6 @@ function shell(active) {
     <a class="logo" href="#/" aria-label="${esc(APP_NAME)} home"><img src="/logo-mark.svg" alt=""><span>dnj<b>book</b></span></a>
     <div class="searchbox">${icon("search")}<input id="globalsearch" placeholder="Search people" aria-label="Search people"></div>
     <div class="top-actions">
-      <button class="iconbtn top-badge-btn" data-go="#/messages" aria-label="Messages">${icon("chat")}${tabBadge({badge:"messages"})}</button>
-      <button class="iconbtn top-badge-btn" data-go="#/notifications" aria-label="Notifications">${icon("bell")}${tabBadge({badge:"notifications"})}</button>
       <button class="iconbtn" data-theme-toggle aria-label="Toggle dark mode"></button>
       <a href="${profileLink(me)}" title="Your profile" aria-label="Your profile">${avatarHtml(me)}</a>
     </div>
@@ -648,7 +646,7 @@ function shell(active) {
       <div id="suggestions">${emptyState("spark", "Loading…")}</div></div></aside>
   </div>
   <nav class="bottomnav" aria-label="Main tabs">
-    ${TABS.map((t) => `<button data-go="${tabGo(t)}" class="${active === t.key ? "active" : ""}" aria-label="${t.label}">${icon(t.ic)}<span>${t.label}</span>${tabBadge(t)}</button>`).join("")}
+    ${TABS.map((t) => `<button data-go="${tabGo(t)}" class="${active === t.key ? "active" : ""}" aria-label="${t.label}"><span class="nav-ic">${icon(t.ic)}${tabBadge(t)}</span><span class="nav-label">${t.label}</span></button>`).join("")}
   </nav>`;
   applyTheme(currentTheme());
   document.querySelector("[data-theme-toggle]").onclick = toggleTheme;
@@ -1559,6 +1557,7 @@ function setActiveReel(card) {
 // Tab/app hidden: unload ALL players so no audio can continue in the
 // background; on return, reload only the active reel.
 document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && me) refreshBadges();
   if (document.hidden) stopHomeReels();
   const active = document.querySelector(".reel.active");
   if (!active) { if (!document.hidden) checkForNewReels(); return; }
@@ -2400,9 +2399,9 @@ function guestShell(active) {
     <main class="feedcol" id="view"></main>
   </div>
   <nav class="bottomnav guest-nav" aria-label="Videos">
-    <button data-go="#/" class="${active === "feed" ? "active" : ""}" aria-label="Home videos">${icon("home")}<span>Videos</span></button>
-    <button data-go="#/reels" class="${active === "reels" ? "active" : ""}" aria-label="Reels">${icon("play")}<span>Reels</span></button>
-    <button id="guest-login-nav" aria-label="Log in">${icon("user")}<span>Log in</span></button>
+    <button data-go="#/" class="${active === "feed" ? "active" : ""}" aria-label="Home videos"><span class="nav-ic">${icon("home")}</span><span class="nav-label">Videos</span></button>
+    <button data-go="#/reels" class="${active === "reels" ? "active" : ""}" aria-label="Reels"><span class="nav-ic">${icon("play")}</span><span class="nav-label">Reels</span></button>
+    <button id="guest-login-nav" aria-label="Log in"><span class="nav-ic">${icon("user")}</span><span class="nav-label">Log in</span></button>
   </nav>`;
   applyTheme(currentTheme());
   document.querySelector("[data-theme-toggle]").onclick = toggleTheme;

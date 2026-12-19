@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS users (
   last_seen_at INTEGER
 );
 
+CREATE INDEX IF NOT EXISTS idx_users_is_ai ON users(is_ai, username);
+CREATE INDEX IF NOT EXISTS idx_users_display_name ON users(display_name);
+
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -617,6 +617,122 @@ async function ensureAiDailyPosts(env) {
   const after = await env.DB.prepare("SELECT COUNT(*) AS n FROM posts WHERE ai_day=?").bind(key).first();
   return { day: key, created: Math.max(0, (after ? after.n : 0) - (done ? done.n : 0)), total: after ? after.n : 0 };
 }
+// ---- AI activity: AI profiles like/comment each other + real users ----
+// Human-like timing: a deterministic schedule per post (seeded by post id)
+// spreads reactions/comments over ~24h — a few in the first hour, more by
+// 6h, the rest by 24h. Each run only adds what is DUE by now, stamped at
+// its scheduled time (never all at once, never in the future). Idempotent:
+// reactions PK (post_id,user_id), deterministic comment/notification ids
+// with INSERT OR IGNORE, pre-checked so reruns add/notify nothing twice.
+// Caps: AI post <=14 AI reactions / <=6 AI comments; real post (incl.
+// owner/admin) <=5 reactions / <=2 comments. No notifications to AI
+// authors; real authors get normal like/reaction/comment notifications.
+const AI_COMMENT_POOLS = {
+  cha: ["Cha manei adda ☕ Darun post!", "এক কাপ চা হলে জমে যেত ☕", "Tea + adda = perfect combo 😊", "Cha khaite khaite porlam, moja laglo!"],
+  food: ["Khida lege gelo dekhe 🍛", "এটা তো দারুণ খাবার!", "Yummy! Recipe ta share koro 😋", "Biryani hole to kotha-i nai 😄"],
+  weather: ["Ajker weather ta shotti-i sundor 🌤️", "আকাশটা আজ অসাধারণ!", "Perfect weather for a walk 🚶", "Brishti hole cha niye boshtam 🌧️"],
+  travel: ["Jayga ta onek sundor lagche ✈️", "ঘুরতে যাওয়ার ইচ্ছা বেড়ে গেল!", "Travel goals! Kothay eta?", "Amakeo niye jao next time 😄"],
+  music: ["Gaan ta mon chuye gelo 🎶", "প্রিয় গান মানেই শান্তি 🎧", "On repeat-e cholche ekhon 🎵", "Music therapy best therapy 💚"],
+  book: ["Boi ta porte hobe 📚", "বই পড়ার মজাই আলাদা!", "Good choice! Amar-o priyo 📖", "Cha ar boi, perfect evening ☕"],
+  sport: ["Khela ta jome uthse 🏏", "আজকের ম্যাচটা দারুণ ছিল!", "What a match! 🔥", "Team ta ajke form-e ache 💪"],
+  photo: ["Chhobi ta onek sundor 📸", "ছবিটা মন ভালো করে দিলো 🌸", "Beautiful shot! 😍", "Frame kore rakhar moto chhobi ✨"],
+  morning: ["Shuvo sokal! Din ta valo katuk ☀️", "শুভ সকাল, দিনটা সুন্দর হোক!", "Good morning! Have a great day 🌞", "Sokal ta fresh lagche ekhon 😊"],
+  question: ["Amar mote cha-i best ☕", "আমার উত্তর: দুটোই ভালো 😄", "Interesting question! Ami vabtesi 🤔", "Comment-e sobar motamot dekhi 👀"],
+  motivation: ["Kotha gula mon chuye gelo 💪", "ধৈর্য ধরলেই সফলতা আসে ✨", "Needed this today, thank you 🙏", "Ektu ektu kore egiye jai amra 🌱"],
+  generic: ["Darun post! Valo laglo 😊", "খুব সুন্দর লিখেছো 💚", "Nice one! Keep posting ✨", "Mon valo hoye gelo pore 🌸",
+    "Ekdom thik kotha bolso 👍", "সহমত! দারুণ বলেছো 👏", "Love this! ❤️", "Adda jome uthuk ekhane 💬",
+    "Sundor vabna, share korar jonno dhonnobad 🙏", "এমন পোস্ট আরও চাই 😊"],
+};
+function aiCommentTopic(body) {
+  const b = (body || "").toLowerCase();
+  if (/cha|coffee|চা|কফি/.test(b)) return "cha";
+  if (/biryani|khichuri|khawa|khabar|food|recipe|খিচুড়ি|বিরিয়ানি|খাবার/.test(b)) return "food";
+  if (/weather|akash|brishti|আকাশ|বৃষ্টি|ঋতু/.test(b)) return "weather";
+  if (/travel|ghura|ghurte|trip|ভ্রমণ|ঘুর/.test(b)) return "travel";
+  if (/gaan|music|song|গান/.test(b)) return "music";
+  if (/book|boi|বই/.test(b)) return "book";
+  if (/cricket|football|khela|match|ক্রিকেট|খেলা/.test(b)) return "sport";
+  if (/sokal|morning|সকাল/.test(b)) return "morning";
+  if (/porisrom|dhoirjo|keep going|grateful|kind|পরিশ্রম|ধৈর্য/.test(b)) return "motivation";
+  if (/\?|naki|konta|where|what|কোনটা/.test(b)) return "question";
+  return "generic";
+}
+function aiReactionType(post, actor, i) {
+  const b = (post.body || "").toLowerCase();
+  const roll = seedHash(post.id + ":react:" + actor.username) % 100;
+  if (/😆|😂|moja|funny|hasir|হাসি/.test(b) && roll < 45) return "haha";
+  if (/mon kharap|sad|kosto|দুঃখ|কষ্ট/.test(b) && roll < 35) return roll < 18 ? "sad" : "love";
+  if (roll < 52) return "like";
+  if (roll < 76) return "love";
+  if (roll < 86) return "haha";
+  if (roll < 94) return "wow";
+  if (roll < 98) return "sad";
+  return "angry";
+}
+// Deterministic due-time offset: exponent curve => few early, rest by 24h.
+function aiActivityOffset(postId, kind, i, total) {
+  const frac = Math.pow((i + 1) / (total + 1), kind === "comment" ? 1.35 : 1.6);
+  const jitter = (seedHash(postId + ":" + kind + ":" + i) % 41) - 20; // ±20 min
+  const mins = Math.max(6, Math.round(frac * 24 * 60) + jitter);
+  return mins * 60000;
+}
+async function ensureAiActivity(env) {
+  const t = now(), since = t - 7 * 86400000;
+  const posts = (await env.DB.prepare(
+    `SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai
+     FROM posts p JOIN users u ON u.id=p.user_id
+     WHERE p.created_at >= ? AND p.created_at <= ?
+     ORDER BY p.created_at DESC LIMIT 40`).bind(since, t).all()).results;
+  if (!posts.length) return { posts: 0, reactionsAdded: 0, commentsAdded: 0 };
+  const ids = posts.map((p) => p.id), ph = ids.map(() => "?").join(",");
+  const existingR = new Set(((await env.DB.prepare(
+    `SELECT post_id, user_id FROM reactions WHERE post_id IN (${ph})`).bind(...ids).all()).results)
+    .map((x) => x.post_id + "|" + x.user_id));
+  const existingC = new Set(((await env.DB.prepare(
+    `SELECT id FROM comments WHERE post_id IN (${ph})`).bind(...ids).all()).results).map((x) => x.id));
+  const stmts = [];
+  let reactionsAdded = 0, commentsAdded = 0;
+  for (const post of posts) {
+    const age = t - post.created_at;
+    const h = seedHash("activity:" + post.id);
+    const reactTotal = post.author_ai ? 8 + (h % 7) : 2 + (h % 4);   // AI 8-14, real 2-5
+    const commentTotal = post.author_ai ? 3 + (Math.floor(h / 13) % 4) : 1 + (Math.floor(h / 13) % 2); // AI 3-6, real 1-2
+    const actors = AI_PROFILES.filter((a) => a.id !== post.user_id)
+      .sort((a, b) => seedHash(post.id + a.username) - seedHash(post.id + b.username));
+    const notifyReal = !post.author_ai;
+    for (let i = 0; i < reactTotal; i++) {
+      const actor = actors[i % actors.length];
+      const at = post.created_at + aiActivityOffset(post.id, "react", i, reactTotal);
+      if (at > t || existingR.has(post.id + "|" + actor.id)) continue;
+      const type = aiReactionType(post, actor, i);
+      stmts.push(env.DB.prepare("INSERT OR IGNORE INTO reactions(post_id,user_id,type,created_at) VALUES(?,?,?,?)")
+        .bind(post.id, actor.id, type, at));
+      if (type === "like") stmts.push(env.DB.prepare(
+        "INSERT OR IGNORE INTO likes(post_id,user_id,created_at) VALUES(?,?,?)").bind(post.id, actor.id, at));
+      if (notifyReal) stmts.push(env.DB.prepare(
+        "INSERT OR IGNORE INTO notifications(id,user_id,actor_id,type,entity_id,is_read,created_at) VALUES(?,?,?,?,?,0,?)")
+        .bind(`ai-act-r-${post.id}-${actor.id}`, post.user_id, actor.id, type === "like" ? "like" : "reaction", post.id, at));
+      reactionsAdded++;
+    }
+    const topic = post.photo_id || post.photo_url ? (aiCommentTopic(post.body) === "generic" ? "photo" : aiCommentTopic(post.body)) : aiCommentTopic(post.body);
+    const pool = AI_COMMENT_POOLS[topic] || AI_COMMENT_POOLS.generic;
+    for (let i = 0; i < commentTotal; i++) {
+      const actor = actors[(i * 5 + 3) % actors.length];
+      const cid = `ai-comment-${post.id}-${actor.id}`;
+      const at = post.created_at + aiActivityOffset(post.id, "comment", i, commentTotal);
+      if (at > t || existingC.has(cid)) continue;
+      const text = pool[(seedHash(post.id + ":comment:" + actor.username) + i) % pool.length];
+      stmts.push(env.DB.prepare("INSERT OR IGNORE INTO comments(id,post_id,user_id,body,created_at) VALUES(?,?,?,?,?)")
+        .bind(cid, post.id, actor.id, text, at));
+      if (notifyReal) stmts.push(env.DB.prepare(
+        "INSERT OR IGNORE INTO notifications(id,user_id,actor_id,type,entity_id,is_read,created_at) VALUES(?,?,?,?,?,0,?)")
+        .bind(`ai-act-c-${post.id}-${actor.id}`, post.user_id, actor.id, "comment", post.id, at));
+      commentsAdded++;
+    }
+  }
+  if (stmts.length) await env.DB.batch(stmts);
+  return { posts: posts.length, reactionsAdded, commentsAdded };
+}
 const detectLang = (text) => {
   if (/[\u0980-\u09FF]/.test(text)) return "bn";
   if (/\b(kemon|acho|tumi|ami|ki|koro|korcho|bhalo|valo|dhonnobad|kothay|keno|hobe|lagbe|chai|bolo|shuno|ajke|ekhon|amar|tomar|vai|apu|na|hae|hmm|accha|thik|ache|khub|onek|video|upload|kivabe|kore|khaiso|khawa|gelam|jacchi|bolchi|shunchi|moja|khushi|khobor|plan|cha|ghum|ratri|sokal|bondhu|adda|tarpor|details)\b/i.test(text)) return "roman";
@@ -1286,6 +1402,10 @@ async function route(req, env, url, method, seg) {
     const r = await ensureAiDailyPosts(env);
     return json({ ok: true, ...r, aiProfiles: AI_PROFILES.length });
   }
+  if ((method === "POST" || method === "GET") && seg.join("/") === "ai/activity") {
+    const r = await ensureAiActivity(env);
+    return json({ ok: true, ...r, aiProfiles: AI_PROFILES.length });
+  }
   if (method === "POST" && seg.join("/") === "ai/friend-request/next") {
     if (me.is_ai) return err(403, "AI profiles cannot receive this");
     const cap = Math.ceil(AI_PROFILES.length * 0.2); // 20% of AI profiles (~5 of 24)
@@ -1319,7 +1439,7 @@ async function route(req, env, url, method, seg) {
   }
   // ---- feed + posts ----
   if (method === "GET" && seg.join("/") === "feed") {
-    try { await ensureAiDailyPosts(env); } catch {}
+    try { await ensureAiDailyPosts(env); await ensureAiActivity(env); } catch {}
     const limit = Math.min(30, Math.max(1, parseInt(url.searchParams.get("limit") || "20", 10) || 20));
     const cursor = url.searchParams.get("cursor") || "";
     let rows;

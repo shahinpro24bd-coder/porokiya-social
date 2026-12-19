@@ -768,11 +768,11 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: _headers no-cache shell/code + SW v53/assets v53",
+check("cache: _headers no-cache shell/code + SW v54/assets v54",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v53") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=53"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v54") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=54"));
 check("sw update: check on load/visible + guarded controllerchange reload",
   appJs.includes("hadController") && appJs.includes("dnjbook-sw-reload") &&
   appJs.includes("visibilitychange") && appJs.includes("reg.update()"));
@@ -1059,6 +1059,55 @@ check("UI: AI badge everywhere + scheduler 10s/60s, floating chatbot removed",
   appJs.includes("/api/ai/friend-request/next") && appJs.includes("/api/ai/daily") &&
   appJs.includes("setTimeout(step, 10000)") && appJs.includes("setTimeout(step, 60000)") &&
   cssText.includes(".ai-badge{") && !cssText.includes("#ai-fab{") && !cssText.includes("#ai-panel{"));
+
+// --- AI activity: AI like/comment each other + owner/real, human timing ---
+r = await call("POST", "/api/posts", { cookie: shahinC, body: { body: "Cha adda ajke jome gelo ☕" } });
+const ownerPostId = r.data.post.id;
+const dayAgo = Date.now() - 25 * 3600000;
+sqlite.prepare("UPDATE posts SET created_at=? WHERE id=?").run(dayAgo, ownerPostId);
+const aiPostRow = sqlite.prepare("SELECT id, user_id FROM posts WHERE ai_day IS NOT NULL LIMIT 1").get();
+sqlite.prepare("UPDATE posts SET created_at=? WHERE id=?").run(dayAgo, aiPostRow.id);
+r = await call("POST", "/api/ai/activity", { cookie: shahinC, body: {} });
+check("AI activity runs + adds due reactions/comments", r.status === 200 && r.data.reactionsAdded > 0 && r.data.commentsAdded > 0, JSON.stringify(r.data));
+const ownerReacts = sqlite.prepare(
+  `SELECT r.type, r.created_at, u.is_ai FROM reactions r JOIN users u ON u.id=r.user_id WHERE r.post_id=?`).all(ownerPostId);
+const ownerAiReacts = ownerReacts.filter((x) => x.is_ai);
+check("owner/admin post gets AI reactions (capped 2-5, varied types)",
+  ownerAiReacts.length >= 2 && ownerAiReacts.length <= 5 &&
+  ownerAiReacts.every((x) => ["like","love","haha","wow","sad","angry"].includes(x.type)),
+  JSON.stringify(ownerAiReacts));
+r = await call("GET", `/api/posts/${ownerPostId}/comments`, { cookie: shahinC });
+const ownerAiComments = r.data.comments.filter((c) => c.author.isAi);
+check("owner post gets AI comments (capped 1-2, related text)",
+  ownerAiComments.length >= 1 && ownerAiComments.length <= 2 && ownerAiComments.every((c) => c.body.length > 3),
+  JSON.stringify(ownerAiComments));
+check("AI activity timestamps spread over hours, none future/before post",
+  ownerAiReacts.every((x) => x.created_at > dayAgo && x.created_at <= Date.now()) &&
+  new Set(ownerAiReacts.map((x) => x.created_at)).size === ownerAiReacts.length &&
+  Math.max(...ownerAiReacts.map((x) => x.created_at)) - Math.min(...ownerAiReacts.map((x) => x.created_at)) > 3600000);
+const aiReacts = sqlite.prepare(
+  `SELECT COUNT(*) AS n FROM reactions r JOIN users u ON u.id=r.user_id WHERE r.post_id=? AND u.is_ai=1 AND r.user_id!=?`)
+  .get(aiPostRow.id, aiPostRow.user_id);
+const aiComments = sqlite.prepare(
+  `SELECT COUNT(*) AS n FROM comments c JOIN users u ON u.id=c.user_id WHERE c.post_id=? AND u.is_ai=1 AND c.user_id!=?`)
+  .get(aiPostRow.id, aiPostRow.user_id);
+check("AI post gets other-AI reactions/comments (caps 14/6)",
+  aiReacts.n >= 8 && aiReacts.n <= 14 && aiComments.n >= 3 && aiComments.n <= 6,
+  JSON.stringify({ aiReacts, aiComments }));
+const ownerNotifs = sqlite.prepare(
+  "SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND entity_id=? AND id LIKE 'ai-act-%'").get(shahinId, ownerPostId);
+check("owner gets normal notifications for AI like/comment", ownerNotifs.n >= 3, JSON.stringify(ownerNotifs));
+const aiNotifs = sqlite.prepare(
+  "SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND id LIKE 'ai-act-%'").get(aiPostRow.user_id);
+check("no notification spam to AI author", aiNotifs.n === 0);
+r = await call("POST", "/api/ai/activity", { cookie: shahinC, body: {} });
+check("AI activity idempotent (rerun adds 0)", r.status === 200 && r.data.reactionsAdded === 0 && r.data.commentsAdded === 0, JSON.stringify(r.data));
+r = await call("POST", "/api/posts", { cookie: rinaC, body: { body: "Fresh post just now" } });
+const freshId = r.data.post.id;
+await call("POST", "/api/ai/activity", { cookie: rinaC, body: {} });
+const freshAi = sqlite.prepare(
+  `SELECT COUNT(*) AS n FROM reactions r JOIN users u ON u.id=r.user_id WHERE r.post_id=? AND u.is_ai=1`).get(freshId);
+check("human timing: fresh post gets no instant AI likes (due later)", freshAi.n === 0, JSON.stringify(freshAi));
 
 check("ai badge tiny: plain AI text, no background pill", (() => {
   const css = readFileSync(root + "public/styles.css", "utf8");

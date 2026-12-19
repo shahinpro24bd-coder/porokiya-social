@@ -3279,7 +3279,7 @@ function triggerAiDaily() {
     if (sessionStorage.getItem(key)) return;
     sessionStorage.setItem(key, "1");
   } catch {}
-  postJson("/api/ai/daily", {}).catch(() => {});
+  postJson("/api/ai/daily", {}).then(() => postJson("/api/ai/activity", {})).catch(() => {});
 }
 /* ---------- router ---------- */
 async function route() {

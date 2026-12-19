@@ -377,7 +377,7 @@ check("reels UI has creator credit, no platform promotion labels",
 r = await call("GET", "/api/admin/users", { cookie: rinaCookie });
 check("admin guard: non-admin blocked", r.status === 403);
 r = await call("GET", "/api/admin/users", { cookie: shahinCookie });
-check("admin can list users (real first, paginated, AI counted)", r.status === 200 && r.data.realTotal === 2 && r.data.aiTotal >= 4000 && r.data.aiTotal <= 40000 && r.data.users.length <= 100 && !r.data.users[0].isAi, JSON.stringify({real:r.data.realTotal,ai:r.data.aiTotal,n:r.data.users.length}));
+check("admin can list users (real first, paginated, AI counted)", r.status === 200 && r.data.realTotal === 2 && r.data.aiTotal >= 4000 && r.data.aiTotal <= 80000 && r.data.users.length <= 100 && !r.data.users[0].isAi, JSON.stringify({real:r.data.realTotal,ai:r.data.aiTotal,n:r.data.users.length}));
 
 // --- change password ---
 r = await call("POST", "/api/auth/login", { body: { identifier: "rina", password: "rina-pass-1" } });
@@ -768,12 +768,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v61/assets v61",
+check("cache: shell no-cache, versioned code immutable + SW v62/assets v62",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v61") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=61"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v62") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=62"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1016,7 +1016,7 @@ const aiBoyId = r.data.user.id;
 r = await call("POST", "/api/auth/login", { body: { identifier: "ai.arif", password: "whatever123" } });
 check("AI profile cannot log in", r.status === 401);
 r = await call("POST", "/api/ai/daily", { cookie: shahinC, body: {} });
-check("AI daily posts: 40000 profiles, rotating 100 post today", r.status === 200 && r.data.aiProfiles === 40000 && r.data.total === 100, JSON.stringify(r.data));
+check("AI daily posts: 80000 profiles, rotating 100 post today", r.status === 200 && r.data.aiProfiles === 80000 && r.data.total === 100, JSON.stringify(r.data));
 r = await call("POST", "/api/ai/daily", { cookie: shahinC, body: {} });
 check("AI daily idempotent (second call creates 0)", r.status === 200 && r.data.created === 0 && r.data.total === 100, JSON.stringify(r.data));
 const dailyAuthor = sqlite.prepare("SELECT u.username FROM posts p JOIN users u ON u.id=p.user_id WHERE p.ai_day IS NOT NULL LIMIT 1").get();
@@ -1056,7 +1056,7 @@ ac = await aiChat("ha");
 check("AI chat short follow-up uses context, no AI mention", ac.aiReply.body.length > 5 && !/\bAI\b/.test(ac.aiReply.body), ac.aiReply.body);
 r = await call("POST", "/api/friends/request", { cookie: rinaC, body: { userId: aiBoyId } });
 check("friend request to AI auto-accepts", r.status === 201 && r.data.status === "friends", JSON.stringify(r.data));
-// AI friend requests: cap 20 total (not 8000), mixed boy/girl, idempotent cap
+// AI friend requests: cap 20 total (not 16000), mixed boy/girl, idempotent cap
 let aiReqFrom = [];
 for (let i = 0; i < 25; i++) {
   r = await call("POST", "/api/ai/friend-request/next", { cookie: shahinC, body: {} });
@@ -1137,13 +1137,13 @@ const freshAi = sqlite.prepare(
 check("human timing: fresh post gets no instant AI likes (due later)", freshAi.n === 0, JSON.stringify(freshAi));
 
 
-// --- 40,000 Bangla AI scale (v56): progressive seed fill via daily trigger ---
-for (let i = 0; i < 15; i++) {
+// --- 80,000 Bangla AI scale (v62): progressive seed fill via daily trigger ---
+for (let i = 0; i < 30; i++) {
   r = await call("POST", "/api/ai/daily", { cookie: shahinC, body: {} });
-  if (r.data.aiSeeded >= 40000) break;
+  if (r.data.aiSeeded >= 80000) break;
 }
-check("progressive seed fills to 40000 via chunked triggers", r.data.aiSeeded === 40000, JSON.stringify(r.data));
-check("seed fast-path: chunked + cached, lazy generator, no 40k array", (() => {
+check("progressive seed fills to 80000 via chunked triggers", r.data.aiSeeded === 80000, JSON.stringify(r.data));
+check("seed fast-path: chunked + cached, lazy generator, no 80k array", (() => {
   const src = readFileSync(root + "functions/_lib/app.js", "utf8");
   return src.includes("AI_SEED_CHUNK = 4000") && src.includes("aiSeedCache") &&
     src.includes("function aiProfileAt(index)") && !src.includes("AI_PROFILES") &&
@@ -1155,9 +1155,9 @@ const aiStats = sqlite.prepare(
      SUM(CASE WHEN ai_persona LIKE '%"gender":"girl"%' THEN 1 ELSE 0 END) AS girls,
      COUNT(DISTINCT username) AS usernames, COUNT(DISTINCT id) AS ids
    FROM users WHERE is_ai=1`).get();
-check("40000 AI profiles exact 20000 boy / 20000 girl, unique usernames/ids",
-  aiStats.n === 40000 && aiStats.boys === 20000 && aiStats.girls === 20000 &&
-  aiStats.usernames === 40000 && aiStats.ids === 40000, JSON.stringify(aiStats));
+check("80000 AI profiles exact 40000 boy / 40000 girl, unique usernames/ids",
+  aiStats.n === 80000 && aiStats.boys === 40000 && aiStats.girls === 40000 &&
+  aiStats.usernames === 80000 && aiStats.ids === 80000, JSON.stringify(aiStats));
 const aiSample = sqlite.prepare("SELECT display_name, bio, avatar_url FROM users WHERE is_ai=1 AND rowid % 199 = 0 LIMIT 300").all();
 check("AI names + bios all Bangla script, avatar hotlinks varied",
   aiSample.every((u) => /[\u0980-\u09FF]/.test(u.display_name) && /[\u0980-\u09FF]/.test(u.bio) &&
@@ -1178,9 +1178,9 @@ check("AI comments all Bangla script", aiCommentBodies.length > 0 &&
   aiCommentBodies.every((c) => /[\u0980-\u09FF]/.test(c.body) && !/[A-Za-z]{3,}/.test(c.body)),
   JSON.stringify(aiCommentBodies.slice(0, 3)));
 r = await call("GET", "/api/health");
-check("health count excludes 40000 AI", r.status === 200 && r.data.users < 100, JSON.stringify(r.data));
+check("health count excludes 80000 AI", r.status === 200 && r.data.users < 100, JSON.stringify(r.data));
 r = await call("GET", "/api/users/suggestions", { cookie: shahinC });
-check("suggestions sampled (<=8, includes AI, not 40000)", r.status === 200 &&
+check("suggestions sampled (<=8, includes AI, not 80000)", r.status === 200 &&
   r.data.users.length <= 8 && r.data.users.some((u) => u.isAi), JSON.stringify(r.data.users.map((u) => u.username)));
 r = await call("GET", "/api/users/search?q=ai.&limit=5&offset=5", { cookie: shahinC });
 check("search paginates AI results", r.status === 200 && r.data.users.length === 5 && r.data.limit === 5 && r.data.offset === 5);
@@ -1194,50 +1194,51 @@ check("ai badge tiny: plain AI text, no background pill", (() => {
   return css.includes(".ai-badge{display:inline;vertical-align:super;font-size:7px") && css.includes("Georgia") && css.includes("font-style:italic") &&
     css.includes("background:none") && js.includes('>AI</span>') && !js.includes(">🤖 AI</span>");
 })());
-// --- 40k AI follow owner + virtual engagement (v59) ---
-for (let i = 0; i < 15; i++) {
+// --- 41k AI follow owner (cap, not all 80k) + virtual engagement (v62) ---
+for (let i = 0; i < 20; i++) {
   r = await call("POST", "/api/ai/daily", { cookie: shahinCookie, body: {} });
-  if (r.data.aiFollowers >= 40000) break;
+  if (r.data.aiFollowers >= 41000) break;
 }
-check("all 40000 AI follow owner (progressive, idempotent)", r.data.aiFollowers === 40000, JSON.stringify(r.data));
+check("exactly 41000 AI follow owner (progressive cap, not 80000)", r.data.aiFollowers === 41000, JSON.stringify(r.data));
 const followStats = sqlite.prepare(
   `SELECT COUNT(*) AS n FROM follows f JOIN users u ON u.id=f.follower_id
    WHERE f.followee_id=? AND u.is_ai=1`).get(shahinId);
-check("follows rows = 40000 AI -> owner", followStats.n === 40000, JSON.stringify(followStats));
+check("follows rows = exactly 41000 AI -> owner", followStats.n === 41000, JSON.stringify(followStats));
 r = await call("POST", "/api/ai/daily", { cookie: shahinCookie, body: {} });
-check("follow fill idempotent rerun", r.data.aiFollowers === 40000 &&
+check("follow fill idempotent rerun (cap holds)", r.data.aiFollowers === 41000 &&
   sqlite.prepare("SELECT COUNT(*) AS n FROM follows WHERE followee_id=?").get(shahinId).n >= 40000);
 const followNotifs = sqlite.prepare(
   "SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND type='follow'").get(shahinId);
 check("no follow notification flood", followNotifs.n < 10, JSON.stringify(followNotifs));
 r = await call("GET", "/api/users/shahin", { cookie: shahinCookie });
-check("owner profile follower count 40k+", r.status === 200 && r.data.counts.followers >= 40000, JSON.stringify(r.data.counts));
+check("owner profile follower count 41k (AI cap + real)", r.status === 200 && r.data.counts.followers >= 41000 && r.data.counts.followers < 41100, JSON.stringify(r.data.counts));
 r = await call("GET", "/api/users/shahin/followers?limit=5&offset=5", { cookie: shahinCookie });
 check("followers list paginated/sampled", r.status === 200 && r.data.users.length === 5 &&
-  r.data.total >= 40000 && r.data.limit === 5 && r.data.offset === 5, JSON.stringify({total:r.data.total,n:r.data.users&&r.data.users.length}));
-// Virtual engagement: old owner post shows 24k-28k, few real rows
+  r.data.total >= 41000 && r.data.total < 41100 && r.data.limit === 5 && r.data.offset === 5, JSON.stringify({total:r.data.total,n:r.data.users&&r.data.users.length}));
+// Virtual engagement: old owner post shows 24.6k-28.7k (60-70% of 41k), few real rows
 sqlite.prepare("INSERT INTO posts(id,user_id,body,created_at,ai_boost) VALUES(?,?,?,?,?)")
   .run("owner-old-post", shahinId, "Owner old post", Date.now() - 25 * 3600000, 26000);
 r = await call("GET", "/api/posts/owner-old-post", { cookie: shahinCookie });
 const vp = r.data.post;
-check("owner post virtual reactions 24k-28k at 24h+", vp && vp.reactionCount >= 24000 && vp.reactionCount <= 28500,
+check("owner post virtual reactions 24.6k-28.7k at 24h+ (60-70% of 41k followers)", vp && vp.reactionCount >= 24600 && vp.reactionCount <= 29200,
   JSON.stringify(vp && {rc: vp.reactionCount, cc: vp.commentCount}));
 check("virtual breakdown sums to total + comment count scaled",
-  vp && Object.values(vp.reactions).reduce((a,b)=>a+b,0) === vp.reactionCount && vp.commentCount >= 2400,
+  vp && Object.values(vp.reactions).reduce((a,b)=>a+b,0) === vp.reactionCount && vp.commentCount >= 2460,
   JSON.stringify(vp && vp.reactions));
 const realRows = sqlite.prepare("SELECT COUNT(*) AS n FROM reactions WHERE post_id='owner-old-post'").get();
 check("virtual engagement stores no 28k rows", realRows.n < 300, JSON.stringify(realRows));
 r = await call("POST", "/api/posts", { cookie: shahinCookie, body: { body: "Fresh owner post" } });
 check("fresh owner post starts near zero (human timing) + boost stored",
   r.status === 201 && r.data.post.reactionCount < 100 &&
-  sqlite.prepare("SELECT ai_boost FROM posts WHERE id=?").get(r.data.post.id).ai_boost >= 24000,
+  sqlite.prepare("SELECT ai_boost FROM posts WHERE id=?").get(r.data.post.id).ai_boost >= 24600 &&
+  sqlite.prepare("SELECT ai_boost FROM posts WHERE id=?").get(r.data.post.id).ai_boost <= 28700,
   JSON.stringify(r.data.post && r.data.post.reactionCount));
 const rinaRow = sqlite.prepare("SELECT id FROM users WHERE username='rina'").get();
 sqlite.prepare("INSERT INTO posts(id,user_id,body,created_at) VALUES(?,?,?,?)")
   .run("rina-old-post", rinaRow.id, "Rina old post", Date.now() - 25 * 3600000);
 r = await call("GET", "/api/posts/rina-old-post", { cookie: shahinCookie });
 check("non-owner post gets no virtual boost", r.data.post.reactionCount < 1000, String(r.data.post.reactionCount));
-check("client fmtCount 40K + followers sheet", appJs.includes("fmtCount") && appJs.includes("openFollowList"));
+check("client fmtCount 41K/80K + followers sheet", appJs.includes("fmtCount") && appJs.includes("openFollowList"));
 
 // --- v61: dock badge only (no topbar bell/message), logical AI comments ---
 check("dock Alerts/Messages red badge visible, no topbar icons, live refresh", (() => {

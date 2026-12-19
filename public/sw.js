@@ -1,6 +1,6 @@
 // dnjbook service worker: app-shell cache only.
 // API/auth/photo responses are NEVER cached — accounts and data always load live.
-const CACHE = "dnjbook-shell-v61";
+const CACHE = "dnjbook-shell-v62";
 const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/config.js",
   "/manifest.webmanifest", "/offline.html", "/logo.svg", "/logo-mark.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 
@@ -55,7 +55,7 @@ self.addEventListener("fetch", (e) => {
     e.respondWith(fetch(e.request.url, { cache: "no-cache", credentials: "same-origin" }).catch(() => caches.match("/offline.html")));
     return;
   }
-  // Versioned assets (?v=61) are immutable: cache-first, instant open.
+  // Versioned assets (?v=62) are immutable: cache-first, instant open.
   // A new release bumps the version in index.html, so nothing goes stale.
   if (url.origin === location.origin && /[?&]v=\d+/.test(url.search)) {
     e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {

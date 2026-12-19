@@ -109,14 +109,14 @@ async function notify(env, userId, actorId, type, entityId) {
 }
 async function bodyJson(req) { try { return await req.json(); } catch { return {}; } }
 
-// ---- Owner virtual engagement (60-70% of 40k AI = 24k-28k) ----
-// Displayed counts only: NO 28k rows/post. Tiny ai_boost target stored
+// ---- Owner virtual engagement (60-70% of 41k AI followers = 24.6k-28.7k) ----
+// Displayed counts only: NO 28.7k rows/post. Tiny ai_boost target stored
 // per owner post; growth deterministic by post age (human timing over
 // ~24h). Sampled real AI comments (40-60 rows) stay visible in list.
 const OWNER_USERNAME = "shahin_alom87";
 const isOwnerUser = (u) => !!u && (u.username === OWNER_USERNAME || !!u.is_admin);
-function aiBoostTarget(postId) { // deterministic 24000..28000
-  return 24000 + (seedHash("boost:" + postId) % 4001);
+function aiBoostTarget(postId) { // deterministic 24600..28700 (60-70% of 41000)
+  return 24600 + (seedHash("boost:" + postId) % 4101);
 }
 function aiBoostFraction(createdAt, t = now()) {
   const ageH = Math.max(0, (t - createdAt) / 3600000);
@@ -125,7 +125,9 @@ function aiBoostFraction(createdAt, t = now()) {
   return Math.min(1, (1 - Math.exp(-ageH / 5.5)) / (1 - Math.exp(-24 / 5.5)));
 }
 function virtualEngagement(p, t = now()) {
-  const target = p.ai_boost || ((p.author_admin || p.username === OWNER_USERNAME) ? aiBoostTarget(p.id) : 0);
+  // Owner posts always use the current 41k-follower target (old stored
+  // 24k-28k boosts from the 40k era are superseded deterministically).
+  const target = (p.author_admin || p.username === OWNER_USERNAME) ? aiBoostTarget(p.id) : (p.ai_boost || 0);
   if (!target) return { reactions: 0, comments: 0, breakdown: null, target: 0 };
   const f = aiBoostFraction(p.created_at, t);
   const reactions = Math.floor(target * f);
@@ -549,12 +551,15 @@ function shuffledIds(ids, seed) {
 
 
 // ---- AI profiles + chatbot (clearly labeled, fictional, no impersonation) ----
-// 40,000 seeded profiles: exact 20,000 boy / 20,000 girl, Bangladeshi
+// 80,000 seeded profiles: exact 40,000 boy / 40,000 girl, Bangladeshi
 // fictional Bangla names/bios, hotlinked portrait photos (zero storage),
 // tiny AI badge. Profiles are generated lazily by index (aiProfileAt) —
-// no 40k-object array in memory. First 1200 usernames/ids/names preserved
-// from the v55 seed for continuity (existing friends/chats/posts carry).
-const AI_TOTAL = 40000, AI_DAILY_POSTS = 100, AI_FRIEND_CAP = 20;
+// no 80k-object array in memory. First 40,000 profiles (and the original
+// 1200) keep identical ids/usernames/names — existing friends/chats/posts
+// carry over; indices 40000..79999 are the new half.
+// AI_FOLLOW_TOTAL: exactly 41,000 of the 80k AI follow Shahin Alom
+// (owner correction — followers 41k, NOT all 80k).
+const AI_TOTAL = 80000, AI_FOLLOW_TOTAL = 41000, AI_DAILY_POSTS = 100, AI_FRIEND_CAP = 20;
 const AI_SEED_CHUNK = 4000; // progressive fill per trigger (see seedAiProfiles)
 const AI_BOY_FIRST = "arif|আরিফুল tanvir|তানভীর rakib|রাকিবুল mehedi|মেহেদী shakil|শাকিল naim|নাইমুল rifat|রিফাত sabbir|সাব্বির imran|ইমরান fahim|ফাহিম jubayer|জুবায়ের ashik|আশিকুর hasan|হাসান rafi|রাফি sajid|সাজিদ nahid|নাহিদ sohel|সোহেল rasel|রাসেল jewel|জুয়েল sumon|সুমন robi|রবি arman|আরমান siam|সিয়াম tamim|তামিম shanto|শান্ত rony|রনি masud|মাসুদ kamrul|কামরুল parvez|পারভেজ saiful|সাইফুল anik|অনিক bijoy|বিজয় dipu|দীপু faruk|ফারুক galib|গালিব habib|হাবিব ibrahim|ইব্রাহিম jahid|জাহিদ khairul|খাইরুল liton|লিটন".split(" ").map(x=>x.split("|"));
 const AI_GIRL_FIRST = "nusrat|নুসরাত farhana|ফারহানা sharmin|শারমিন priya|প্রিয়া jannat|জান্নাতুল sadia|সাদিয়া ritu|ঋতু mitu|মিতু anika|অনিকা sumaiya|সুমাইয়া tasnim|তাসনিম laboni|লাবণী fatema|ফাতেমা ayesha|আয়েশা maria|মারিয়া shila|শিলা ruma|রুমা tania|তানিয়া nabila|নাবিলা sabrina|সাবরিনা mahia|মাহিয়া israt|ইসরাত sharifa|শরিফা rubina|রুবিনা nasrin|নাসরিন shirin|শিরিন dilara|দিলারা kohinoor|কোহিনূর monira|মনিরা jesmin|জেসমিন afroza|আফরোজা bithi|বিথী chaiti|চৈতী dipa|দীপা elora|এলোরা fariha|ফারিহা gulshan|গুলশান hafsa|হাফসা irin|ইরিন jhumur|ঝুমুর".split(" ").map(x=>x.split("|"));
@@ -566,17 +571,22 @@ const AI_INTERESTS = ["ক্রিকেট","ফুটবল","ছবি ত�
 // rotating subset stays 50/50. Deterministic + lazy: O(1) per profile.
 function aiProfileAt(index) {
   const gender = index % 2 === 0 ? "boy" : "girl";
-  const i = Math.floor(index / 2); // 0..19999 per gender
+  const i = Math.floor(index / 2); // 0..39999 per gender
   const firsts = gender === "boy" ? AI_BOY_FIRST : AI_GIRL_FIRST;
   const lasts = gender === "boy" ? AI_BOY_LAST : AI_GIRL_LAST;
   const [latin, first] = firsts[i % firsts.length];
   let name;
   if (i < 600) { // v55 formula preserved for the original 1200
     name = `${first} ${lasts[(Math.floor(i / firsts.length) + (i % 3)) % lasts.length]}`;
-  } else { // combinatorial: 40 first x 15 last x 15 second-last = 9000/gender
+  } else if (i < 20000) { // first 40k preserved exactly: 40x15x15 combos
     const last = lasts[Math.floor(i / firsts.length) % lasts.length];
     const extra = lasts[Math.floor(i / (firsts.length * lasts.length)) % lasts.length];
     name = extra === last ? `${first} ${last}` : `${first} ${extra} ${last}`;
+  } else { // new half: extra surname slot => 40x15x15x15 combos, more variety
+    const last = lasts[Math.floor(i / firsts.length) % lasts.length];
+    const extra = lasts[Math.floor(i / (firsts.length * lasts.length)) % lasts.length];
+    const extra2 = lasts[Math.floor(i / (firsts.length * lasts.length * lasts.length)) % lasts.length];
+    name = [first, extra2, extra, last].filter((w, k, arr) => k === 0 || w !== arr[k - 1]).join(" ");
   }
   const username = i < 12 ? `ai.${latin}` : `ai.${latin}${i + 1}`;
   const interest = AI_INTERESTS[(i * 5 + (gender === "girl" ? 3 : 0)) % AI_INTERESTS.length];
@@ -592,7 +602,7 @@ const AI_BIOS = [
   (a) => `আসসালামু আলাইকুম! ${a.city} থেকে বলছি · ${a.interest} নিয়ে পোস্ট করি প্রায়ই`,
   (a) => `${a.interest} ভালোবাসি 💚 ${a.city} · নতুন বন্ধু মানেই নতুন আড্ডা`,
 ];
-// Progressive seeding: 40k rows must never land in one request (timeout +
+// Progressive seeding: 80k rows must never land in one request (timeout +
 // D1 write burst). Each trigger fills the next AI_SEED_CHUNK profiles
 // (contiguous index range; existing 1200 are indices 0..1199) via
 // multi-row INSERT OR IGNORE statements of 500 rows (8 statements/chunk,
@@ -601,7 +611,7 @@ const AI_BIOS = [
 // isolate), /api/ai/daily + /api/ai/activity (explicit). Once full, the
 // in-isolate cache makes this a no-op with zero queries; a fresh isolate
 // does one indexed COUNT. Storage: text rows only (~0.6KB/row incl.
-// indexes => ~24MB for 40k), zero KV.
+// indexes => ~48MB for 80k; follows 41k rows ~4MB), zero KV.
 let aiSeedCache = { count: 0, at: 0 };
 async function aiSeededCount(env) {
   if (aiSeedCache.count >= AI_TOTAL) return AI_TOTAL;
@@ -627,7 +637,7 @@ async function seedAiProfiles(env, { throttle = false, chunk = AI_SEED_CHUNK } =
       rows.push(`(${sqlLit(a.id)},${sqlLit(a.username)},${sqlLit(a.username + "@dnjbook.ai")},` +
         `${sqlLit(a.name)},'AI-NO-LOGIN','AI-NO-LOGIN',20000,${sqlLit(AI_BIOS[index % AI_BIOS.length](a))},0,1,` +
         `${sqlLit(a.avatar)},${sqlLit(a.cover)},` +
-        `${sqlLit(JSON.stringify({ gender: a.gender, interest: a.interest, city: a.city, v: 56, i: index }))},` +
+        `${sqlLit(JSON.stringify({ gender: a.gender, interest: a.interest, city: a.city, v: 62, i: index }))},` +
         `${base + index * 60000})`);
     }
     stmts.push(env.DB.prepare(
@@ -637,15 +647,16 @@ async function seedAiProfiles(env, { throttle = false, chunk = AI_SEED_CHUNK } =
   aiSeedCache.count = end;
   return end;
 }
-// All 40,000 AI follow the owner (Shahin Alom). Progressive batched
-// INSERT OR IGNORE like seed fill (4000/trigger, 500-row statements),
-// background triggers, NO notifications. Idempotent via follows PK +
-// contiguous index range (existing count = next index). Follower count
-// therefore grows to 40,000+; list endpoint paginates (never floods).
+// Exactly 41,000 AI follow the owner (Shahin Alom) — cap, not all 80k.
+// Progressive batched INSERT OR IGNORE like seed fill (4000/trigger,
+// 500-row statements), background triggers, NO notifications. Idempotent
+// via follows PK + contiguous index range (existing count = next index,
+// first 41,000 indices). Follower count therefore stops at 41,000 AI
+// (+ any real followers); list endpoint paginates (never floods).
 let aiFollowCache = { count: 0, at: 0, ownerId: null };
 async function ensureAiFollowOwner(env, { throttle = false, chunk = AI_SEED_CHUNK } = {}) {
   const t = now();
-  if (aiFollowCache.count >= AI_TOTAL) return aiFollowCache.count;
+  if (aiFollowCache.count >= AI_FOLLOW_TOTAL) return aiFollowCache.count;
   if (throttle && t - aiFollowCache.at < 10000) return aiFollowCache.count;
   aiFollowCache.at = t;
   const seeded = await aiSeededCount(env);
@@ -661,15 +672,15 @@ async function ensureAiFollowOwner(env, { throttle = false, chunk = AI_SEED_CHUN
   const cur = await env.DB.prepare(
     `SELECT COUNT(*) AS n FROM follows f JOIN users u ON u.id=f.follower_id
      WHERE f.followee_id=? AND u.is_ai=1`).bind(ownerId).first();
-  const have = Math.min(AI_TOTAL, (cur && cur.n) || 0);
+  const have = Math.min(AI_FOLLOW_TOTAL, (cur && cur.n) || 0);
   aiFollowCache.count = have;
-  const end = Math.min(seeded, have + chunk);
+  const end = Math.min(AI_FOLLOW_TOTAL, seeded, have + chunk);
   if (end <= have) return have;
   const stmts = [];
   for (let i = have; i < end; i += 500) {
     const rows = [];
     for (let index = i; index < Math.min(end, i + 500); index++)
-      rows.push(`(${sqlLit(aiProfileAt(index).id)},${sqlLit(ownerId)},${t - (AI_TOTAL - index) * 1000})`);
+      rows.push(`(${sqlLit(aiProfileAt(index).id)},${sqlLit(ownerId)},${t - (AI_FOLLOW_TOTAL - index) * 1000})`);
     stmts.push(env.DB.prepare(
       `INSERT OR IGNORE INTO follows(follower_id,followee_id,created_at) VALUES ${rows.join(",")}`));
   }
@@ -720,8 +731,8 @@ function aiDailyPost(a, dayKey) {
   const withPhoto = h % 3 === 0;
   return { text, photoUrl: withPhoto ? `https://picsum.photos/seed/dnj-${a.username}-${dayKey}/720/720` : null };
 }
-// Rotating subset: 100 of 40,000 AI profiles post each Dhaka day (50 boy /
-// 50 girl, full cycle every 400 days), idempotent deterministic ids.
+// Rotating subset: 100 of 80,000 AI profiles post each Dhaka day (50 boy /
+// 50 girl, full cycle every 800 days), idempotent deterministic ids.
 // Authors are drawn only from the already-seeded index range (FK-safe
 // while progressive seeding is still filling).
 let aiDailyCache = { day: "", total: 0, at: 0 };
@@ -1265,7 +1276,7 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000 } = 
       : isOwnerPost ? 40 + (Math.floor(h / 13) % 21)                          // owner sampled 40-60 real rows
                                         : 20 + (Math.floor(h / 13) % 21);    // real 20-40
     // Sample 260 actors deterministically (stride walk, coprime step) —
-    // never sort/scan 40,000. Distinct indices => distinct actors.
+    // never sort/scan 80,000. Distinct indices => distinct actors.
     const startAt = h % actorPool;
     const actors = Array.from({ length: 260 }, (_, k) => aiProfileAt((startAt + k * 7919) % actorPool))
       .filter((a) => a.id !== post.user_id)
@@ -1777,7 +1788,7 @@ const SCHEMA = [
  "CREATE INDEX IF NOT EXISTS idx_reel_comments_reel ON reel_comments(reel_id, created_at ASC)"
 ];
 let schemaDone = false;
-const SCHEMA_VERSION = "59";
+const SCHEMA_VERSION = "62";
 async function ensureSchema(env) {
   if (!schemaDone) {
     // Fast path (v58): one indexed marker query per cold isolate instead
@@ -1867,7 +1878,7 @@ export async function handleRequest(req, env, ctx) {
   }
   try {
     await ensureSchema(env);
-    if (aiSeedCache.count < AI_TOTAL || aiFollowCache.count < AI_TOTAL)
+    if (aiSeedCache.count < AI_TOTAL || aiFollowCache.count < AI_FOLLOW_TOTAL)
       background(ctx, (async () => {
         await seedAiProfiles(env, { throttle: true, chunk: 1000 });
         await ensureAiFollowOwner(env, { throttle: true, chunk: 1000 });
@@ -2015,7 +2026,7 @@ async function route(req, env, url, method, seg, ctx) {
   }
   if (method === "POST" && seg.join("/") === "ai/friend-request/next") {
     if (me.is_ai) return err(403, "AI profiles cannot receive this");
-    const cap = AI_FRIEND_CAP; // 20 total (20% of 40000 would be 8000 — way too many)
+    const cap = AI_FRIEND_CAP; // 20 total (20% of 80000 would be 16000 — way too many)
     const sentRows = (await db.prepare(
       `SELECT a.ai_id, u.ai_persona FROM ai_friend_requests a JOIN users u ON u.id=a.ai_id WHERE a.user_id=?`)
       .bind(me.id).all()).results;
@@ -2030,7 +2041,7 @@ async function route(req, env, url, method, seg, ctx) {
       .bind(me.id, me.id).all()).results;
     const related = new Set(relRows.flatMap((x) => [x.requester_id, x.addressee_id]));
     // Sample 120 candidates by stride walk over the seeded range only
-    // (FK-safe while filling) — never sort/scan all 40,000.
+    // (FK-safe while filling) — never sort/scan all 80,000.
     const seeded = await aiSeededCount(env);
     const pool = Math.max(240, seeded);
     const startAt = seedHash(me.id + ":ai-friend") % pool;
@@ -2157,7 +2168,7 @@ async function route(req, env, url, method, seg, ctx) {
   }
   if (method === "GET" && seg.join("/") === "users/suggestions") {
     // Sample: real people first + rotating AI window (daily offset),
-    // never scan/return all 40,000 AI profiles.
+    // never scan/return all 80,000 AI profiles.
     const real = (await db.prepare(
       "SELECT * FROM users WHERE id != ? AND COALESCE(is_ai,0)=0 ORDER BY created_at DESC LIMIT 4").bind(me.id).all()).results;
     const dayNo = Math.floor(dhakaDay().start / 86400000);
@@ -2165,7 +2176,7 @@ async function route(req, env, url, method, seg, ctx) {
     const aiPool = Math.max(8, seeded);
     const aiOffset = ((dayNo * 8 + seedHash(me.id) % 97) % aiPool + aiPool) % aiPool;
     // Direct id lookups (PK) for the rotating window — no OFFSET scan
-    // over 40,000 AI rows on every app open.
+    // over 80,000 AI rows on every app open.
     const aiIds = Array.from({ length: 8 }, (_, k) => aiProfileAt((aiOffset + k) % aiPool).id);
     const ai = (await db.prepare(
       `SELECT * FROM users WHERE id IN (${aiIds.map(() => "?").join(",")})`).bind(...aiIds).all()).results;

@@ -1972,3 +1972,14 @@ img{max-width:100%}
 .convo-delete-btn svg{width:19px;height:19px}
 .chatbox.messenger .chat-delete-btn{color:var(--muted)}
 .chatbox.messenger .chat-delete-btn:hover,.chatbox.messenger .chat-delete-btn:focus-visible{color:var(--red,#e41e3f);background:var(--red-bg,rgba(228,30,63,.1))}
+
+/* v96 chat remove visible: boro tap target, lal tint — mobile-eo
+   sposhto dekha jay, menu button-o halka visible */
+.convo-delete-btn{width:44px;height:44px;opacity:1;color:var(--red,#e41e3f);
+  background:var(--red-bg,rgba(228,30,63,.08));border-radius:50%}
+.convo-delete-btn svg{width:21px;height:21px}
+.convo-menu-btn{width:40px;height:40px}
+@media(hover:none){.convo-menu-btn{opacity:.75}}
+.chatbox.messenger .chat-delete-btn{width:44px;height:44px;color:var(--red,#e41e3f);
+  background:var(--red-bg,rgba(228,30,63,.08))}
+.msg-act-btn{min-width:36px;min-height:36px;opacity:1}

@@ -187,6 +187,23 @@ fixed. Close friend-er moja gali ar sorry-te seen/block na.
 - Delete sudhu **amar side** theke puro conversation remove kore (onno side-e history thakei). Inbox list in-place update hoy, flash/rerender na, unread badge recount hoy.
 - Notun message ashle chat list-e abar ashbe, sudhu delete-er porer message niye.
 
+## Chat remove + AI reply (v96)
+- Owner: "Chat remove hoy na" + "AI o kotha koy na". Root cause:
+  delete request server write slow/hang hole (D1 quota) chat thekei
+  jeto, inbox poll fire anto; AI reply delay 42s porjonto hote parto
+  (veryslow+attitude+busy+offline), reply future-te pore thakto.
+- Chat/message remove ekhn **optimistic + local tombstone**: confirm-er
+  sathe sathei screen theke gayeb, poll server deri/fail holeo fire
+  ante pare na. Server delete background-e 3 attempt retry + 25s
+  timeout, fail hole offline queue-te rekhe pore pathay. Delete
+  button 44px lal tint, mobile-e sposhto. Backend delete-chat ek
+  batch write (age 4ta sequential).
+- AI reply delay **max 6s cap** — human variation/attitude late/busy
+  late thake, kintu normal kothay prottek AI reply dibei. Message
+  pathanor write ek batch-e. **Gali/emotion/rag/seen/block training
+  ager motoi thake** — gali dile jhogra/challenge/seen/block, dumb
+  reply na.
+
 ## Reliable boot + guest videos (v86)
 - First paint is never blank: `index.html` ships an inline boot splash
   (logo + spinner) inside `#app`, with a 12s watchdog that offers Reload

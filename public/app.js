@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 95;
+const APP_VERSION = 96;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -131,17 +131,20 @@ async function api(path, opts = {}) {
   return data;
 }
 const postJson = async (path, body, method = "POST") => {
-  // v92 login fix (v95-eo thakbe): auth 3 attempt, backoff, lomba timeout.
+  // v92 login fix + v96 chat remove: auth/delete 3 attempt, backoff,
+  // lomba timeout — D1 write slow/hang holeo remove atkabe na.
   const isAuth = path.startsWith("/api/auth/");
-  const attempts = isAuth ? 3 : 1;
+  const isDelete = path.includes("/delete-chat") || path.startsWith("/api/messages/delete/");
+  const retryable = isAuth || isDelete;
+  const attempts = retryable ? 3 : 1;
   let lastErr;
   for (let i = 0; i < attempts; i++) {
     try {
       return await api(path, { method, body: JSON.stringify(body || {}),
-        ...(isAuth ? { timeoutMs: 25000 } : {}) });
+        ...(retryable ? { timeoutMs: 25000 } : {}) });
     } catch (e) {
       lastErr = e;
-      if (!isAuth || !/Server error|Failed to fetch|NetworkError|Load failed|Network slow/i.test(e.message)) throw e;
+      if (!retryable || !/Server error|Failed to fetch|NetworkError|Load failed|Network slow/i.test(e.message)) throw e;
       if (i < attempts - 1) await new Promise((r) => setTimeout(r, 900 * (i + 1)));
     }
   }
@@ -153,10 +156,10 @@ const postJson = async (path, body, method = "POST") => {
    hobe na). */
 const QUEUE_KEY = "dnjbook-offline-queue";
 const readQueue = () => { try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || "[]"); } catch { return []; } };
-function queueOffline(path, body, label) {
+function queueOffline(path, body, label, silent) {
   const q = readQueue(); q.push({ path, body, label, at: Date.now() });
   try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q.slice(-30))); } catch {}
-  toast("Offline — " + label + " queue-te ase, net ashle jabe");
+  if (!silent) toast("Offline — " + label + " queue-te ase, net ashle jabe");
 }
 let flushingQueue = false;
 async function flushOfflineQueue() {
@@ -3147,13 +3150,36 @@ async function setChatPref(userId, patch, okMsg) {
 }
 // v85 Delete chat button: confirm age, tarpor sudhu amar side theke
 // puro conversation remove. onDone list in-place update kore (flash na).
+// v96 chat remove sotti kaj korbe: confirm-er sathe sathei chat
+// screen theke gayeb (optimistic) + local tombstone, tai inbox/chat
+// poll server slow/fail holeo chat fire ante parbe na. Server delete
+// background-e retry shoho jay; fail hole offline queue-te rekhe pore
+// abar pathay. Notun message (tombstone-er porer) ashle chat abar
+// dekhabe — sudhu notun message niye.
+const DELETED_CHATS_KEY = "dnjbook-deleted-chats";
+const REMOVED_MSGS_KEY = "dnjbook-removed-msgs";
+const readTombstones = (key) => {
+  try { const v = JSON.parse(localStorage.getItem(key) || "{}"); return v && typeof v === "object" ? v : {}; }
+  catch { return {}; }
+};
+function addTombstone(key, id) {
+  const map = readTombstones(key);
+  map[id] = Date.now();
+  const cutoff = Date.now() - 30 * 864e5;
+  for (const k of Object.keys(map)) if (!(map[k] > cutoff)) delete map[k];
+  try { localStorage.setItem(key, JSON.stringify(map)); } catch {}
+}
+const chatDeletedAt = (userId) => readTombstones(DELETED_CHATS_KEY)[userId] || 0;
+const msgRemoved = (msgId) => !!readTombstones(REMOVED_MSGS_KEY)[msgId];
 function deleteChat(user, onDone) {
   confirmSheet(`Delete chat with ${user.displayName}?`,
     "This chat will be removed only for you. The other person will still see it.",
     "Delete chat", async () => {
-      await postJson(`/api/messages/${user.id}/delete-chat`, {});
+      addTombstone(DELETED_CHATS_KEY, user.id);
       toast("Chat deleted");
       if (onDone) onDone();
+      try { await postJson(`/api/messages/${user.id}/delete-chat`, {}); }
+      catch { queueOffline(`/api/messages/${user.id}/delete-chat`, {}, "chat delete", true); }
     });
 }
 function convoPreview(c) {
@@ -3251,6 +3277,9 @@ async function viewMessages(view) {
   });
   const loadConvos = async () => {
     const nd = await api("/api/messages/conversations");
+    // v96: deleted chat poll-e fire ashbe na (server delete deri/fail
+    // holeo); tombstone-er pore notun message ashle-i sudhu dekhabe.
+    nd.conversations = nd.conversations.filter((c) => !(c.lastAt <= chatDeletedAt(c.user.id)));
     d = nd; loaded = true;
     unreadM = d.conversations.reduce((a, c) => a + (c.unread || 0), 0); updateBadges();
     if (document.getElementById("inbox-list") === list) renderList();
@@ -3455,12 +3484,14 @@ async function viewChat(view, userId) {
         root.querySelectorAll("[data-confirm]").forEach((c) => c.onclick = async () => {
           closeOverlay();
           if (c.dataset.confirm !== "yes") return;
-          try {
-            await postJson(`/api/messages/delete/${msgId}`, { scope: everyone ? "everyone" : "me" });
-            if (everyone) { m.unsent = true; m.body = ""; m.photoId = null; m.reactions = []; }
-            else messages = messages.filter((x) => x.id !== msgId);
-            renderAll(false); toast(everyone ? "Message removed for everyone" : "Message removed");
-          } catch (e) { toast(e.message); }
+          // v96: sathe sathe screen theke gayeb + tombstone (poll fire
+          // ante parbe na), server remove background-e retry shoho.
+          if (everyone) { m.unsent = true; m.body = ""; m.photoId = null; m.reactions = []; }
+          else { addTombstone(REMOVED_MSGS_KEY, msgId); messages = messages.filter((x) => x.id !== msgId); }
+          renderAll(false); toast(everyone ? "Message removed for everyone" : "Message removed");
+          try { await postJson(`/api/messages/delete/${msgId}`, { scope: everyone ? "everyone" : "me" }); }
+          catch { queueOffline(`/api/messages/delete/${msgId}`,
+            { scope: everyone ? "everyone" : "me" }, "message remove", true); }
         });
       }
     });
@@ -3516,6 +3547,10 @@ async function viewChat(view, userId) {
     other = d.user; prefs = d.prefs; blockedByThem = d.blockedByThem;
     const headSig = JSON.stringify([other.id, other.displayName, other.online, other.avatarUrl,
       other.avatarPhotoId, prefs.muted, prefs.blocked, blockedByThem]);
+    // v96: remove kora message / delete kora chat-er purano history
+    // poll-e fire ashbe na.
+    const delAt = chatDeletedAt(userId);
+    d.messages = d.messages.filter((m) => m.createdAt > delAt && !msgRemoved(m.id));
     const sig = msgSig(d.messages, d.typing);
     const changed = sig !== lastMsgSig;
     messages = d.messages; typingShown = d.typing;

@@ -4089,13 +4089,17 @@ async function route(req, env, url, method, seg, ctx) {
         `SELECT COUNT(*) AS n FROM messages WHERE ((sender_id=? AND receiver_id=?) OR (sender_id=? AND receiver_id=?))
          AND NOT ((sender_id=? AND COALESCE(deleted_by_sender,0)=1) OR (receiver_id=? AND COALESCE(deleted_by_receiver,0)=1))`)
         .bind(me.id, other.id, other.id, me.id, me.id, me.id).first();
-      await db.prepare("UPDATE messages SET deleted_by_sender=1 WHERE sender_id=? AND receiver_id=?")
-        .bind(me.id, other.id).run();
-      await db.prepare("UPDATE messages SET deleted_by_receiver=1 WHERE sender_id=? AND receiver_id=?")
-        .bind(other.id, me.id).run();
-      await db.prepare("UPDATE conversation_prefs SET archived=0, updated_at=? WHERE user_id=? AND other_id=?")
-        .bind(now(), me.id, other.id).run();
-      await db.prepare("DELETE FROM chat_typing WHERE user_id=? AND other_id=?").bind(me.id, other.id).run();
+      // v96: ek batch-e sob write — age 4ta alada sequential write
+      // chilo, D1 slow/quota-te majhkhane atke chat remove hoto na.
+      await db.batch([
+        db.prepare("UPDATE messages SET deleted_by_sender=1 WHERE sender_id=? AND receiver_id=?")
+          .bind(me.id, other.id),
+        db.prepare("UPDATE messages SET deleted_by_receiver=1 WHERE sender_id=? AND receiver_id=?")
+          .bind(other.id, me.id),
+        db.prepare("UPDATE conversation_prefs SET archived=0, updated_at=? WHERE user_id=? AND other_id=?")
+          .bind(now(), me.id, other.id),
+        db.prepare("DELETE FROM chat_typing WHERE user_id=? AND other_id=?").bind(me.id, other.id),
+      ]);
       return json({ ok: true, deleted: true, scope: "me", count: before ? before.n : 0 });
     }
     if (method === "GET" && !seg[2]) {
@@ -4131,7 +4135,9 @@ async function route(req, env, url, method, seg, ctx) {
         messages: rows.map((m) => shapeMsg(m, reactions)) });
     }
     if (method === "POST" && !seg[2]) {
-      if (!(await rateLimit(env, `msg:${me.id}`, 300, 3600, { memory: true }))) return err(429, "Messaging too fast, try later");
+      // v96: 300/hour khub kom chilo — onek AI-r sathe kotha bollei
+      // limit-e atke "AI kotha koy na" mone hoto. 3000/hour.
+      if (!(await rateLimit(env, `msg:${me.id}`, 3000, 3600, { memory: true }))) return err(429, "Messaging too fast, try later");
       const mine = await prefsOf(other.id);
       const theirs = await db.prepare("SELECT blocked FROM conversation_prefs WHERE user_id=? AND other_id=?").bind(other.id, me.id).first();
       if (mine.blocked) return err(403, "You blocked this person. Unblock to message.");
@@ -4147,12 +4153,16 @@ async function route(req, env, url, method, seg, ctx) {
         if (!target) replyToId = null;
       }
       const id = uid(), t = now();
-      await db.prepare("INSERT INTO messages(id,sender_id,receiver_id,body,is_read,created_at,photo_id,reply_to_id) VALUES(?,?,?,?,0,?,?,?)")
-        .bind(id, me.id, other.id, body, t, photoId, replyToId).run();
+      // v96: message pathanor write gula ek batch-e — D1 slow holeo
+      // AI reply atke jabe na (age 3ta sequential write chilo).
       // New message un-archives for both sides; typing clears.
-      await db.prepare("UPDATE conversation_prefs SET archived=0 WHERE archived=1 AND ((user_id=? AND other_id=?) OR (user_id=? AND other_id=?))")
-        .bind(me.id, other.id, other.id, me.id).run();
-      await db.prepare("DELETE FROM chat_typing WHERE user_id=? AND other_id=?").bind(me.id, other.id).run();
+      await db.batch([
+        db.prepare("INSERT INTO messages(id,sender_id,receiver_id,body,is_read,created_at,photo_id,reply_to_id) VALUES(?,?,?,?,0,?,?,?)")
+          .bind(id, me.id, other.id, body, t, photoId, replyToId),
+        db.prepare("UPDATE conversation_prefs SET archived=0 WHERE archived=1 AND ((user_id=? AND other_id=?) OR (user_id=? AND other_id=?))")
+          .bind(me.id, other.id, other.id, me.id),
+        db.prepare("DELETE FROM chat_typing WHERE user_id=? AND other_id=?").bind(me.id, other.id),
+      ]);
       const row = await db.prepare(`${MSG_SELECT} WHERE m.id=?`).bind(id).first();
       let aiReply = null, aiReply2 = null, aiTypingMs = 0, aiReplyDelayMs = 0, aiSeenMs = 0, aiGhosted = false, aiBlocked = false;
       if (other.is_ai && body) {
@@ -4182,6 +4192,11 @@ async function route(req, env, url, method, seg, ctx) {
         if (pres80 && !pres80.online) delay80 *= 1.4;
         if (!history.length) // prothom kothay ektu druto, tobu sobar alada
           delay80 = Math.min(delay80, { fast: 1400, normal: 2600, slow: 5000, veryslow: 8000 }[hp.replySpeed] * (0.55 + roll80 / 220));
+        // v96 AI kotha bolbei: reply delay max 6s (age 42s porjonto
+        // hoto, owner bollo "AI kotha koy na"). Human variation,
+        // attitude late, busy late — sob-i thake, sudhu cap boslo.
+        // Gali/emotion/rag/seen/block training ager motoi.
+        delay80 = Math.min(delay80, 6000);
         const ghostPct80 = hp.ghostPct + (trait80 === "attitude" ? 28 : trait80 === "arrogant" ? 14 : 0) +
           (mood80 === "busy" || mood80 === "rag" ? 15 : 0);
         // Ghost sudhu tokhn-i jokhn por por 3+ low-value message

@@ -565,7 +565,7 @@ check("reels carry viewCount for home overlay",
   r.status === 200 && r.data.reels.every((x) => typeof x.viewCount === "number"));
 check("home shelf: FB section, clapper, See more, shuffled limit 12",
   appJs.includes("Reels and short videos") && appJs.includes('icon("clapper")') &&
-  appJs.includes("See more") && appJs.includes("/api/reels?limit=12&seed=") &&
+  appJs.includes("See more") && appJs.includes("pageLimit(12, 6)") &&
   appJs.includes("homeShelfSkeleton") && appJs.includes("openReel(b.dataset.openReel)"));
 check("home inline video post every 5 posts, muted-only, one at a time",
   appJs.includes("insertInlineReels") && appJs.includes("(homeInlineIdx + 1) * 5") &&
@@ -782,19 +782,19 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v86/assets v86",
+check("cache: shell no-cache, versioned code immutable + SW v87/assets v87",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v86") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=86"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v87") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=87"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
   return srv.includes("app_meta") && srv.includes("SCHEMA_VERSION") &&
     srv.includes("background(ctx") && srv.includes("ctx.waitUntil") &&
     !srv.includes("await ensureAiDailyPosts(env, { throttle: true }); await ensureAiActivity") &&
-    appJs.includes("/api/feed?limit=5") && appJs.includes("/api/feed?limit=12") &&
+    appJs.includes("/api/feed?limit=5") && appJs.includes("pageLimit(12, 6)") &&
     appJs.includes("}, 20000);") && !appJs.includes("triggerAiDaily") &&
     sw.includes("cache-first") || sw.includes("caches.match(e.request).then((hit)");
 })());
@@ -2182,7 +2182,7 @@ check("v86 boot splash in index: logo/spinner/watchdog reload, never blank", (()
   const idx = readFileSync(root + "public/index.html", "utf8");
   return idx.includes('id="boot-splash"') && idx.includes("boot-spin") &&
     idx.includes("__dnjBootTimer") && idx.includes('id="boot-reload"') &&
-    idx.includes("styles.css?v=86") && idx.includes("config.js?v=86");
+    idx.includes("styles.css?v=87") && idx.includes("config.js?v=87");
 })());
 check("v86 api timeout + me retry + booted flag on first paint", (() => {
   return appJs.includes("AbortController") && appJs.includes("timeoutMs = 15000") &&
@@ -2196,8 +2196,8 @@ check("v86 guest reels: retry, error+Retry, No videos only on true empty", (() =
 })());
 check("v86 SW resilient install + navigation falls back to cached shell", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
-  return sw.includes("dnjbook-shell-v86") && sw.includes("Promise.allSettled") &&
-    sw.includes('caches.match("/index.html")') && sw.includes("/app.js?v=86");
+  return sw.includes("dnjbook-shell-v87") && sw.includes("Promise.allSettled") &&
+    sw.includes('caches.match("/index.html")') && sw.includes("/app.js?v=87");
 })());
 check("v86 server cold-start: parallel PRAGMA, marker stays 85 (no full reseed)", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
@@ -2206,6 +2206,42 @@ check("v86 server cold-start: parallel PRAGMA, marker stays 85 (no full reseed)"
 r = await call("GET", "/api/reels?limit=3");
 check("v86 guest reels API returns videos (not empty)", r.status === 200 && r.data.reels.length > 0,
   JSON.stringify(r.data).slice(0, 160));
+
+// --- v87: slow-network performance ---
+check("v87 slow-net adapt: connection detect, poll/limit scale down", (() => {
+  return appJs.includes("navigator.connection") && appJs.includes("saveData") &&
+    appJs.includes("pollMs(10000, 25000)") && appJs.includes("pollMs(2500, 5000)") &&
+    appJs.includes("pageLimit(20, 8)") && appJs.includes("pageLimit(12, 6)");
+})());
+check("v87 SW photo+image runtime cache, shell v87", (() => {
+  const sw = readFileSync(root + "public/sw.js", "utf8");
+  return sw.includes("dnjbook-img-v87") && sw.includes('url.pathname.startsWith("/api/photo/")') &&
+    sw.includes('e.request.destination === "image"') && sw.includes("trimImgCache") &&
+    sw.includes("/app.js?v=87") && sw.includes("/styles.css?v=87");
+})());
+check("v87 cached feed instant paint + save", (() =>
+  appJs.includes("dnjbook-feed-cache") && appJs.includes("cached.userId === me.id"))());
+check("v87 offline queue: post/comment/message, flush on online", (() =>
+  appJs.includes("dnjbook-offline-queue") && appJs.includes("queueOffline") &&
+  appJs.includes("flushOfflineQueue") && appJs.includes('addEventListener("online"') &&
+  appJs.includes("Offline queue"))());
+check("v87 lazy images + smaller avatar/photo on slow net", (() =>
+  appJs.includes('fetchpriority="low"') && appJs.includes("w=120") &&
+  appJs.includes("targetKB = slowNet() ? 180 : 350") &&
+  (appJs.match(/decoding="async"/g) || []).length >= 6)());
+check("v87 preload + headers long-cache static", (() => {
+  const idx = readFileSync(root + "public/index.html", "utf8");
+  const hdrs = readFileSync(root + "public/_headers", "utf8");
+  return idx.includes('rel="preload" href="/app.js?v=87"') &&
+    hdrs.includes("/icons/*") && hdrs.includes("max-age=604800");
+})());
+r = await call("GET", "/api/me?lite=1", { cookie: shahinCookie });
+check("v87 /api/me?lite=1 badge counts only, no user payload",
+  r.status === 200 && typeof r.data.unreadNotifications === "number" &&
+  typeof r.data.unreadMessages === "number" && !("user" in r.data),
+  JSON.stringify(r.data).slice(0, 160));
+r = await call("GET", "/api/me", { cookie: shahinCookie });
+check("v87 /api/me full still returns user", r.status === 200 && r.data.user.username === "shahin");
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

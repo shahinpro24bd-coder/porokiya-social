@@ -1,7 +1,8 @@
 // dnjbook service worker: app-shell cache only.
 // API/auth/photo responses are NEVER cached — accounts and data always load live.
-const CACHE = "dnjbook-shell-v86";
-const SHELL = ["/", "/index.html", "/styles.css?v=86", "/app.js?v=86", "/config.js?v=86",
+const CACHE = "dnjbook-shell-v87";
+const IMG_CACHE = "dnjbook-img-v87";
+const SHELL = ["/", "/index.html", "/styles.css?v=87", "/app.js?v=87", "/config.js?v=87",
   "/manifest.webmanifest", "/offline.html", "/logo.svg", "/logo-mark.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -13,7 +14,7 @@ self.addEventListener("install", (e) => {
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== IMG_CACHE).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -49,12 +50,43 @@ async function vstream(e, url) {
     ...(range ? { "content-range": `bytes ${start}-${end}/${size}` } : {}),
   }});
 }
+let imgTrimAt = 0;
+async function trimImgCache(c) { // cap image cache ~250 entries, checked rarely
+  if (Date.now() - imgTrimAt < 60000) return; imgTrimAt = Date.now();
+  try { const keys = await c.keys();
+    for (let i = 0; i < keys.length - 250; i++) await c.delete(keys[i]); } catch {}
+}
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method === "GET" && url.pathname.startsWith("/api/vstream/") && !url.pathname.endsWith("/meta")) {
     e.respondWith(vstream(e, url)); return;
   }
-  if (e.request.method !== "GET" || url.pathname.startsWith("/api/")) return; // network only
+  if (e.request.method !== "GET") return;
+  // v87 slow-network: photos are immutable UUIDs — cache-first in the SW
+  // so feed avatars/post photos never re-download on repeat views.
+  if (url.origin === location.origin && url.pathname.startsWith("/api/photo/")) {
+    e.respondWith(caches.open(IMG_CACHE).then(async (c) => {
+      const hit = await c.match(e.request);
+      if (hit) return hit;
+      const res = await fetch(e.request);
+      if (res.ok) { c.put(e.request, res.clone()); trimImgCache(c); }
+      return res;
+    }));
+    return;
+  }
+  if (url.pathname.startsWith("/api/")) return; // other API: network only
+  // v87: cross-origin images (AI avatars, posters) stale-while-revalidate.
+  if (e.request.destination === "image") {
+    e.respondWith(caches.open(IMG_CACHE).then(async (c) => {
+      const hit = await c.match(e.request);
+      const net = fetch(e.request).then((res) => {
+        if (res.ok || res.type === "opaque") { c.put(e.request, res.clone()); trimImgCache(c); }
+        return res;
+      }).catch(() => hit);
+      return hit || net;
+    }));
+    return;
+  }
   if (e.request.mode === "navigate") {
     e.respondWith(fetch(e.request.url, { cache: "no-cache", credentials: "same-origin" })
       .catch(async () => (await caches.match("/index.html")) || (await caches.match("/")) || caches.match("/offline.html")));

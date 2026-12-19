@@ -3147,6 +3147,10 @@ async function route(req, env, url, method, seg, ctx) {
     const unread = await db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND is_read=0").bind(me.id).first();
     const unreadMsg = await db.prepare(`SELECT COUNT(*) AS n FROM messages m WHERE m.receiver_id=? AND m.is_read=0 AND COALESCE(m.deleted_by_receiver,0)=0
       AND NOT EXISTS(SELECT 1 FROM conversation_prefs cp WHERE cp.user_id=? AND cp.other_id=m.sender_id AND cp.muted=1)`).bind(me.id, me.id).first();
+    // v87 slow-network: badge poll sudhu count ney (?lite=1), full
+    // user payload proti 10-25s-e pathano waste chilo.
+    if (url.searchParams.get("lite") === "1")
+      return json({ unreadNotifications: unread.n, unreadMessages: unreadMsg.n });
     return json({ user: { ...publicUser(me), email: me.email }, unreadNotifications: unread.n, unreadMessages: unreadMsg.n });
   }
   if (method === "PATCH" && seg.join("/") === "me") {

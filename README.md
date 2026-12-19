@@ -204,3 +204,23 @@ fixed. Close friend-er moja gali ar sorry-te seen/block na.
   skipped when nothing was altered. Schema marker intentionally stays
   **85** so deploy does not trigger a full schema/seed pass on the
   first request.
+
+## Slow-network performance (v87)
+- Connection-aware (`navigator.connection` effectiveType/saveData):
+  on 2G/3G/save-data the feed loads 6 posts (was 12), reels 8 (was 20),
+  home shelf 6, badge poll 25s (was 10s), chat poll 5s (was 2.5s),
+  inbox 20s, feed check 60s, reels freshness 90s. Fast net unchanged.
+- Service worker runtime image cache (`dnjbook-img-v87`, capped ~250):
+  `/api/photo/*` (immutable UUIDs) cache-first, cross-origin images
+  (AI avatars/posters) stale-while-revalidate — repeat views download
+  almost nothing. Other API stays network-only.
+- Cached feed: last feed paints instantly from localStorage, then fresh
+  data replaces it (no skeleton wait on slow net).
+- Offline queue: text post/comment/message made while offline is queued
+  in localStorage and auto-sent on `online` (only queued when already
+  offline, so no duplicates from lost responses).
+- Smaller payloads: badge poll uses `/api/me?lite=1` (counts only),
+  AI avatars shrink to 120px and photo uploads target 180KB on slow
+  net, all feed/avatar/message images lazy + `decoding=async` +
+  `fetchpriority=low`. Shell preloads app.js/styles; icons/logo get
+  long cache headers (Cloudflare gzip/brotli is automatic for text).

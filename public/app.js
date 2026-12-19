@@ -5,6 +5,13 @@ document.title = APP_NAME;
 const $app = document.getElementById("app");
 let me = null, unreadN = 0, unreadM = 0, chatTimer = null, badgeTimer = null, feedTimer = null, feedCursor = null;
 let suggPromise = null;
+/* v87 slow-network: connection bujhe adapt — 2G/3G/save-data hole
+   chhoto payload, kom poll, chhoto image; fast net-e ager motoi. */
+const netConn = () => { try { return navigator.connection || {}; } catch { return {}; } };
+const slowNet = () => { const c = netConn();
+  return !!c.saveData || /^(slow-2g|2g|3g)$/.test(c.effectiveType || ""); };
+const pollMs = (fast, slow) => (slowNet() ? slow : fast);
+const pageLimit = (fast, slow) => (slowNet() ? slow : fast);
 
 /* ---------- theme (dark mode) ---------- */
 function currentTheme() { return document.documentElement.dataset.theme === "dark" ? "dark" : "light"; }
@@ -132,6 +139,32 @@ const postJson = async (path, body, method = "POST") => {
     throw e;
   }
 };
+/* v87 offline queue: net na thakle post/comment/message hariye jabe na —
+   localStorage-e queue, online hole auto pathiye dibe. Sudhu offline
+   obosthay queue hoy (request server-e pouche response harale duplicate
+   hobe na). */
+const QUEUE_KEY = "dnjbook-offline-queue";
+const readQueue = () => { try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || "[]"); } catch { return []; } };
+function queueOffline(path, body, label) {
+  const q = readQueue(); q.push({ path, body, label, at: Date.now() });
+  try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q.slice(-30))); } catch {}
+  toast("Offline — " + label + " queue-te ase, net ashle jabe");
+}
+let flushingQueue = false;
+async function flushOfflineQueue() {
+  if (flushingQueue || !navigator.onLine) return;
+  const q = readQueue(); if (!q.length) return;
+  flushingQueue = true;
+  const left = [];
+  for (const item of q) {
+    try { await postJson(item.path, item.body); }
+    catch { left.push(item); }
+  }
+  try { localStorage.setItem(QUEUE_KEY, JSON.stringify(left)); } catch {}
+  flushingQueue = false;
+  if (q.length > left.length) toast("✅ Offline " + (q.length - left.length) + "ta pathano hoise");
+}
+window.addEventListener("online", () => { flushOfflineQueue(); refreshBadges(); });
 function timeAgo(ts) {
   const s = Math.max(1, (Date.now() - ts) / 1000);
   if (s < 60) return "just now";
@@ -144,10 +177,12 @@ const photoUrl = (id) => "/api/photo/" + encodeURIComponent(id);
 const aiBadge = (u, cls = "") => (u && u.isAi)
   ? ` <span class="ai-badge${cls ? " " + cls : ""}" title="AI profile — fictional, not a real person">AI</span>` : "";
 function avatarHtml(user, cls = "") {
-  if (user && user.avatarPhotoId) return `<span class="avatar ${cls}"><img src="${photoUrl(user.avatarPhotoId)}" alt=""></span>`;
+  if (user && user.avatarPhotoId) return `<span class="avatar ${cls}"><img src="${photoUrl(user.avatarPhotoId)}" alt="" loading="lazy" decoding="async"></span>`;
   if (user && user.avatarUrl) {
     const ini = esc(((user.displayName || user.username || "?").trim()[0] || "?")).toUpperCase();
-    return `<span class="avatar ${cls}"><img src="${esc(user.avatarUrl)}" alt="" loading="lazy" onerror="this.remove();this.parentNode.textContent='${ini}'"></span>`;
+    // v87: slow net-e AI avatar 300px-er bodle 120px (avatar chhotoi dekhay)
+    const src = slowNet() ? user.avatarUrl.replace(/([?&])w=\d+/, "$1w=120").replace(/([?&])h=\d+/, "$1h=120") : user.avatarUrl;
+    return `<span class="avatar ${cls}"><img src="${esc(src)}" alt="" loading="lazy" decoding="async" fetchpriority="low" onerror="this.remove();this.parentNode.textContent='${ini}'"></span>`;
   }
   const name = (user && (user.displayName || user.username)) || "?";
   let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
@@ -217,11 +252,12 @@ async function uploadPhoto(file, maxDim = 1920) {
     const ctx = canvas.getContext("2d");
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
     ctx.drawImage(bmp, 0, 0, width, height);
+    const targetKB = slowNet() ? 180 : 350; // v87 slow net-e halka photo upload
     for (const q of [0.9, 0.85, 0.8, 0.72, 0.62, 0.5, 0.4]) {
       blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", q));
-      if (blob && blob.size <= 350 * 1024) break;
+      if (blob && blob.size <= targetKB * 1024) break;
     }
-    if (blob && blob.size <= 350 * 1024) break;
+    if (blob && blob.size <= targetKB * 1024) break;
     scale *= 0.85; // still too big: shrink a little, never distort
   }
   if (!blob || blob.size > 400 * 1024) throw new Error("Could not process that photo");
@@ -675,7 +711,7 @@ function shell(active) {
   loadSuggestions();
   scheduleAiFriendRequests();
   triggerAiActivityOnce();
-  if (!badgeTimer) badgeTimer = setInterval(() => { if (!document.hidden) refreshBadges(); }, 10000);
+  if (!badgeTimer) badgeTimer = setInterval(() => { if (!document.hidden) refreshBadges(); }, pollMs(10000, 25000));
 }
 async function logout() {
   try { await postJson("/api/auth/logout"); } catch {}
@@ -705,7 +741,7 @@ async function showSystemNotification(title, body, hash) {
 async function refreshBadges() {
   if (!me) return;
   try {
-    const d = await api("/api/me");
+    const d = await api("/api/me?lite=1");
     const newN = d.unreadNotifications > unreadN, newM = d.unreadMessages > unreadM;
     unreadN = d.unreadNotifications; unreadM = d.unreadMessages;
     updateBadges();
@@ -787,7 +823,7 @@ function postPhotoHtml(p) {
   const style = `--ar:${hasDims ? `${w} / ${h}` : "4 / 3"};--photo:url('${photoUrl(p.photoId)}')`;
   return `<div class="post-photo-wrap ${kind}" style="${style}" data-has-dims="${hasDims ? 1 : 0}"
       data-act="photo-view" data-photo-id="${p.photoId}" role="button" tabindex="0" aria-label="View photo full screen">
-    <img class="post-photo" src="${photoUrl(p.photoId)}" alt="Post photo" loading="lazy"
+    <img class="post-photo" src="${photoUrl(p.photoId)}" alt="Post photo" loading="lazy" decoding="async" fetchpriority="low"
       ${hasDims ? `width="${w}" height="${h}"` : ""}></div>`;
 }
 document.addEventListener("load", (e) => {
@@ -828,7 +864,7 @@ function postCard(p) {
     ${body ? (gradPost
       ? `<div class="post-grad ${gradVariant(p.id)} ${gradSize}"><p>${linkify(body)}</p></div>`
       : `<div class="post-body">${linkify(body)}</div>`) : ""}
-    ${p.photoId ? postPhotoHtml(p) : p.photoUrl ? `<div class="post-photo-wrap square ai-post-photo"><img class="post-photo loaded" src="${esc(p.photoUrl)}" alt="Post photo" loading="lazy" onerror="this.closest('.ai-post-photo').remove()"></div>` : ""}
+    ${p.photoId ? postPhotoHtml(p) : p.photoUrl ? `<div class="post-photo-wrap square ai-post-photo"><img class="post-photo loaded" src="${esc(p.photoUrl)}" alt="Post photo" loading="lazy" decoding="async" fetchpriority="low" onerror="this.closest('.ai-post-photo').remove()"></div>` : ""}
     <div class="post-stats">
       <span class="stats-left" data-reactstats>${reactionStatsHtml(counts, total)}</span>
       <button type="button" class="stats-comments" data-act="comments" data-commentcount>${p.commentCount ? `${fmtCount(p.commentCount)} comment${p.commentCount > 1 ? "s" : ""}` : ""}</button>
@@ -1030,6 +1066,10 @@ function wireComposer(onPosted) {
   postBtn.onclick = async () => {
     const body = text.value.trim();
     if (!body && !photoId) return toast("Write something or add a photo");
+    if (!navigator.onLine && !photoId) { // v87 offline queue (text post)
+      queueOffline("/api/posts", { body }, "post");
+      text.value = ""; sync(); return;
+    }
     const done = setBusy(postBtn, "Posting");
     if (!done) return;
     try {
@@ -1158,6 +1198,11 @@ document.addEventListener("submit", async (e) => {
   bumpCommentCount(card, 1);
   input.value = ""; send.hidden = true;
   delete form.dataset.parentId; input.placeholder = "Write a comment…";
+  if (!navigator.onLine) { // v87 offline queue (comment)
+    queueOffline(`/api/posts/${postId}/comments`, { body, parentId }, "comment");
+    tempEl.querySelector(".ctime").textContent = "Offline queue";
+    send.disabled = false; return;
+  }
   try {
     const { comment } = await postJson(`/api/posts/${postId}/comments`, { body, parentId });
     const real = document.createElement("div");
@@ -1252,7 +1297,7 @@ async function checkForNewReels() {
 }
 function startReelsFreshness() {
   if (reelsFreshTimer) return;
-  reelsFreshTimer = setInterval(checkForNewReels, 45000);
+  reelsFreshTimer = setInterval(checkForNewReels, pollMs(45000, 90000));
 }
 let pendingReelId = null, homeReels = [], homeReelsState = "idle", homeReelObserver = null, homeInlineIdx = 0;
 const countedReelViews = new Set();
@@ -1638,7 +1683,7 @@ async function loadMoreReels() {
   if (!reelsCursor || reelsLoadingMore) return;
   reelsLoadingMore = true;
   try {
-    const d = await api(`/api/reels?limit=20&seed=${encodeURIComponent(reelsSeed)}&cursor=${encodeURIComponent(reelsCursor)}`);
+    const d = await api(`/api/reels?limit=${pageLimit(20, 8)}&seed=${encodeURIComponent(reelsSeed)}&cursor=${encodeURIComponent(reelsCursor)}`);
     reelsCursor = d.nextCursor;
     if (typeof d.total === "number" && knownReelsTotal !== null && d.total > knownReelsTotal)
       showNewVideosPill(d.total - knownReelsTotal);
@@ -2298,7 +2343,7 @@ async function loadHomeReels() {
   for (let attempt = 0; attempt < 3 && !d; attempt++) {
     try {
       const seed = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
-      d = await api(`/api/reels?limit=12&seed=${encodeURIComponent(seed)}`, { timeoutMs: 12000 });
+      d = await api(`/api/reels?limit=${pageLimit(12, 6)}&seed=${encodeURIComponent(seed)}`, { timeoutMs: 12000 });
     } catch (e) {
       lastErr = e;
       if (attempt < 2) await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
@@ -2553,10 +2598,10 @@ async function viewReels(view) {
   const startId = pendingReelId; pendingReelId = null;
   let d;
   try {
-    d = await api(`/api/reels?limit=20&seed=${encodeURIComponent(reelsSeed)}${startId ? `&start=${encodeURIComponent(startId)}` : ""}`, { timeoutMs: 12000 });
+    d = await api(`/api/reels?limit=${pageLimit(20, 8)}&seed=${encodeURIComponent(reelsSeed)}${startId ? `&start=${encodeURIComponent(startId)}` : ""}`, { timeoutMs: 12000 });
   } catch {
     await new Promise((r) => setTimeout(r, 800));
-    d = await api(`/api/reels?limit=20&seed=${encodeURIComponent(reelsSeed)}${startId ? `&start=${encodeURIComponent(startId)}` : ""}`, { timeoutMs: 12000 });
+    d = await api(`/api/reels?limit=${pageLimit(20, 8)}&seed=${encodeURIComponent(reelsSeed)}${startId ? `&start=${encodeURIComponent(startId)}` : ""}`, { timeoutMs: 12000 });
   }
   noteReelsTotal(d); startReelsFreshness();
   reelsCursor = d.nextCursor;
@@ -2618,12 +2663,24 @@ async function viewFeed(view) {
         <span class="sname">${esc(u.displayName.split(" ")[0])}</span></div>`).join(""));
   }).catch(() => {});
   loadHomeReels();
+  // v87 cached feed: ager feed sathe sathe paint (skeleton-er bodle),
+  // tarpor fresh data diye replace — slow net-eo app khali lage na.
+  try {
+    const cached = JSON.parse(localStorage.getItem("dnjbook-feed-cache") || "null");
+    if (cached && cached.userId === me.id && cached.posts && cached.posts.length) {
+      const list = document.getElementById("feedlist");
+      if (list) list.innerHTML = cached.posts.map(postCard).join("");
+    }
+  } catch {}
   const load = async () => {
-    const d = await api("/api/feed?limit=12" + (feedCursor ? `&cursor=${encodeURIComponent(feedCursor)}` : ""));
+    const d = await api("/api/feed?limit=" + pageLimit(12, 6) + (feedCursor ? `&cursor=${encodeURIComponent(feedCursor)}` : ""));
     const list = document.getElementById("feedlist");
-    if (!feedCursor) list.innerHTML = d.posts.length ? "" :
-      `<div class="card">${emptyState("spark", "No posts yet.<br>Be the first to post something!")}</div>`;
-    list.insertAdjacentHTML("beforeend", d.posts.map(postCard).join(""));
+    if (!feedCursor) {
+      list.innerHTML = d.posts.length ? d.posts.map(postCard).join("") :
+        `<div class="card">${emptyState("spark", "No posts yet.<br>Be the first to post something!")}</div>`;
+      try { localStorage.setItem("dnjbook-feed-cache",
+        JSON.stringify({ userId: me.id, at: Date.now(), posts: d.posts.slice(0, 12) })); } catch {}
+    } else list.insertAdjacentHTML("beforeend", d.posts.map(postCard).join(""));
     insertInlineReels();
     feedCursor = d.nextCursor;
     document.getElementById("loadmore").hidden = !feedCursor;
@@ -2647,7 +2704,7 @@ async function viewFeed(view) {
         toast(fresh.length === 1 ? "🆕 New post" : `🆕 ${fresh.length} new posts`);
       }
     } catch {}
-  }, 30000);
+  }, pollMs(30000, 60000));
 }
 
 function settingsHtml() {
@@ -2828,7 +2885,7 @@ async function viewProfile(view, username) {
             <div class="photo-grid-head"><h3>Photos</h3><span class="meta">${photoPosts.length} photo${photoPosts.length === 1 ? "" : "s"}</span></div>
             <div class="photo-grid">${photoPosts.slice(0, 9).map((p) =>
               `<button type="button" class="photo-cell" data-photo-post="${p.id}" aria-label="Open photo post">
-                 <img src="${photoUrl(p.photoId)}" alt="Profile photo post" loading="lazy"></button>`).join("")}</div>
+                 <img src="${photoUrl(p.photoId)}" alt="Profile photo post" loading="lazy" decoding="async" fetchpriority="low"></button>`).join("")}</div>
           </section>` : "") +
         `<div id="profileposts">${d.posts.length ? d.posts.map(postCard).join("") :
           `<div class="card">${emptyState("image", rel.isMe ? "No posts yet.<br>Share your first moment above" : "No posts yet.")}</div>`}</div>`;
@@ -3194,7 +3251,7 @@ async function viewMessages(view) {
   if (chatTimer) clearInterval(chatTimer);
   chatTimer = setInterval(() => {
     if (!document.hidden && document.getElementById("inbox-list") === list) loadConvos().catch(() => {});
-  }, 10000);
+  }, pollMs(10000, 20000));
   try {
     await loadConvos();
   } catch (e) {
@@ -3318,7 +3375,7 @@ async function viewChat(view, userId) {
     const quote = m.replyTo ? `<div class="msg-quote">${m.replyTo.unsent ? "Message unsent"
       : m.replyTo.photoId && !m.replyTo.body ? "📷 Photo" : esc(m.replyTo.body.slice(0, 90))}</div>` : "";
     const inner = m.unsent ? `<span class="msg-unsent">${m.fromMe ? "You unsent a message" : "Message unsent"}</span>`
-      : `${quote}${m.photoId ? `<img class="msg-photo" src="${photoUrl(m.photoId)}" alt="Photo" data-msg-photo="${m.photoId}">` : ""}${m.body ? `<span class="msg-text">${esc(m.body)}</span>` : ""}`;
+      : `${quote}${m.photoId ? `<img class="msg-photo" src="${photoUrl(m.photoId)}" alt="Photo" loading="lazy" decoding="async" data-msg-photo="${m.photoId}">` : ""}${m.body ? `<span class="msg-text">${esc(m.body)}</span>` : ""}`;
     return `<div class="msg-row ${m.fromMe ? "mine" : ""} ${groupedPrev ? "grouped" : ""}" data-msg="${m.id}">
       ${!m.fromMe ? `<span class="msg-ava">${groupedNext ? "" : avatarHtml(other)}</span>` : ""}
       <div class="msg ${m.fromMe ? "mine" : ""} ${m.unsent ? "unsent" : ""} ${m.photoId && !m.body && !m.unsent ? "photo-only" : ""}"
@@ -3470,7 +3527,7 @@ async function viewChat(view, userId) {
     }
   };
   await poll();
-  chatTimer = setInterval(() => poll().catch(() => {}), 2500);
+  chatTimer = setInterval(() => poll().catch(() => {}), pollMs(2500, 5000));
   const paintSend = () => {
     const has = input.value.trim().length > 0;
     sendBtn.innerHTML = has ? icon("send") : "👍";
@@ -3495,6 +3552,10 @@ async function viewChat(view, userId) {
       photoId: optimistic.photoId || null, replyTo: replyTo ? { id: replyTo.id, body: replyTo.body, photoId: replyTo.photoId, fromMe: replyTo.fromMe } : null,
       reactions: [], readAt: null, unsent: false, createdAt: Date.now() };
     messages.push(temp); renderAll(true);
+    if (!navigator.onLine && !payload.photoId) { // v87 offline queue (message)
+      queueOffline(`/api/messages/${userId}`, payload, "message");
+      return;
+    }
     try {
       const { message, aiReply, aiReply2, aiTypingMs, aiReplyDelayMs, aiSeenMs, aiGhosted } =
         await postJson(`/api/messages/${userId}`, payload);
@@ -3677,6 +3738,7 @@ async function route() {
   window.scrollTo(0, 0);
 }
 window.addEventListener("hashchange", route);
+flushOfflineQueue(); // v87: ager offline queue thakle pathiye dao
 // v86: boot splash (index.html) stays until first route paints; mark
 // booted so the watchdog never shows Reload over a working app.
 route().catch(() => {

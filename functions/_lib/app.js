@@ -2930,7 +2930,7 @@ const SCHEMA = [
  "CREATE INDEX IF NOT EXISTS idx_reel_comments_reel ON reel_comments(reel_id, created_at ASC)"
 ];
 let schemaDone = false;
-const SCHEMA_VERSION = "84"; // v84: message delete-for-me columns
+const SCHEMA_VERSION = "85"; // v85: delete chat for me (reuses v84 delete flags)
 // Columns added after launch. NEVER trust the marker alone: a previous
 // deploy wrote marker 70 while comments.parent_id was still missing on
 // the live DB (ALTER errors were swallowed), so every comment query
@@ -3705,6 +3705,25 @@ async function route(req, env, url, method, seg, ctx) {
         .bind(me.id, other.id, next.muted ? 1 : 0, next.archived ? 1 : 0, next.blocked ? 1 : 0, now()).run();
       return json({ ok: true, prefs: next });
     }
+    if (method === "POST" && seg[2] === "delete-chat") {
+      // v85 Delete chat: puro conversation sudhu amar side theke
+      // remove (v84 delete-for-me flag sob message-e). Onno side-e
+      // chat thakei; notun message ashle chat list-e abar ashbe
+      // sudhu notun message niye. Archive prefs-o reset, jate
+      // deleted chat archived filter-eo na thake.
+      const before = await db.prepare(
+        `SELECT COUNT(*) AS n FROM messages WHERE ((sender_id=? AND receiver_id=?) OR (sender_id=? AND receiver_id=?))
+         AND NOT ((sender_id=? AND COALESCE(deleted_by_sender,0)=1) OR (receiver_id=? AND COALESCE(deleted_by_receiver,0)=1))`)
+        .bind(me.id, other.id, other.id, me.id, me.id, me.id).first();
+      await db.prepare("UPDATE messages SET deleted_by_sender=1 WHERE sender_id=? AND receiver_id=?")
+        .bind(me.id, other.id).run();
+      await db.prepare("UPDATE messages SET deleted_by_receiver=1 WHERE sender_id=? AND receiver_id=?")
+        .bind(other.id, me.id).run();
+      await db.prepare("UPDATE conversation_prefs SET archived=0, updated_at=? WHERE user_id=? AND other_id=?")
+        .bind(now(), me.id, other.id).run();
+      await db.prepare("DELETE FROM chat_typing WHERE user_id=? AND other_id=?").bind(me.id, other.id).run();
+      return json({ ok: true, deleted: true, scope: "me", count: before ? before.n : 0 });
+    }
     if (method === "GET" && !seg[2]) {
       const after = Number(url.searchParams.get("after") || 0);
       const sync = url.searchParams.get("sync") === "1";
@@ -3765,7 +3784,8 @@ async function route(req, env, url, method, seg, ctx) {
       if (other.is_ai && body) {
         const histRows = (await db.prepare(
           `SELECT sender_id, body FROM messages WHERE ((sender_id=? AND receiver_id=?) OR (sender_id=? AND receiver_id=?)) AND id<>? AND unsent_at IS NULL
-           ORDER BY created_at DESC LIMIT 40`).bind(me.id, other.id, other.id, me.id, id).all()).results.reverse();
+           AND NOT ((sender_id=? AND COALESCE(deleted_by_sender,0)=1) OR (receiver_id=? AND COALESCE(deleted_by_receiver,0)=1))
+           ORDER BY created_at DESC LIMIT 40`).bind(me.id, other.id, other.id, me.id, id, me.id, me.id).all()).results.reverse();
         const history = histRows.map((h) => ({ fromAi: h.sender_id === other.id, body: h.body || "" }));
         // v80 human timing: sobar seen/typing/reply speed alada.
         // Fast manush sathe sathe seen+reply, slow manush onek pore,

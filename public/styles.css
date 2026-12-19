@@ -1965,3 +1965,10 @@ img{max-width:100%}
 .msg-row{animation:none !important}
 .inbox-chip{transition:background .15s,color .15s}
 @media (max-width:900px){.convo-row{min-height:68px;padding:8px 10px}.inbox-head h1{font-size:26px}}
+
+/* v85 Delete chat button: inbox row + chat header-e sobsomoy visible */
+.convo-delete-btn{width:36px;height:36px;flex:none;opacity:1;color:var(--muted);background:transparent}
+.convo-delete-btn:hover,.convo-delete-btn:focus-visible{opacity:1;color:var(--red,#e41e3f);background:var(--red-bg,rgba(228,30,63,.1))}
+.convo-delete-btn svg{width:19px;height:19px}
+.chatbox.messenger .chat-delete-btn{color:var(--muted)}
+.chatbox.messenger .chat-delete-btn:hover,.chatbox.messenger .chat-delete-btn:focus-visible{color:var(--red,#e41e3f);background:var(--red-bg,rgba(228,30,63,.1))}

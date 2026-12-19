@@ -181,3 +181,8 @@ fixed. Close friend-er moja gali ar sorry-te seen/block na.
 ## Message remove + rag seen/block (v84)
 - Every message row always shows a visible ⋯ button (mobile too, no hover needed); long-press/right-click also opens options. Own message: **Remove for everyone** + **Remove for me**; other's message: **Remove for me**. Both ask confirm first. Remove-for-me hides it only from your chat/list/unread; remove-for-everyone clears body/photo for both sides.
 - Rag rule: AI never announces whether its anger decreased ("rag komse" phrases removed). After unresolved gali/insult without sorry, neutral messages get **seen with no reply** from some AI, or a **block warning then real block** from others. Sorry before block still gets maf.
+
+## Delete chat (v85)
+- Inbox-er prottek chat row-te sobsomoy visible 🗑️ **Delete chat** button, chat header-eo same button, ar chat options sheet-eo "Delete chat" item. Confirm sheet age ashe ("Delete chat with …?").
+- Delete sudhu **amar side** theke puro conversation remove kore (onno side-e history thakei). Inbox list in-place update hoy, flash/rerender na, unread badge recount hoy.
+- Notun message ashle chat list-e abar ashbe, sudhu delete-er porer message niye.

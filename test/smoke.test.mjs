@@ -782,12 +782,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v84/assets v84",
+check("cache: shell no-cache, versioned code immutable + SW v85/assets v85",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v84") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=84"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v85") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=85"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1653,7 +1653,7 @@ check("threading UI guards (nested replies, Reply button, toggle, CSS)", (() => 
     appJs.includes("data-toggle-replies") && appJs.includes("comment-replies") &&
     css.includes(".comment-replies{") && css.includes(".comment-reply-btn{") &&
     srv.includes("aiReplyCount") && srv.includes("parent_id") &&
-    srv.includes('SCHEMA_VERSION = "84"');
+    srv.includes('SCHEMA_VERSION = "85"');
 })());
 for (let i = 0; i < 30; i++) { r = await call("POST", "/api/ai/activity", { cookie: shahinCookie, body: {} }); if (!r.data.commentsAdded && !r.data.reactionsAdded) break; }
 r = await call("POST", "/api/ai/activity", { cookie: shahinCookie, body: {} });
@@ -2106,6 +2106,49 @@ check("v84 guards (README + code, rag komse phrase code-e nai)", (() => {
     appJs.includes("lastHeadSig") && !appJs.includes('if (newM && page === "messages") route()');
 })());
 
+// --- v85: Delete chat button (inbox + header, confirm, for me only) ---
+r = await call("POST", "/api/messages/no-such-user/delete-chat", { cookie: shahinC, body: {} });
+check("v85 delete chat unknown user 404", r.status === 404);
+r = await call("GET", "/api/messages/conversations", { cookie: shahinC });
+check("v85 chat present before delete", r.data.conversations.some((c) => c.user.username === "rina"));
+r = await call("POST", `/api/messages/${rinaId}/delete-chat`, { cookie: shahinC, body: {} });
+check("v85 delete chat ok for me", r.status === 200 && r.data.deleted === true && r.data.scope === "me" && r.data.count > 0,
+  JSON.stringify(r.data));
+r = await call("GET", "/api/messages/conversations", { cookie: shahinC });
+check("v85 deleted chat gone from my inbox list",
+  !r.data.conversations.some((c) => c.user.username === "rina"), JSON.stringify(r.data.conversations.map((c) => c.user.username)));
+r = await call("GET", `/api/messages/${rinaId}?sync=1`, { cookie: shahinC });
+check("v85 deleted chat empty on my side", r.data.messages.length === 0, JSON.stringify(r.data.messages.slice(-2)));
+r = await call("GET", `/api/messages/${shahinId}?sync=1`, { cookie: rinaC });
+check("v85 delete chat other side still sees history", r.data.messages.length > 0);
+r = await call("GET", "/api/messages/conversations", { cookie: rinaC });
+check("v85 delete chat other side inbox unchanged",
+  r.data.conversations.some((c) => c.user.username === "shahin"));
+await call("POST", `/api/messages/${shahinId}`, { cookie: rinaC, body: { body: "after delete chat" } });
+r = await call("GET", "/api/messages/conversations", { cookie: shahinC });
+check("v85 new message brings chat back with only new preview",
+  r.data.conversations.some((c) => c.user.username === "rina" && c.lastBody === "after delete chat"));
+r = await call("GET", `/api/messages/${rinaId}?sync=1`, { cookie: shahinC });
+check("v85 reopened chat shows only post-delete messages",
+  r.data.messages.length === 1 && r.data.messages[0].body === "after delete chat",
+  JSON.stringify(r.data.messages.map((m) => m.body)));
+r = await call("POST", `/api/messages/${rinaId}/delete-chat`, { cookie: shahinC, body: {} });
+r = await call("POST", `/api/messages/${rinaId}/delete-chat`, { cookie: shahinC, body: {} });
+check("v85 delete chat idempotent (second delete count 0)",
+  r.status === 200 && r.data.deleted === true && r.data.count === 0, JSON.stringify(r.data));
+check("v85 delete chat UI visible: inbox btn + header btn + sheet + confirm, no flash", (() => {
+  const css = readFileSync(root + "public/styles.css", "utf8");
+  const readme = readFileSync(root + "README.md", "utf8");
+  return appJs.includes("data-delete-chat") && appJs.includes('id="chat-delete"') &&
+    appJs.includes("Delete chat with") && appJs.includes("/delete-chat") &&
+    appJs.includes('data-act="delete">🗑️ Delete chat') &&
+    appJs.includes("confirmSheet(`Delete chat with") &&
+    appJs.includes("d.conversations = d.conversations.filter") &&
+    css.includes(".convo-delete-btn{width:36px;height:36px;flex:none;opacity:1") &&
+    css.includes(".chat-delete-btn") &&
+    readme.includes("Delete chat (v85)");
+})());
+
 // --- v72 urgent: marker written but parent_id missing must self-heal ---
 for (const marker of ["70", "72"]) {
   const healDb = new DatabaseSync(":memory:");
@@ -2128,7 +2171,7 @@ for (const marker of ["70", "72"]) {
   const cols = healDb.prepare("PRAGMA table_info(comments)").all().map((c) => c.name);
   const mark = healDb.prepare("SELECT value FROM app_meta WHERE key='schema_version'").get();
   check(`schema heal: marker=${marker} without parent_id -> request ok, column restored`,
-    hr.status === 200 && cols.includes("parent_id") && mark.value === "84",
+    hr.status === 200 && cols.includes("parent_id") && mark.value === "85",
     `status=${hr.status} cols=${cols} marker=${mark && mark.value}`);
   healDb.close();
 }

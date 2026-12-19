@@ -3026,6 +3026,17 @@ async function setChatPref(userId, patch, okMsg) {
   try { const d = await postJson(`/api/messages/${userId}/prefs`, patch); if (okMsg) toast(okMsg); return d.prefs; }
   catch (e) { toast(e.message); return null; }
 }
+// v85 Delete chat button: confirm age, tarpor sudhu amar side theke
+// puro conversation remove. onDone list in-place update kore (flash na).
+function deleteChat(user, onDone) {
+  confirmSheet(`Delete chat with ${user.displayName}?`,
+    "This chat will be removed only for you. The other person will still see it.",
+    "Delete chat", async () => {
+      await postJson(`/api/messages/${user.id}/delete-chat`, {});
+      toast("Chat deleted");
+      if (onDone) onDone();
+    });
+}
 function convoPreview(c) {
   if (c.typing) return "typing…";
   if (c.lastUnsent) return (c.lastFromMe ? "You: " : "") + "Message unsent";
@@ -3066,6 +3077,7 @@ async function viewMessages(view) {
         <div class="who"><div class="name">${esc(c.user.displayName)}${aiBadge(c.user)}${c.muted ? ' <span class="convo-muted" title="Muted">🔕</span>' : ""}</div>
         <div class="convo-preview ${c.typing ? "typing-text" : ""}">${esc(convoPreview(c).slice(0, 70))} · ${timeAgo(c.lastAt)}</div></div>
         ${c.unread ? `<span class="convo-unread-dot" aria-label="${c.unread} unread"></span>` : ""}
+        <button type="button" class="iconbtn convo-delete-btn" data-delete-chat="${c.user.id}" aria-label="Delete chat with ${esc(c.user.displayName)}" title="Delete chat">${icon("trash")}</button>
         <button type="button" class="iconbtn convo-menu-btn" data-menu="${c.user.id}" aria-label="Chat options">${icon("dots")}</button>
       </div>`).join("")
       : `<div class="inbox-empty">${emptyState("chat", filter === "archived" ? "No archived chats."
@@ -3074,14 +3086,33 @@ async function viewMessages(view) {
         : "No chats yet.<br>Start a conversation with someone.")}
         ${!query && filter === "all" ? `<button type="button" class="btn inbox-empty-btn" data-new-msg>New message</button>` : ""}</div>`;
     list.querySelectorAll("[data-chat]").forEach((el) => {
-      el.onclick = (e) => { if (!e.target.closest("[data-menu]")) location.hash = "#/chat/" + el.dataset.chat; };
-      el.onkeydown = (e) => { if (e.key === "Enter") location.hash = "#/chat/" + el.dataset.chat; };
+      el.onclick = (e) => { if (!e.target.closest("[data-menu],[data-delete-chat]")) location.hash = "#/chat/" + el.dataset.chat; };
+      el.onkeydown = (e) => { if (e.key === "Enter" && !e.target.closest("button")) location.hash = "#/chat/" + el.dataset.chat; };
+    });
+    list.querySelectorAll("[data-delete-chat]").forEach((btn) => btn.onclick = (e) => {
+      e.stopPropagation();
+      const c = d.conversations.find((x) => x.user.id === btn.dataset.deleteChat);
+      if (!c) return;
+      deleteChat(c.user, () => {
+        // In-place list update: row bad, badge recount, full rerender/flash na.
+        d.conversations = d.conversations.filter((x) => x.user.id !== c.user.id);
+        unreadM = d.conversations.reduce((a, x) => a + (x.unread || 0), 0); updateBadges();
+        renderList();
+      });
     });
     list.querySelectorAll("[data-menu]").forEach((btn) => btn.onclick = async (e) => {
       e.stopPropagation();
       const c = d.conversations.find((x) => x.user.id === btn.dataset.menu);
       const action = await chatOptionsSheet(c.user, c);
       if (!action) return;
+      if (action === "delete") {
+        deleteChat(c.user, () => {
+          d.conversations = d.conversations.filter((x) => x.user.id !== c.user.id);
+          unreadM = d.conversations.reduce((a, x) => a + (x.unread || 0), 0); updateBadges();
+          renderList();
+        });
+        return;
+      }
       const patch = action === "mute" ? { muted: !c.muted }
         : action === "archive" ? { archived: !c.archived }
         : { blocked: !c.blocked };
@@ -3174,6 +3205,7 @@ function chatOptionsSheet(user, prefs) {
       <button type="button" class="sheet-item" data-act="mute">${prefs.muted ? "🔔 Unmute notifications" : "🔕 Mute notifications"}</button>
       <button type="button" class="sheet-item" data-act="archive">${prefs.archived ? "📥 Unarchive chat" : "🗄️ Archive chat"}</button>
       <button type="button" class="sheet-item danger" data-act="block">${prefs.blocked ? "✅ Unblock" : "🚫 Block"}</button>
+      <button type="button" class="sheet-item danger" data-act="delete">🗑️ Delete chat</button>
       <button type="button" class="sheet-item" data-act="cancel">Cancel</button>
     </div></div>`;
     document.body.classList.add("overlay-open");
@@ -3330,10 +3362,17 @@ async function viewChat(view, userId) {
        <span class="ava-wrap">${avatarHtml(other)}${other.online ? '<span class="online-dot"></span>' : ""}</span>
        <div class="who"><div class="name" onclick="location.hash='${profileLink(other)}'">${esc(other.displayName)}${aiBadge(other)}</div>
        <div class="meta">${other.isAi ? "AI · auto-reply" : other.online ? "Active now" : "@" + esc(other.username)}${prefs.muted ? " · 🔕 Muted" : ""}</div></div>
+       <button type="button" class="iconbtn chat-delete-btn" id="chat-delete" aria-label="Delete chat" title="Delete chat">${icon("trash")}</button>
        <button type="button" class="iconbtn" id="chat-options" aria-label="Chat options">${icon("dots")}</button>`;
+    document.getElementById("chat-delete").onclick = () =>
+      deleteChat(other, () => { messages = []; location.hash = "#/messages"; });
     document.getElementById("chat-options").onclick = async () => {
       const action = await chatOptionsSheet(other, prefs);
       if (!action) return;
+      if (action === "delete") {
+        deleteChat(other, () => { messages = []; location.hash = "#/messages"; });
+        return;
+      }
       const patch = action === "mute" ? { muted: !prefs.muted }
         : action === "archive" ? { archived: !prefs.archived } : { blocked: !prefs.blocked };
       const next = await setChatPref(userId, patch,

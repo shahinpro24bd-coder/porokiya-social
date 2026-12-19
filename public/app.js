@@ -3312,7 +3312,7 @@ async function viewChat(view, userId) {
         typingShown = true; renderAll(true);
         setTimeout(() => { typingShown = false;
           if (!messages.some((m) => m.id === aiReply.id)) messages.push(aiReply);
-          renderAll(true); }, Math.min(2600, Math.max(700, aiTypingMs || 900)));
+          renderAll(true); }, Math.min(2600, Math.max(450, aiTypingMs || 900)));
       }
     } catch (err) {
       messages = messages.filter((m) => m.id !== temp.id); renderAll(false);

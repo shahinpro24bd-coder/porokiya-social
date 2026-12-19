@@ -768,12 +768,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v66/assets v66",
+check("cache: shell no-cache, versioned code immutable + SW v67/assets v67",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v66") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=66"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v67") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=67"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1045,7 +1045,7 @@ check("AI chat: reply in thread + user labeled AI", r.data.user.isAi === true &&
 const aiChat = async (body) => (await call("POST", `/api/messages/${aiGirlId}`, { cookie: shahinC, body: { body } })).data;
 let ac = await aiChat("Ki koro ekhon?");
 check("AI chat natural: no AI volunteered + typing delay", !!ac.aiReply && !/\bAI\b|robot|bot/i.test(ac.aiReply.body) &&
-  ac.aiTypingMs >= 700 && ac.aiTypingMs <= 2400, JSON.stringify(ac.aiReply));
+  ac.aiTypingMs >= 450 && ac.aiTypingMs <= 2600, JSON.stringify(ac.aiReply));
 const acBodies = [ac.aiReply.body];
 for (const msg of ["Cha khaiso?", "Ajke mon kharap lagche", "Ekta joke bolo", "Cricket khela dekhso?", "Tarpor ki hoilo?"]) {
   ac = await aiChat(msg); acBodies.push(ac.aiReply.body);
@@ -1057,9 +1057,9 @@ check("AI chat Bangla script reply matches language", /[\u0980-\u09FF]/.test(ac.
 ac = await aiChat("Hello, how are you today?");
 check("AI chat English reply matches language", /^[A-Za-z]/.test(ac.aiReply.body) && !/[\u0980-\u09FF]/.test(ac.aiReply.body), ac.aiReply.body);
 ac = await aiChat("Tumi ki AI?");
-check("AI chat honest only when directly asked", /AI/.test(ac.aiReply.body), ac.aiReply.body);
+check("AI chat honest only when directly asked", /\bai\b/i.test(ac.aiReply.body) && ac.aiReply.body.length < 70, ac.aiReply.body);
 ac = await aiChat("ha");
-check("AI chat short follow-up uses context, no AI mention", ac.aiReply.body.length > 5 && !/\bAI\b/.test(ac.aiReply.body), ac.aiReply.body);
+check("AI chat short follow-up uses context, no AI mention", ac.aiReply.body.length >= 2 && ac.aiReply.body.length < 40 && !/\bAI\b/.test(ac.aiReply.body), ac.aiReply.body);
 r = await call("POST", "/api/friends/request", { cookie: rinaC, body: { userId: aiBoyId } });
 check("friend request to AI auto-accepts", r.status === 201 && r.data.status === "friends", JSON.stringify(r.data));
 // AI friend requests: cap 20 total (not 16000), mixed boy/girl, idempotent cap
@@ -1217,44 +1217,59 @@ const traitUser = (gender, trait) => sqlite.prepare(
   .get(`%"gender":"${gender}"%`, `%"trait":"${trait}"%`).id;
 const traitChat = async (id, body) => (await call("POST", `/api/messages/${id}`, { cookie: shahinC, body: { body } })).data.aiReply.body;
 const attReply = await traitChat(traitUser("girl", "attitude"), "Hi, kemon acho? Ki koro ekhon?");
-check("attitude girl: short confident teasing, Bangla, no AI volunteered",
-  /😌|😏/.test(attReply) && /[\u0980-\u09FF]/.test(attReply) && !/\bAI\b|robot/i.test(attReply) &&
-  attReply.length < 180, attReply);
+check("attitude girl: short roman, no AI volunteered",
+  !/[\u0980-\u09FF]/.test(attReply) && !/\bAI\b|robot/i.test(attReply) && attReply.length < 60, attReply);
 const friReply = await traitChat(traitUser("girl", "friendly"), "Hi, kemon acho? Ki koro ekhon?");
-check("friendly girl: warm opener, Bangla, no AI volunteered",
-  /💚|খুশি হলাম|ভালো লাগছে/.test(friReply) && /[\u0980-\u09FF]/.test(friReply) && !/\bAI\b/i.test(friReply), friReply);
+check("friendly girl: short warm roman, no AI volunteered",
+  /valo|ei to|bolo|hai/.test(friReply) && friReply.length < 60 && !/\bAI\b/i.test(friReply), friReply);
 const boyFriReply = await traitChat(traitUser("boy", "friendly"), "Hi, kemon acho?");
-check("friendly boy: warm tone", /💚|খুশি হলাম|ভালো লাগছে/.test(boyFriReply), boyFriReply);
+check("friendly boy: short warm roman", /valo|ei to|bolo|hai/.test(boyFriReply) && boyFriReply.length < 60, boyFriReply);
 const arrReply = await traitChat(traitUser("boy", "arrogant"), "Hi, kemon acho? Ki koro ekhon?");
-check("arrogant boy: proud but not insulting, Bangla",
-  /😎/.test(arrReply) && /সেরা|লেভেল আলাদা/.test(arrReply) && !/faltu|baje|gali/i.test(arrReply), arrReply);
+check("arrogant boy: proud short roman, not insulting",
+  /serai|level alada/.test(arrReply) && arrReply.length < 90 && !/faltu|baje|gali/i.test(arrReply), arrReply);
 const attSad = await traitChat(traitUser("girl", "attitude"), "Ajke mon kharap lagche");
-check("attitude softens on sad message (no teasing, empathetic)",
-  !/😌|😏/.test(attSad) && /মন|কষ্ট|শুনছি|আড্ডা/.test(attSad), attSad);
+check("attitude softens on sad message (short, empathetic)",
+  !/😌|😏/.test(attSad) && /ki hoise|mon kharap|bolo/.test(attSad) && attSad.length < 60, attSad);
 const arrHonest = await traitChat(traitUser("boy", "arrogant"), "Tumi ki AI?");
-check("arrogant honest only when asked, no mood-off", /AI/.test(arrHonest) && !/😎/.test(arrHonest), arrHonest);
+check("arrogant honest only when asked, short", /ai/i.test(arrHonest) && !/serai|level/.test(arrHonest) && arrHonest.length < 70, arrHonest);
 const attId = traitUser("girl", "attitude");
 const attName = await traitChat(attId, "Tomar nam ki?");
-check("attitude girl name question: apnake keno bolbo", attName.includes("আপনাকে কেন বলবো?"), attName);
+check("attitude girl name question: apnake keno bolbo", attName.includes("keno bolbo"), attName);
 const attAge = await traitChat(attId, "Boyosh koto tomar?");
-check("attitude girl age question: nah parbo na", attAge.includes("না, পারবো না"), attAge);
+check("attitude girl age question: nah parbo na", attAge.includes("na parbo na") || attAge.includes("parbo na"), attAge);
 const attWhere = await traitChat(attId, "Kothay thako tumi?");
-check("attitude girl where question: nah parbo na", attWhere.includes("না, পারবো না"), attWhere);
+check("attitude girl where question: nah parbo na", attWhere.includes("parbo na"), attWhere);
 const attNumber = await traitChat(attId, "Tomar number dao");
-check("attitude girl number request: nah parbo na", attNumber.includes("না, পারবো না"), attNumber);
+check("attitude girl number request: nah parbo na", attNumber.includes("parbo na"), attNumber);
 const attPhoto = await traitChat(attId, "Ekta selfie photo dao");
-check("attitude girl photo request: nah parbo na", attPhoto.includes("না, পারবো না"), attPhoto);
+check("attitude girl photo request: nah parbo na", attPhoto.includes("parbo na") || attPhoto.includes("profile"), attPhoto);
 const attMeet = await traitChat(attId, "Dekha korba amar sathe?");
-check("attitude girl meet request: nah parbo na", attMeet.includes("না, পারবো না"), attMeet);
+check("attitude girl meet request: nah parbo na", attMeet.includes("parbo na"), attMeet);
 const attBf = await traitChat(attId, "Tumi ki single? Prem korba?");
-check("attitude girl relationship: amar bf ase", attBf.includes("আমার bf আছে"), attBf);
+check("attitude girl relationship: amar bf ase", attBf.includes("amar bf ase") || attBf.includes("bf ase"), attBf);
 const friName = await traitChat(traitUser("girl", "friendly"), "Tomar nam ki?");
 check("friendly girl name question unchanged (no attitude deflect)",
-  !friName.includes("আপনাকে কেন বলবো") && !friName.includes("আমার bf আছে"), friName);
+  !friName.includes("apnake keno bolbo") && !friName.includes("bf ase") && friName.length < 40, friName);
 
 ac = await aiChat("Kemon acho? Ki koro ekhon?");
-check("AI chat Roman Bangla -> Bangla script reply (sob Bangla)",
-  /[\u0980-\u09FF]/.test(ac.aiReply.body) && !/\bAI\b/.test(ac.aiReply.body), ac.aiReply.body);
+check("AI chat Roman Bangla -> short Roman Bangla reply (owner style)",
+  !/[\u0980-\u09FF]/.test(ac.aiReply.body) && ac.aiReply.body.length < 60 && !/\bAI\b/.test(ac.aiReply.body), ac.aiReply.body);
+// Human style v67: screenshot cases — Hai / tor nam / generic English gone
+const haiReply = await traitChat(attId, "Hai");
+check("human style: Hai -> short roman, no generic English",
+  haiReply.length <= 30 && /haii|bolo|hm|oii/.test(haiReply) && !/I see|Tell me more/i.test(haiReply), haiReply);
+const torNam = await traitChat(attId, "তোর নাম?");
+check("human style: tor nam? attitude deflects directly",
+  torNam.includes("আপনাকে কেন বলবো") || torNam.includes("apnake keno bolbo"), torNam);
+const styleMsgs = ["accha", "hm", "tai naki", "ki koro", "khaiso?", "cha khaba?", "ajke gorom onek", "cricket dekhso?", "gan shuncho?", "oii"];
+const styleReplies = [];
+for (const msg of styleMsgs) styleReplies.push(await traitChat(traitUser("girl", "friendly"), msg));
+check("human style: replies very short, no generic/formal phrases",
+  styleReplies.every((b) => b.length <= 60 && !/I see|Tell me more|Interesting|bujhlam bujhlam|addai|আড্ডা জমে/i.test(b)),
+  styleReplies.join(" | "));
+check("human style: emoji only sometimes (<=40% of sample)",
+  styleReplies.filter((b) => /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(b)).length <= 4,
+  styleReplies.join(" | "));
 
 check("ai badge tiny: plain AI text, no background pill", (() => {
   const css = readFileSync(root + "public/styles.css", "utf8");

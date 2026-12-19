@@ -1777,7 +1777,6 @@ const SCHEMA = [
  "INSERT OR IGNORE INTO reactions(post_id,user_id,type,created_at) SELECT post_id,user_id,'like',created_at FROM likes",
  "CREATE TABLE IF NOT EXISTS comments (\n  id TEXT PRIMARY KEY,\n  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  body TEXT NOT NULL,\n  created_at INTEGER NOT NULL,\n  parent_id TEXT REFERENCES comments(id) ON DELETE CASCADE\n)",
  "CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id, created_at ASC)",
- "CREATE INDEX IF NOT EXISTS idx_comments_parent ON comments(parent_id, created_at ASC)",
  "CREATE TABLE IF NOT EXISTS friendships (\n  requester_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  addressee_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  status TEXT NOT NULL CHECK (status IN ('pending','accepted')),\n  created_at INTEGER NOT NULL,\n  PRIMARY KEY (requester_id, addressee_id)\n)",
  "CREATE INDEX IF NOT EXISTS idx_friendships_addressee ON friendships(addressee_id, status)",
  "CREATE TABLE IF NOT EXISTS follows (\n  follower_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  followee_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  created_at INTEGER NOT NULL,\n  PRIMARY KEY (follower_id, followee_id)\n)",
@@ -1798,76 +1797,105 @@ const SCHEMA = [
  "CREATE INDEX IF NOT EXISTS idx_reel_comments_reel ON reel_comments(reel_id, created_at ASC)"
 ];
 let schemaDone = false;
-const SCHEMA_VERSION = "70";
-async function ensureSchema(env) {
-  if (!schemaDone) {
-    // Fast path (v58): one indexed marker query per cold isolate instead
-    // of ~30 CREATEs + 18 ALTERs + seed + restore checks on EVERY cold
-    // isolate (that was seconds on the first request). Full setup runs
-    // only when the marker is absent/stale (first deploy / upgrade).
-    try {
-      const mark = await env.DB.prepare("SELECT value FROM app_meta WHERE key='schema_version'").first();
-      if (mark && mark.value === SCHEMA_VERSION) { schemaDone = true; return; }
-    } catch {}
-      await env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)));
-      // Idempotent column migrations for pre-existing production tables,
-      // run in parallel (one round-trip window on cold isolate, then the
-      // boolean flag only — never cache a promise across Workers requests
-      // (cross-request promise resolution throws in production).
-      await Promise.all([
-        "ALTER TABLE users ADD COLUMN last_seen_at INTEGER",
-        "ALTER TABLE users ADD COLUMN pw_iterations INTEGER",
-        "ALTER TABLE posts ADD COLUMN photo_width INTEGER",
-        "ALTER TABLE posts ADD COLUMN photo_height INTEGER",
-        "ALTER TABLE reels ADD COLUMN views INTEGER NOT NULL DEFAULT 0",
-        "ALTER TABLE reels ADD COLUMN upload_key TEXT",
-        "ALTER TABLE reels ADD COLUMN video_parts TEXT",
-        "ALTER TABLE reels ADD COLUMN video_size INTEGER",
-        "ALTER TABLE reels ADD COLUMN video_part_size INTEGER",
-        "ALTER TABLE messages ADD COLUMN photo_id TEXT",
-        "ALTER TABLE messages ADD COLUMN reply_to_id TEXT",
-        "ALTER TABLE messages ADD COLUMN read_at INTEGER",
-        "ALTER TABLE messages ADD COLUMN unsent_at INTEGER",
-        "ALTER TABLE users ADD COLUMN is_ai INTEGER NOT NULL DEFAULT 0",
-        "ALTER TABLE users ADD COLUMN avatar_url TEXT",
-        "ALTER TABLE users ADD COLUMN cover_url TEXT",
-        "ALTER TABLE users ADD COLUMN ai_persona TEXT",
-        "ALTER TABLE posts ADD COLUMN photo_url TEXT",
-        "ALTER TABLE posts ADD COLUMN ai_day TEXT",
-        "ALTER TABLE posts ADD COLUMN ai_boost INTEGER",
-        "ALTER TABLE comments ADD COLUMN parent_id TEXT",
-      ].map(async (q) => { try { await env.DB.prepare(q).run(); } catch {} }));
-      try { await env.DB.prepare(
-        "CREATE UNIQUE INDEX IF NOT EXISTS idx_posts_ai_day ON posts(user_id, ai_day) WHERE ai_day IS NOT NULL").run(); } catch {}
-      try { await env.DB.prepare(
-        `CREATE TABLE IF NOT EXISTS ai_friend_requests (
-           user_id TEXT NOT NULL, ai_id TEXT NOT NULL, created_at INTEGER NOT NULL,
-           PRIMARY KEY (user_id, ai_id))`).run(); } catch {}
-      try { await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_users_is_ai ON users(is_ai, username)").run(); } catch {}
-      try { await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_users_display_name ON users(display_name)").run(); } catch {}
-      try { await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_comments_parent ON comments(parent_id, created_at ASC)").run(); } catch {}
-      try { await seedAiProfiles(env); await refreshAiAvatars(env); await ensureAiFollowOwner(env); } catch {}
-      // Owner swap back: YouTube reels in, Facebook out (one-time, idempotent).
-      try {
-        const admin = await env.DB.prepare("SELECT id FROM users WHERE is_admin=1 LIMIT 1").first();
-        const yt = await env.DB.prepare("SELECT COUNT(*) AS n FROM reels WHERE provider='youtube'").first();
-        if (admin && yt && yt.n === 0) {
-          await env.DB.prepare("DELETE FROM reels WHERE provider='facebook'").run();
-          const t = Date.now();
-          for (let i = 0; i < RESTORE500.length; i += 50) {
-            await env.DB.batch(RESTORE500.slice(i, i + 50).map(([vid, name, profile, title], j) =>
-              env.DB.prepare("INSERT OR IGNORE INTO reels(id,embed_url,provider,creator_name,creator_profile_url,caption,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)")
-                .bind(crypto.randomUUID(), `https://www.youtube-nocookie.com/embed/${vid}?rel=0&modestbranding=1&playsinline=1&enablejsapi=1`, "youtube", name, profile, title, admin.id, t - i - j)));
-          }
-        }
-      } catch {}
-      try {
-        await env.DB.prepare("CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)").run();
-        await env.DB.prepare("INSERT INTO app_meta(key,value) VALUES('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-          .bind(SCHEMA_VERSION).run();
-      } catch {}
-    schemaDone = true;
+const SCHEMA_VERSION = "72";
+// Columns added after launch. NEVER trust the marker alone: a previous
+// deploy wrote marker 70 while comments.parent_id was still missing on
+// the live DB (ALTER errors were swallowed), so every comment query
+// 500'd with "no such column: parent_id". ensureColumns() checks the
+// real table shape (PRAGMA) on every cold isolate, adds whatever is
+// missing regardless of marker, and throws if it cannot heal — the
+// marker is only written after verification passes.
+const MIGRATED_COLUMNS = [
+  ["users", "last_seen_at", "ALTER TABLE users ADD COLUMN last_seen_at INTEGER"],
+  ["users", "pw_iterations", "ALTER TABLE users ADD COLUMN pw_iterations INTEGER"],
+  ["users", "is_ai", "ALTER TABLE users ADD COLUMN is_ai INTEGER NOT NULL DEFAULT 0"],
+  ["users", "avatar_url", "ALTER TABLE users ADD COLUMN avatar_url TEXT"],
+  ["users", "cover_url", "ALTER TABLE users ADD COLUMN cover_url TEXT"],
+  ["users", "ai_persona", "ALTER TABLE users ADD COLUMN ai_persona TEXT"],
+  ["posts", "photo_width", "ALTER TABLE posts ADD COLUMN photo_width INTEGER"],
+  ["posts", "photo_height", "ALTER TABLE posts ADD COLUMN photo_height INTEGER"],
+  ["posts", "photo_url", "ALTER TABLE posts ADD COLUMN photo_url TEXT"],
+  ["posts", "ai_day", "ALTER TABLE posts ADD COLUMN ai_day TEXT"],
+  ["posts", "ai_boost", "ALTER TABLE posts ADD COLUMN ai_boost INTEGER"],
+  ["reels", "views", "ALTER TABLE reels ADD COLUMN views INTEGER NOT NULL DEFAULT 0"],
+  ["reels", "upload_key", "ALTER TABLE reels ADD COLUMN upload_key TEXT"],
+  ["reels", "video_parts", "ALTER TABLE reels ADD COLUMN video_parts TEXT"],
+  ["reels", "video_size", "ALTER TABLE reels ADD COLUMN video_size INTEGER"],
+  ["reels", "video_part_size", "ALTER TABLE reels ADD COLUMN video_part_size INTEGER"],
+  ["messages", "photo_id", "ALTER TABLE messages ADD COLUMN photo_id TEXT"],
+  ["messages", "reply_to_id", "ALTER TABLE messages ADD COLUMN reply_to_id TEXT"],
+  ["messages", "read_at", "ALTER TABLE messages ADD COLUMN read_at INTEGER"],
+  ["messages", "unsent_at", "ALTER TABLE messages ADD COLUMN unsent_at INTEGER"],
+  ["comments", "parent_id", "ALTER TABLE comments ADD COLUMN parent_id TEXT"],
+];
+async function ensureColumns(env) {
+  const tables = [...new Set(MIGRATED_COLUMNS.map(([t]) => t))];
+  const shape = {};
+  for (const t of tables) {
+    const rows = (await env.DB.prepare(`PRAGMA table_info(${t})`).all()).results;
+    shape[t] = new Set(rows.map((r) => r.name));
   }
+  for (const [table, column, ddl] of MIGRATED_COLUMNS) {
+    if (shape[table].size && !shape[table].has(column)) {
+      await env.DB.prepare(ddl).run();
+      shape[table].add(column);
+    }
+  }
+  // Verify against the real shape again; fail loudly (and retry next
+  // request, schemaDone stays false) instead of marking a broken DB done.
+  for (const t of tables) {
+    if (!shape[t].size) continue; // table not created yet; SCHEMA handles it
+    const rows = (await env.DB.prepare(`PRAGMA table_info(${t})`).all()).results;
+    const have = new Set(rows.map((r) => r.name));
+    for (const [table, column] of MIGRATED_COLUMNS)
+      if (table === t && !have.has(column))
+        throw new Error(`schema heal failed: ${table}.${column} still missing`);
+  }
+  try { await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_comments_parent ON comments(parent_id, created_at ASC)").run(); } catch {}
+}
+async function ensureSchema(env) {
+  if (schemaDone) return;
+  // Fast path: marker current AND real columns verified/healed.
+  let marker = null;
+  try {
+    const mark = await env.DB.prepare("SELECT value FROM app_meta WHERE key='schema_version'").first();
+    marker = mark && mark.value;
+  } catch {}
+  if (marker === SCHEMA_VERSION) {
+    await ensureColumns(env);
+    schemaDone = true;
+    return;
+  }
+  await env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)));
+  await ensureColumns(env);
+  try { await env.DB.prepare(
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_posts_ai_day ON posts(user_id, ai_day) WHERE ai_day IS NOT NULL").run(); } catch {}
+  try { await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS ai_friend_requests (
+       user_id TEXT NOT NULL, ai_id TEXT NOT NULL, created_at INTEGER NOT NULL,
+       PRIMARY KEY (user_id, ai_id))`).run(); } catch {}
+  try { await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_users_is_ai ON users(is_ai, username)").run(); } catch {}
+  try { await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_users_display_name ON users(display_name)").run(); } catch {}
+  try { await seedAiProfiles(env); await refreshAiAvatars(env); await ensureAiFollowOwner(env); } catch {}
+  // Owner swap back: YouTube reels in, Facebook out (one-time, idempotent).
+  try {
+    const admin = await env.DB.prepare("SELECT id FROM users WHERE is_admin=1 LIMIT 1").first();
+    const yt = await env.DB.prepare("SELECT COUNT(*) AS n FROM reels WHERE provider='youtube'").first();
+    if (admin && yt && yt.n === 0) {
+      await env.DB.prepare("DELETE FROM reels WHERE provider='facebook'").run();
+      const t = Date.now();
+      for (let i = 0; i < RESTORE500.length; i += 50) {
+        await env.DB.batch(RESTORE500.slice(i, i + 50).map(([vid, name, profile, title], j) =>
+          env.DB.prepare("INSERT OR IGNORE INTO reels(id,embed_url,provider,creator_name,creator_profile_url,caption,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)")
+            .bind(crypto.randomUUID(), `https://www.youtube-nocookie.com/embed/${vid}?rel=0&modestbranding=1&playsinline=1&enablejsapi=1`, "youtube", name, profile, title, admin.id, t - i - j)));
+      }
+    }
+  } catch {}
+  // Marker LAST, only after ensureColumns verified the real shape.
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)").run();
+  await env.DB.prepare("INSERT INTO app_meta(key,value) VALUES('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+    .bind(SCHEMA_VERSION).run();
+  schemaDone = true;
 }
 // Background work (AI seed/daily/activity) must never block a user
 // response: run it via ctx.waitUntil after the response is sent.

@@ -782,12 +782,12 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: shell no-cache, versioned code immutable + SW v71/assets v71",
+check("cache: shell no-cache, versioned code immutable + SW v72/assets v72",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v71") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=71"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v72") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=72"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -1487,10 +1487,37 @@ check("threading UI guards (nested replies, Reply button, toggle, CSS)", (() => 
     appJs.includes("data-toggle-replies") && appJs.includes("comment-replies") &&
     css.includes(".comment-replies{") && css.includes(".comment-reply-btn{") &&
     srv.includes("aiReplyCount") && srv.includes("parent_id") &&
-    srv.includes('SCHEMA_VERSION = "70"');
+    srv.includes('SCHEMA_VERSION = "72"');
 })());
 r = await call("POST", "/api/ai/activity", { cookie: shahinCookie, body: {} });
 check("v70 activity idempotent (rerun adds 0 replies)", r.data.repliesAdded === 0, JSON.stringify(r.data));
+
+// --- v72 urgent: marker written but parent_id missing must self-heal ---
+for (const marker of ["70", "72"]) {
+  const healDb = new DatabaseSync(":memory:");
+  healDb.exec(readFileSync(root + "schema.sql", "utf8"));
+  healDb.exec("DROP INDEX IF EXISTS idx_comments_parent");
+  healDb.exec("ALTER TABLE comments DROP COLUMN parent_id");
+  healDb.exec("CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)");
+  healDb.prepare("INSERT INTO app_meta(key,value) VALUES('schema_version',?)").run(marker);
+  const healEnv = { DB: {
+    prepare(sql) { const stmt = healDb.prepare(sql); let args = [];
+      const api = { bind(...a) { args = a; return api; },
+        async first() { return stmt.get(...args) || null; },
+        async all() { return { results: stmt.all(...args) }; },
+        async run() { stmt.run(...args); return { success: true }; } };
+      return api; },
+    async batch(stmts) { const out = []; for (const st of stmts) out.push(await st.run()); return out; },
+  }, PHOTOS, __fetch: env.__fetch };
+  const fresh = await import("../functions/_lib/app.js?heal=" + marker);
+  const hr = await fresh.handleRequest(new Request("https://dnjbook.test/api/health"), healEnv);
+  const cols = healDb.prepare("PRAGMA table_info(comments)").all().map((c) => c.name);
+  const mark = healDb.prepare("SELECT value FROM app_meta WHERE key='schema_version'").get();
+  check(`schema heal: marker=${marker} without parent_id -> request ok, column restored`,
+    hr.status === 200 && cols.includes("parent_id") && mark.value === "72",
+    `status=${hr.status} cols=${cols} marker=${mark && mark.value}`);
+  healDb.close();
+}
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

@@ -3354,14 +3354,25 @@ async function viewChat(view, userId) {
       reactions: [], readAt: null, unsent: false, createdAt: Date.now() };
     messages.push(temp); renderAll(true);
     try {
-      const { message, aiReply, aiTypingMs } = await postJson(`/api/messages/${userId}`, payload);
+      const { message, aiReply, aiReply2, aiTypingMs, aiReplyDelayMs, aiSeenMs, aiGhosted } =
+        await postJson(`/api/messages/${userId}`, payload);
       messages = messages.map((m) => m.id === temp.id ? message : m);
       renderAll(true);
-      if (aiReply) { // AI profile: typing dots, then the auto-reply lands
-        typingShown = true; renderAll(true);
+      // v80 human timing: seen age/pore, typing sudhu sesh ongse,
+      // late reply late-i ashe, ghost hole seen kore chup thake,
+      // double-text por por ashe. Poll sync-o due holei dekhay.
+      if (aiSeenMs) setTimeout(() => poll().catch(() => {}), Math.min(aiSeenMs + 300, 120000));
+      if (aiGhosted) { /* seen kore reply dilo na — manusher motoi */ }
+      else if (aiReply) {
+        const delay = Math.max(450, aiReplyDelayMs || aiTypingMs || 900);
+        const typingFor = Math.min(delay, Math.max(450, aiTypingMs || 900));
+        setTimeout(() => { typingShown = true; renderAll(true); }, Math.max(0, delay - typingFor));
         setTimeout(() => { typingShown = false;
           if (!messages.some((m) => m.id === aiReply.id)) messages.push(aiReply);
-          renderAll(true); }, Math.min(2600, Math.max(450, aiTypingMs || 900)));
+          renderAll(true); poll().catch(() => {}); }, delay);
+        if (aiReply2) setTimeout(() => {
+          if (!messages.some((m) => m.id === aiReply2.id)) messages.push(aiReply2);
+          renderAll(true); }, delay + Math.max(600, aiReply2.createdAt - aiReply.createdAt));
       }
     } catch (err) {
       messages = messages.filter((m) => m.id !== temp.id); renderAll(false);
@@ -3446,8 +3457,13 @@ function stopAiSchedulers() {
 function scheduleAiFriendRequests() {
   if (!me || me.isAi || aiFriendStartedFor === me.id) return;
   aiFriendStartedFor = me.id;
+  let firstStep = true;
   const step = async () => {
     if (!me || document.hidden && false) return;
+    // v80: prothom request 10s-e, porer gula manusher moto irregular
+    // gap-e (60s + random extra) — ghori dhore proti minute-e na.
+    if (!firstStep) await new Promise((r) => setTimeout(r, Math.random() * 45000));
+    firstStep = false;
     try {
       const d = await postJson("/api/ai/friend-request/next", {});
       if (d.from) { toast(`🤖 ${d.from.displayName} sent you a friend request`); refreshBadges(); }

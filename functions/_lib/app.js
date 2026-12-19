@@ -76,8 +76,12 @@ const publicUser = (u) => {
   // so it is always fresh even before the sampled DB materialization
   // reaches a row; real users use their real heartbeat.
   const pres = u.is_ai ? aiPresenceForUsername(u.username) : null;
+  let bio = u.bio || "";
+  if (u.is_ai && u.ai_persona) { // v80: per-person bio, stale uniform bio bad
+    try { const pa = JSON.parse(u.ai_persona); bio = aiHumanBio(u.username, pa.city, pa.interest); } catch {}
+  }
   return {
-    id: u.id, username: u.username, displayName: u.display_name, bio: u.bio || "",
+    id: u.id, username: u.username, displayName: u.display_name, bio,
     avatarPhotoId: u.avatar_photo_id || null, coverPhotoId: u.cover_photo_id || null,
     isAdmin: !!u.is_admin, isAi: !!u.is_ai,
     avatarUrl: avatarUrlFor(u.username, u.is_ai, u.avatar_url), coverUrl: u.cover_url || null,
@@ -596,6 +600,156 @@ function aiTraitAt(gender, i) {
   return gender === "girl" ? (r < 8 ? "attitude" : "friendly")
                            : (r < 7 ? "friendly" : "arrogant");
 }
+// ---- HUMAN BEHAVIOUR (v80, permanent) ----
+// Owner: "shudhu chat-e na, sobar moddhe human behaviour lagao."
+// Every AI is a DIFFERENT person, everywhere — chat, comments, posts,
+// reactions, friend requests, activity timing, online/offline, typing,
+// seen, late/no reply. No robotic uniform behaviour: each profile has
+// its own chronotype (early/night-owl), sociability, talkativeness,
+// emoji habit + favourite emoji, slang level, spelling style,
+// punctuation habit, laugh style, reply speed, ghost tendency, daily
+// mood, interests, reaction bias, comment/post style and friend-accept
+// style. All derived deterministically from username (zero storage, no
+// migration — existing 80k rows instantly become individuals), mood
+// re-rolls per Dhaka day. Future AI features MUST go through
+// aiHumanProfile/aiMoodOf/aiHumanize instead of uniform constants.
+const AI_FAV_EMOJI = ["🙂", "😌", "🤣", "😂", "💚", "🔥", "😍", "🙏", "☕", "🌸", "😄", "🤭"];
+const aiHumanCache = new Map();
+function aiHumanProfile(username) {
+  const u = String(username || "ai.bondhu");
+  const cached = aiHumanCache.get(u);
+  if (cached) return cached;
+  const h = (salt) => seedHash("human80:" + salt + ":" + u);
+  const pct = (salt) => h(salt) % 100;
+  const chronotype = ["early", "normal", "normal", "night"][h("chrono") % 4];
+  const sociability = pct("social");            // 0 lurker .. 99 addabaj
+  const talkative = pct("talk");
+  const emojiRate = [0, 0, 0.05, 0.1, 0.15, 0.25, 0.35, 0.5][h("emoji") % 8];
+  const slang = h("slang") % 3;                 // 0 clean, 1 casual, 2 heavy slang
+  const spelling = h("spell") % 3;              // 0 proper, 1 casual, 2 shortcut
+  const punct = ["none", "none", "dots", "bang", "soft"][h("punct") % 5];
+  const laugh = ["haha", "hehe", "🤣", "😂", "hihi", "haha"][h("laugh") % 6];
+  const replySpeed = ["fast", "normal", "normal", "slow", "veryslow"][h("speed") % 5];
+  const reactionBias = ["like", "love", "haha", "wow", "empath", "like"][h("react") % 6];
+  const commentStyle = ["short", "normal", "normal", "oneword", "question"][h("comment") % 5];
+  const postStyle = ["short", "normal", "question", "photo", "normal"][h("post") % 5];
+  const acceptStyle = ["instant", "instant", "instant", "delayed", "picky"][h("accept") % 5];
+  // Bichitro bot: dialect (Dhaka/Chittagong/Sylhet/Barishal/...),
+  // boyosh group, pesha — sobar alada, username theke derived.
+  const dialect = ["dhaka","dhaka","dhaka","dhaka","chittagong","chittagong",
+    "sylhet","sylhet","barishal","barishal","rajshahi","khulna"][h("dialect") % 12];
+  const ageGroup = ["student","20s","20s","30s","30s","40s"][h("age") % 6];
+  const profession = ["student","chakrijibi","business","freelancer","teacher",
+    "dokandar","grihini","driver","nurse","engineer"][h("prof") % 10];
+  const interests = [0, 1, 2].map((k) =>
+    AI_INTERESTS[(h("interest" + k) + k * 5) % AI_INTERESTS.length])
+    .filter((x, k, arr) => arr.indexOf(x) === k);
+  const prof = { username: u, chronotype, sociability, talkative, emojiRate,
+    favEmoji: AI_FAV_EMOJI[h("fav") % AI_FAV_EMOJI.length], slang, spelling,
+    punct, laugh, replySpeed, reactionBias, commentStyle, postStyle,
+    acceptStyle, interests, dialect, ageGroup, profession,
+    ghostPct: 4 + (h("ghost") % 18),            // seen kore reply na dewar chance
+    typingMsPerChar: 16 + (h("typing") % 42),   // 16..57 ms/char, sobar alada
+    moodBase: pct("mood") };
+  if (aiHumanCache.size > 6000) aiHumanCache.clear();
+  aiHumanCache.set(u, prof);
+  return prof;
+}
+// Daily mood per AI: same person, different day = different mood.
+// Khushi manush emoji/laugh beshi, busy/klanto short + late, rag
+// mood-e curt, mon-kharap norom. Attitude trait-e rag ektu beshi.
+function aiMoodOf(username, t = now(), trait = "") {
+  const day = Math.floor((t + 6 * 3600000) / 86400000);
+  const roll = seedHash("mood80:" + username + ":" + day) % 100;
+  const ragCut = trait === "attitude" || trait === "arrogant" ? 8 : 3;
+  if (roll < ragCut) return "rag";
+  if (roll < ragCut + 7) return "mon-kharap";
+  if (roll < ragCut + 17) return "busy";
+  if (roll < ragCut + 32) return "klanto";
+  if (roll < ragCut + 62) return "khushi";
+  return "normal";
+}
+const AI_SLANG_ROMAN = [
+  [/\bbhalo\b/g, "valo"], [/\bache\b/g, "ase"], [/\bachi\b/g, "asi"],
+  [/\bacho\b/g, "aso"], [/\bkorcho\b/g, "korteso"], [/\bbolcho\b/g, "bolteso"],
+  [/\bekhon\b/g, "ekhn"], [/\bjacchi\b/g, "jaitesi"], [/\baschi\b/g, "aitesi"],
+  [/\bdhonnobad\b/g, "tnx"], [/\bthank you\b/g, "tnx"], [/\bhmm\b/g, "hm"],
+  [/\baccha\b/g, "acha"], [/\bkhub\b/g, "kub"], [/\bonek\b/g, "onk"],
+];
+const AI_SLANG_HEAVY = [
+  [/\bhobe\b/g, "hoibo"], [/\bjabo\b/g, "jamu"], [/\bkhabo\b/g, "khamu"],
+  [/\bdibo\b/g, "dimu"], [/\bkorba\b/g, "korbi"], [/\bbolba\b/g, "bolbi"],
+];
+const AI_SPELL_BN = [
+  [/হয়েছে(?![\u0980-\u09FF])/g, "হইছে"], [/লাগছে(?![\u0980-\u09FF])/g, "লাগতেছে"],
+  [/করছি(?![\u0980-\u09FF])/g, "করতেছি"], [/বলছি(?![\u0980-\u09FF])/g, "বলতেছি"],
+  [/খেয়েছো(?![\u0980-\u09FF])/g, "খাইছো"], [/গিয়েছিলাম(?![\u0980-\u09FF])/g, "গেছিলাম"],
+];
+// Per-person text style: emoji habit, laugh, slang, spelling,
+// punctuation. Key phrases (apnake keno bolbo / na parbo na / amar bf
+// ase / challenge lines) are never rewritten — substitutions above do
+// not touch them. seedText makes the same person vary message to
+// message (sometimes emoji, sometimes na) around their own rate.
+function aiHumanize(text, username, seedText = "", opts = {}) {
+  if (!text) return text;
+  const p = aiHumanProfile(username);
+  const mood = opts.mood || "normal";
+  const roll = seedHash("humanize:" + username + ":" + seedText) % 100;
+  let out = String(text);
+  const bn = /[\u0980-\u09FF]/.test(out);
+  // Laugh style: keu haha, keu hehe, keu sudhu emoji.
+  if (p.laugh !== "haha") out = out.replace(/\bhaha\b/gi, p.laugh).replace(/হাহা/g, p.laugh === "hehe" ? "হিহি" : p.laugh);
+  if (!bn && p.slang >= 1 && roll < 85)
+    for (const [re, to] of AI_SLANG_ROMAN) out = out.replace(re, to);
+  if (!bn && p.slang >= 2 && roll < 60)
+    for (const [re, to] of AI_SLANG_HEAVY) out = out.replace(re, to);
+  if (!bn && p.slang >= 1 && roll < 70) {
+    const dial = {
+      chittagong: [[/\bvalo\b/g, "bala"], [/\bekhn\b/g, "ehn"], [/\bkoi\b/g, "hode"], [/\bkhaiso\b/g, "haisu"]],
+      sylhet: [[/\bvalo\b/g, "bala"], [/\bki koro\b/g, "kita korray"], [/\bkoi\b/g, "kunano"], [/\bkhaiso\b/g, "khaisoni"]],
+      barishal: [[/\bekhn\b/g, "ehon"], [/\bkoi\b/g, "komne"], [/\bkhaiso\b/g, "khaicho"], [/\basho\b/g, "aho"]],
+      dhaka: [[/\bbondhu\b/g, "mama"], [/\btension\b/g, "pera"]],
+      rajshahi: [[/\bvalo\b/g, "bhalo"], [/\bekhn\b/g, "ekhon"]],
+      khulna: [[/\bvalo\b/g, "bhalo"], [/\bkhaiso\b/g, "kheyso"]],
+    }[p.dialect] || [];
+    for (const [re, to] of dial) out = out.replace(re, to);
+  }
+  if (bn && p.spelling >= 1 && roll < 85)
+    for (const [re, to] of AI_SPELL_BN) out = out.replace(re, to);
+  if (!bn && p.spelling >= 2 && roll < 50)
+    out = out.replace(/\btumi\b/g, "tmi").replace(/\bvalo\b/g, "vlo");
+  // Expressive letter repeat, majhe majhe (khushi mood-e beshi).
+  if ((mood === "khushi" || p.talkative > 75) && roll % 5 === 0)
+    out = out.replace(/\b(valo|joss|haii|sotti)\b/, (m) => m + m.slice(-1));
+  // Emoji habit: nijer rate onujayi — keu kokhono na, keu pray sobsomoy
+  // nijer favourite emoji. Rag/mon-kharap mood-e emoji kome jay.
+  let rate = p.emojiRate;
+  if (mood === "khushi") rate = rate === 0 ? 0.06 : Math.min(0.75, rate + 0.12);
+  if (mood === "rag" || mood === "mon-kharap" || mood === "busy") rate *= 0.35;
+  const hasEmoji = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(out);
+  if (hasEmoji && roll >= rate * 100)
+    out = out.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "").replace(/\s{2,}/g, " ").trim();
+  else if (!hasEmoji && roll < rate * 100 && !opts.noEmojiAdd)
+    out = out.replace(/[.!।]*$/, "") + " " + p.favEmoji;
+  // Punctuation habit (question mark kokhono bad na).
+  if (!out.includes("?")) {
+    if (p.punct === "dots" && roll % 3 === 0) out = out.replace(/[.!।]*$/, "...");
+    else if (p.punct === "bang" && (mood === "khushi" || roll % 4 === 0)) out = out.replace(/[.!।]*$/, "!");
+    else if (p.punct === "none") out = out.replace(/[.]$/, "");
+  }
+  return out.replace(/\s{2,}/g, " ").trim();
+}
+// Friend request accept-o manusher moto: keu sathe sathe, keu ghonta
+// pore, picky/attitude manush din pore. Delay par hole sweep accept
+// kore dey (GET /friends + AI activity trigger-e).
+function aiAcceptDelayMs(username) {
+  const p = aiHumanProfile(username);
+  if (p.acceptStyle === "instant") return 0;
+  const h = seedHash("accept80:" + username);
+  const base = p.acceptStyle === "picky" ? (6 + h % 42) * 3600000
+    : (10 + h % 350) * 60000;
+  return aiMoodOf(username) === "busy" ? base * 2 : base;
+}
 // Interleaved boy/girl by index (even=boy, odd=girl) so any even-sized
 // rotating subset stays 50/50. Deterministic + lazy: O(1) per profile.
 
@@ -660,12 +814,39 @@ function aiProfileAt(index) {
     avatar: aiAvatarUrl(username, gender, i),
     cover: `https://picsum.photos/seed/dnjbook-${username}/960/356` };
 }
-const AI_BIOS = [
-  (a) => `${a.city} থেকে · ${a.interest} খুব প্রিয় · প্রতিদিন পোস্ট করি, চ্যাটে রিপ্লাইও দেই!`,
-  (a) => `${a.city}র মানুষ 😊 ${a.interest} আর বন্ধুদের আড্ডাই আমার ভালো লাগে`,
-  (a) => `আসসালামু আলাইকুম! ${a.city} থেকে বলছি · ${a.interest} নিয়ে পোস্ট করি প্রায়ই`,
-  (a) => `${a.interest} ভালোবাসি 💚 ${a.city} · নতুন বন্ধু মানেই নতুন আড্ডা`,
-];
+// Bio-o sobar alada (v80): keu ek line, keu emoji, keu sudhu shohor,
+// keu priyo jinish niye lomba. Derived from username — purano row-eo
+// response time-e notun bio dekhay, DB rewrite lage na. Bangla script-i
+// thake, AI kotha bio-te na (tiny badge-i ache).
+function aiHumanBio(username, city, interest) {
+  const p = aiHumanProfile(username);
+  const [i1, i2] = [interest || p.interests[0], p.interests[1] || p.interests[0]];
+  const c = city || "ঢাকা";
+  const pool = [
+    `${c} থেকে · ${i1} খুব প্রিয়`,
+    `${c}র মানুষ, ${i1} আর আড্ডা হইলেই হইলো`,
+    `আসসালামু আলাইকুম! ${c} থেকে বলছি`,
+    `${i1} ভালোবাসি · ${c}`,
+    `${c} · ${i1} · ${i2}`,
+    `মন ভালো থাকলেই সব ভালো · ${c}`,
+    `${i1} নিয়ে পোস্ট করি মাঝে মাঝে, ${c} থেকে`,
+    p.chronotype === "night" ? `রাত জাগা মানুষ · ${c} · ${i1}` : `সকালের মানুষ · ${c} · ${i1}`,
+    `${c}র ছেলে/মেয়ে, বন্ধু মানেই আড্ডা`,
+    `চা খাই, ${i1} দেখি, ঘুমাই · ${c}`,
+    `${{ student: "ছাত্র/ছাত্রী", chakrijibi: "চাকরিজীবী", business: "ব্যবসা করি",
+        freelancer: "ফ্রিল্যান্স কাজ করি", teacher: "শিক্ষকতা করি", dokandar: "দোকান চালাই",
+        grihini: "সংসার সামলাই", driver: "গাড়ি চালাই", nurse: "নার্সিং করি",
+        engineer: "ইঞ্জিনিয়ার" }[p.profession]} · ${c} · ${i1} প্রিয়`,
+    p.dialect === "chittagong" ? `চট্টগ্রামের মানুষ · ${i1} বালা লাগে`
+      : p.dialect === "sylhet" ? `সিলেটি মানুষ · ${i1} বালা লাগে`
+      : p.dialect === "barishal" ? `বরিশালের মানুষ · ${i1} ভালো লাগে`
+      : `${c}র মানুষ · ${i1} ভালো লাগে`,
+  ];
+  let bio = pool[seedHash("bio80:" + username) % pool.length];
+  if (p.emojiRate >= 0.35) bio += " " + p.favEmoji;
+  return bio;
+}
+const AI_BIOS = [(a) => aiHumanBio(a.username, a.city, a.interest)];
 // Progressive seeding: 80k rows must never land in one request (timeout +
 // D1 write burst). Each trigger fills the next AI_SEED_CHUNK profiles
 // (contiguous index range; existing 1200 are indices 0..1199) via
@@ -772,7 +953,7 @@ async function ensureAiFollowOwner(env, { throttle = false, chunk = AI_SEED_CHUN
   for (let i = have; i < end; i += 500) {
     const rows = [];
     for (let index = i; index < Math.min(end, i + 500); index++)
-      rows.push(`(${sqlLit(aiProfileAt(index).id)},${sqlLit(ownerId)},${t - (AI_FOLLOW_TOTAL - index) * 1000})`);
+      rows.push(`(${sqlLit(aiProfileAt(index).id)},${sqlLit(ownerId)},${t - (AI_FOLLOW_TOTAL - index) * 1000 - (seedHash('follow80:' + index) % 86400000)})`);
     stmts.push(env.DB.prepare(
       `INSERT OR IGNORE INTO follows(follower_id,followee_id,created_at) VALUES ${rows.join(",")}`));
   }
@@ -837,9 +1018,25 @@ function aiPresence(index, t = now()) {
   const delta = ((rank - hourNo * AI_ACTIVE_PER_HOUR) % AI_TOTAL + AI_TOTAL) % AI_TOTAL;
   const active = delta < AI_ACTIVE_PER_HOUR;
   const h = seedHash("ai-presence:" + index + ":" + hourNo);
-  const online = active && h % 3 !== 0;
-  const lastSeenAt = online ? t - (h % 110000)
-    : active ? t - (3 + (h % 52)) * 60000
+  // v80 human presence: chronotype onujayi ke kokhn online thake —
+  // early bird sokale, night owl rate; busy/klanto mood-e kom online,
+  // sociable manush beshi khon online. Active rotation (2,000/hour)
+  // thakei, tar moddhe online hobar chance sobar alada.
+  const a = aiProfileAt(index), p = aiHumanProfile(a.username);
+  const dhakaHour = new Date(t + 6 * 3600000).getUTCHours();
+  const awake = p.chronotype === "early" ? (dhakaHour >= 5 && dhakaHour <= 22)
+    : p.chronotype === "night" ? (dhakaHour >= 11 || dhakaHour <= 3)
+    : (dhakaHour >= 7 && dhakaHour <= 23);
+  const mood = aiMoodOf(a.username, t, a.trait);
+  let onlinePct = awake ? 72 : 22;
+  onlinePct += Math.round((p.sociability - 50) / 4);
+  if (mood === "busy" || mood === "klanto") onlinePct -= 25;
+  if (mood === "khushi") onlinePct += 10;
+  const online = active && (h % 100) < Math.max(5, Math.min(92, onlinePct));
+  // Session style-o alada: keu ekhn-i active, keu 40 min age check
+  // kore gese, lurker-ra onek age.
+  const lastSeenAt = online ? t - (h % (p.sociability > 65 ? 45000 : 110000))
+    : active ? t - (2 + (h % (p.sociability > 65 ? 25 : 55))) * 60000 - (h % 60000)
     : t - (2 + (h % 38)) * 3600000 - (h % 3600000);
   return { active, online, lastSeenAt };
 }
@@ -966,11 +1163,28 @@ const AI_POSTS_BN = [
   "আজকের জন্য কৃতজ্ঞ 🙏 তোমরা কিসের জন্য কৃতজ্ঞ?",
   "{interest} আমার খুব প্রিয়, তোমাদের কার কার ভালো লাগে?",
 ];
+const AI_POSTS_MOOD_BN = {
+  khushi: ["আজ মনটা খুব ভালো, আলহামদুলিল্লাহ 😊", "খুশি খুশি লাগতেছে আজ, সবাই ভালো থাকো 💚", "আজকের দিনটা জোস যাইতেছে!"],
+  klanto: ["আজ একটু ক্লান্ত, তবু চলতেছে", "ঘুম দরকার খুব, কাল আবার নতুন দিন", "ক্লান্ত লাগতেছে, চা খাই এক কাপ ☕"],
+  "mon-kharap": ["মনটা আজ একটু খারাপ, দোয়া কইরো সবাই", "কিছু দিন এমনই যায়, ধৈর্য ধরি", "মন খারাপ হইলে আকাশ দেখি, হালকা লাগে"],
+  busy: ["আজ খুব ব্যস্ত, পরে কথা হবে সবার সাথে", "কাজের চাপে দিন শেষ, তবু আলহামদুলিল্লাহ"],
+  rag: ["মাথা গরম আজ, চুপ থাকাই ভালো", "রাগ উঠলে চা খাই, ঠান্ডা হই"],
+};
 function aiDailyPost(a, dayKey) {
   const h = seedHash(dayKey + ":" + a.username);
-  const text = AI_POSTS_BN[h % AI_POSTS_BN.length]
+  const p = aiHumanProfile(a.username);
+  const mood = aiMoodOf(a.username, Date.parse(dayKey + "T06:00:00Z"), a.trait);
+  // Mood + nijer interest onujayi post: khushi manush khushir post,
+  // mon-kharap din-e norom post, interest-lover nijer jinish niye.
+  let pool = AI_POSTS_BN;
+  if (AI_POSTS_MOOD_BN[mood] && h % 2 === 0) pool = AI_POSTS_MOOD_BN[mood];
+  let text = pool[h % pool.length]
     .replace("{interest}", a.interest).replace("{city}", a.city);
-  const withPhoto = h % 3 === 0;
+  if (p.postStyle === "short") text = text.split(/[—।!]/)[0].trim();
+  if (p.postStyle === "question" && !text.includes("?"))
+    text = text.replace(/[।!]*$/, "") + " — তোমরা কী বলো?";
+  text = aiHumanize(text, a.username, dayKey + ":post", { mood });
+  const withPhoto = p.postStyle === "photo" ? h % 2 === 0 : h % 4 === 0;
   return { text, photoUrl: withPhoto ? `https://picsum.photos/seed/dnj-${a.username}-${dayKey}/720/720` : null };
 }
 // Rotating subset: 100 of 80,000 AI profiles post each Dhaka day (50 boy /
@@ -1011,7 +1225,14 @@ async function ensureAiDailyPosts(env, opts = {}) {
   const t = now();
   const stmts = subset.slice(0, due).map((a, i) => {
     const post = aiDailyPost(a, key);
-    const slot = start + ((i * 53) % (20 * 60)) * 60000; // spread through the day
+    // v80: post-er somoy-o manusher moto — early bird sokale, night
+    // owl rate, sobar minute/second jitter alada (uniform slot na).
+    const hp = aiHumanProfile(a.username);
+    const baseHour = hp.chronotype === "early" ? 5 + (seedHash(a.username + key) % 5)
+      : hp.chronotype === "night" ? 19 + (seedHash(a.username + key) % 5)
+      : 8 + (seedHash(a.username + key) % 13);
+    const slot = start + baseHour * 3600000 +
+      (seedHash("slot:" + a.username + ":" + key) % 3600) * 1000;
     const created = Math.min(slot, t - (AI_DAILY_POSTS - i) * 1000);
     return env.DB.prepare(
       `INSERT OR IGNORE INTO posts(id,user_id,body,photo_id,photo_url,created_at,ai_day)
@@ -1044,7 +1265,7 @@ async function ensureAiDailyPosts(env, opts = {}) {
 // Combinatorial openers/modes/closers + slot-filled topic templates mean
 // comments on the same post vary in length and angle instead of repeating
 // a small generic pool. Persona city/interest is used only when relevant.
-const AI_COMMENT_VERSION = "v77";
+const AI_COMMENT_VERSION = "v80"; // v80: humanized per-person comments (replace v77)
 const AI_DETAIL_RULES = [
   ["rain", "বৃষ্টি", "weather", /বৃষ্টি|brishti|rain/],
   ["sky", "আকাশ", "weather", /আকাশ|akash|sky/],
@@ -1204,10 +1425,6 @@ function aiDetailWord(detail, lang, post) {
     .replace("ঘণ্টা", "ghonta").replace("মিনিট", "minit").replace("দিন", "din").replace("টাকা", "taka");
   return AI_DETAIL_ROMAN[detail.key] || detail.label;
 }
-function aiStripEmojiMostly(text, seed) {
-  if (seed % 4 === 0) return text;
-  return text.replace(/[\u{1F300}-\u{1FAFF}☕🌸💚✨🌿]/gu, "").replace(/\s+/g, " ").trim();
-}
 
 // PERMANENT RULE (owner, 2026-12-19): future-eo ei rule cholbe — kun
 // post-e Facebook-e jei dhoroner comment pore, sei dhoroner comment.
@@ -1334,16 +1551,27 @@ function aiLogicalComment(post, actor, i, attempt = 0, forceQuestion = false) {
   if (fbType !== "tech" && !a.choices) {
     const pool = AI_FB_COMMENTS[fbType] || AI_FB_COMMENTS.default;
     // Detail-specific comment majhe majhe (logical), baki FB pattern.
-    if (main && seed % 2 === 0 && !forceQuestion && fbType !== "sad") {
+    if (main && seed % 4 !== 0 && !forceQuestion && fbType !== "sad") {
       text = S([`${d} ta joss chilo`, `${d} shunlei valo lage`, `${d} niye thik bolsila`, `amar o ${d} valo lage`],
         [`${d}টা জোস ছিল`, `${d} শুনলেই ভালো লাগে`, `${d} নিয়ে ঠিক বলছিলা`, `আমারও ${d} ভালো লাগে`]);
       // v77: detail + FB-type pattern ekshathe (logical + type match)
       text += ", " + pick(pool[bn ? 1 : 0]).replace(/\?/g, "");
+    } else if (forceQuestion && main && seed % 3 === 0) {
+      // Question comment-o post-er detail niye (logical), baki ordhek
+      // FB type pattern — duitai thake.
+      text = S([`${d} ta kemon chilo?`, `${d} kobe hoilo?`, `${d} niye tarpor ki hoilo?`],
+        [`${d}টা কেমন ছিল?`, `${d} কবে হইলো?`, `${d} নিয়ে তারপর কী হইলো?`]);
     } else {
       text = pick(pool[forceQuestion ? (bn ? 3 : 2) : (bn ? 1 : 0)]);
     }
     if (isOwner && seed % 6 === 0 && !/^(vai|ভাই)/.test(text)) text = (bn ? "ভাই, " : "vai, ") + text;
-    text = aiStripEmojiMostly(text, seed);
+    // v80: commenter-er nijer style — emoji/slang/spelling/laugh/mood.
+    const hp80 = aiHumanProfile(actor.username);
+    if (hp80.commentStyle === "oneword" && !forceQuestion && !main &&
+        ["default","photo","funny"].includes(fbType) && seed % 3 === 0)
+      text = pick(bn ? ["জোস", "মাশাআল্লাহ", "সত্যি", "হুম"] : ["joss", "mashallah", "sotti", "hm"]);
+    text = aiHumanize(text, actor.username, post.id + ":" + i + ":" + attempt,
+      { mood: aiMoodOf(actor.username, post.created_at || now(), actor.trait || "") });
     if (attempt) text += pick(bn ? [" সত্যি", " হুম", " বুঝলা", " তাই না"] : [" sotti", " hm", " bujhla", " tai na"]);
     if (!forceQuestion) text = text.replace(/\?/g, bn ? "।" : "");
     return text.replace(/\s+/g, " ").trim().slice(0, 90);
@@ -1400,15 +1628,15 @@ function aiLogicalComment(post, actor, i, attempt = 0, forceQuestion = false) {
         "bug ashle janaiyo 😄", "first code er feel e alada",
         "new invention, joss vai", "launch hoile link dio",
         "code ta clean mone hocche", "app ta use kore dekhbo",
-        "website ta live hoile janaiyo", "eta to boro kaj hoise",
+        "website ta live hoile janaiyo", "eta to boro kaj hoise, code ta joss",
         "programming er moja eikhanei", "bug fix kore launch dio",
         "project ta egiye jak", "next update er opekkhay",
-        "eta diye onek kaj hobe", "valo idea paisila",
+        "eta diye onek kaj hobe, project ta boro hok", "valo idea paisila, app ta cholbe",
         "test kore janabo", "server e tullei sobai dekhbe",
         "first version hisebe joss", "user der jonno valo hobe",
         "eta banano sohoj chilo na bujhi", "launch er din janaiyo",
         "feature gula dekhte chai", "code likhte likhte matha ghure 😄",
-        "hello world thekei sob suru", "eta ekta new suru",
+        "hello world thekei sob suru", "eta ekta new suru, project egiye jak",
         "app ta phone e cholbe mone hoy", "website er speed valo raikho",
         "bug thakleo fix hoye jabe", "invention ta kaj e lagbe",
         "amake beta tester banaiyo", "link paile first ami dhukbo",
@@ -1416,15 +1644,15 @@ function aiLogicalComment(post, actor, i, attempt = 0, forceQuestion = false) {
         `${noun} ta use kore dekhbo`, `${noun} niye kaj ta valo hoise`,
         "code cholse mane ordhek kaj sesh", "launch er age valo kore test koiro",
         "bug dhora porle fix kore felba", "eta sobai use korle moja hobe",
-        "new kichu banano tei moja", "project ta boro hok vai",
+        "new app banano tei moja", "project ta boro hok vai",
       ], [
         "বাগ আসলে জানাইও 😄", "প্রথম কোডের ফিলই আলাদা",
         "নতুন উদ্ভাবন, জোস ভাই", "লঞ্চ হইলে লিংক দিও",
         "কোডটা ক্লিন মনে হচ্ছে", "অ্যাপটা ব্যবহার করে দেখবো",
-        "ওয়েবসাইটটা লাইভ হইলে জানাইও", "এটা তো বড় কাজ হইছে",
+        "ওয়েবসাইটটা লাইভ হইলে জানাইও", "এটা তো বড় কাজ হইছে, কোডটা জোস",
         "প্রোগ্রামিংয়ের মজা এইখানেই", "বাগ ফিক্স করে লঞ্চ দিও",
         "প্রজেক্টটা এগিয়ে যাক", "পরের আপডেটের অপেক্ষায়",
-        "এটা দিয়ে অনেক কাজ হবে", "ভালো আইডিয়া পাইছিলা",
+        "এটা দিয়ে অনেক কাজ হবে", "ভালো আইডিয়া পাইছিলা, অ্যাপটা চলবে",
         "টেস্ট করে জানাবো", "সার্ভারে তুললেই সবাই দেখবে",
         "প্রথম ভার্সন হিসেবে জোস", "ইউজারদের জন্য ভালো হবে",
         "এটা বানানো সহজ ছিল না বুঝি", "লঞ্চের দিন জানাইও",
@@ -1514,7 +1742,8 @@ function aiLogicalComment(post, actor, i, attempt = 0, forceQuestion = false) {
   }
   if (isOwner && seed % 6 === 0 && !/^(vai|ভাই)/.test(text))
     text = (bn ? "ভাই, " : "vai, ") + text;
-  text = aiStripEmojiMostly(text, seed);
+  text = aiHumanize(text, actor.username, post.id + ":" + i + ":" + attempt,
+    { mood: aiMoodOf(actor.username, post.created_at || now(), actor.trait || "") });
   if (attempt) text += pick(bn ? [" সত্যি", " হুম", " আর কি", " বুঝলা", " তাই না"] :
     [" sotti", " hm", " ar ki", " bujhla", " tai na"]);
   if (!forceQuestion) text = text.replace(/\?/g, bn ? "।" : "");
@@ -1568,28 +1797,63 @@ function aiReplyText(post, parentBody, actor, r, attempt = 0, isAuthor = false) 
     "tumi ki bolo?", "haha thik bolsila", "valo laglo kotha ta", "tarpor ki hoilo?", "hm bujhlam", "eta sotti vai"],
     ["হুম আমিও তাই ভাবতেছিলাম", "আমারও একই মনে হয়", "সত্যি কথাটা ঠিক", "তুমি কী বলো?",
     "হাহা ঠিক বলছিলা", "তারপর কী হইলো?", "হুম বুঝলাম"]);
-  text = aiStripEmojiMostly(text, seed);
+  text = aiHumanize(text, actor.username, post.id + ":reply:" + r + ":" + attempt,
+    { mood: aiMoodOf(actor.username, post.created_at || now(), actor.trait || "") });
   if (attempt) text += pick(bn ? [" সত্যি", " হুম", " বুঝলা", " আর কি"] : [" sotti", " hm", " bujhla", " ar ki"]);
   return text.replace(/\s+/g, " ").trim().slice(0, 80);
 }
 function aiReactionType(post, actor, i) {
   const b = (post.body || "").toLowerCase();
   const roll = seedHash(post.id + ":react:" + actor.username) % 100;
-  if (/😆|😂|moja|funny|hasir|হাসি/.test(b) && roll < 45) return "haha";
-  if (/mon kharap|sad|kosto|দুঃখ|কষ্ট/.test(b) && roll < 35) return roll < 18 ? "sad" : "love";
-  if (roll < 52) return "like";
-  if (roll < 76) return "love";
-  if (roll < 86) return "haha";
-  if (roll < 94) return "wow";
-  if (roll < 98) return "sad";
+  // v80: reaction-o manusher moto — keu love-heavy, keu haha-heavy,
+  // keu sudhu like dey, empath-ra sad post-e love/sad, nijer interest-
+  // er post-e wow/love beshi, mood onujayio bodlay.
+  const hp = aiHumanProfile(actor.username);
+  const mood = aiMoodOf(actor.username, post.created_at || now(), actor.trait || "");
+  const interestHit = hp.interests.some((x) => b.includes(x.toLowerCase())) ||
+    (hp.interests.includes("ক্রিকেট") && /cricket|ক্রিকেট/.test(b)) ||
+    (hp.interests.includes("চা-আড্ডা") && /cha|চা|coffee/.test(b)) ||
+    (hp.interests.includes("কোডিং") && /code|app|programming|hello world/.test(b));
+  if (/😆|😂|moja|funny|hasir|হাসি/.test(b) && roll < (hp.reactionBias === "haha" ? 75 : 45)) return "haha";
+  if (/mon kharap|sad|kosto|দুঃখ|কষ্ট/.test(b) && roll < (hp.reactionBias === "empath" ? 70 : 35))
+    return roll < 18 ? "sad" : "love";
+  if (interestHit && roll < 45) return roll < 22 ? "wow" : "love";
+  if (mood === "khushi" && roll < 30) return "love";
+  if (mood === "rag" && roll < 12) return "angry";
+  const bias = { like: [78, 90, 95, 98, 99], love: [28, 78, 86, 94, 98],
+    haha: [35, 55, 88, 94, 98], wow: [40, 62, 72, 95, 98],
+    empath: [38, 74, 80, 88, 97] }[hp.reactionBias] || [52, 76, 86, 94, 98];
+  if (roll < bias[0]) return "like";
+  if (roll < bias[1]) return "love";
+  if (roll < bias[2]) return "haha";
+  if (roll < bias[3]) return "wow";
+  if (roll < bias[4]) return "sad";
   return "angry";
 }
 // Deterministic due-time offset: exponent curve => few early, rest by 24h.
-function aiActivityOffset(postId, kind, i, total) {
+function aiActivityOffset(postId, kind, i, total, actor = null, postAt = 0) {
   const frac = Math.pow((i + 1) / (total + 1), kind === "comment" ? 1.35 : 1.6);
-  const jitter = (seedHash(postId + ":" + kind + ":" + i) % 41) - 20; // ±20 min
-  const mins = Math.max(6, Math.round(frac * 24 * 60) + jitter);
-  return mins * 60000;
+  const jitter = (seedHash(postId + ":" + kind + ":" + i) % 81) - 40; // ±40 min
+  let mins = Math.max(6, Math.round(frac * 24 * 60) + jitter);
+  if (actor) {
+    // v80: ke kokhn react/comment kore setao manusher moto — sociable
+    // + fast manush age, lurker/slow onek pore, ghumer somoy post
+    // hole jege uthar pore. Sob 24h-r moddhei due hoy.
+    const hp = aiHumanProfile(actor.username);
+    const speedF = hp.replySpeed === "fast" ? 0.45 : hp.replySpeed === "slow" ? 1.25
+      : hp.replySpeed === "veryslow" ? 1.5 : 0.85;
+    const socialF = 1.15 - hp.sociability / 200; // 0.65..1.15
+    mins = Math.round(mins * speedF * socialF);
+    if (postAt) {
+      const dh = new Date(postAt + 6 * 3600000).getUTCHours();
+      const asleep = hp.chronotype === "early" ? (dh >= 23 || dh < 5)
+        : hp.chronotype === "night" ? (dh >= 4 && dh < 11)
+        : (dh >= 1 && dh < 7);
+      if (asleep) mins += 180 + (seedHash(postId + ":wake:" + actor.username) % 300);
+    }
+    mins = Math.max(4, Math.min(23 * 60 + 30, mins));
+  }
+  return mins * 60000 + (seedHash(postId + ":" + kind + ":sec:" + i) % 60000);
 }
 let aiActivityAt = 0;
 async function ensureAiActivity(env, { throttle = false, throttleMs = 60000, postId = null } = {}) {
@@ -1623,7 +1887,7 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000, pos
        SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai, COALESCE(u.is_admin,0) AS author_admin, u.username AS author_username, u.display_name AS author_name
        FROM posts p JOIN users u ON u.id=p.user_id
        WHERE p.created_at <= ? AND COALESCE(u.is_ai,0)=0
-       ORDER BY (u.username='shahin_alom87' OR COALESCE(u.is_admin,0)=1) DESC, p.created_at DESC LIMIT 20)
+       ORDER BY (u.username='shahin_alom87' OR COALESCE(u.is_admin,0)=1) DESC, p.created_at ASC LIMIT 20)
      UNION ALL
      SELECT * FROM (
        SELECT p.id, p.user_id, p.body, p.photo_id, p.photo_url, p.created_at, COALESCE(u.is_ai,0) AS author_ai, COALESCE(u.is_admin,0) AS author_admin, u.username AS author_username, u.display_name AS author_name
@@ -1669,7 +1933,7 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000, pos
   }
   const stmts = [];
   let reactionsAdded = 0, commentsAdded = 0, repliesAdded = 0;
-  const RUN_BUDGET = 900; // max statements per run (bounded D1 burst)
+  const RUN_BUDGET = 2200; // max statements per run (bounded D1 burst)
   // Actor pool: first 4000 profiles (seeded in the first chunk) — stable
   // forever, so the deterministic schedule never changes as seeding fills.
   const actorPool = Math.max(240, Math.min(4000, seeded));
@@ -1684,25 +1948,23 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000, pos
     // Sample 260 actors deterministically (stride walk, coprime step) —
     // never sort/scan 80,000. Distinct indices => distinct actors.
     const startAt = h % actorPool;
-    const actors = Array.from({ length: 260 }, (_, k) => aiProfileAt((startAt + k * 7919) % actorPool))
-      .filter((a) => a.id !== post.user_id)
-      .sort((a, b) => seedHash(post.id + a.username) - seedHash(post.id + b.username));
+    // v80: kara react/comment korbe setao uniform na — sociable,
+    // talkative, khushi mood-er manush age ashe, lurker-ra kom,
+    // nijer interest-er post-e agroho beshi.
+    const actorScore = (a) => {
+      const hp = aiHumanProfile(a.username);
+      const mood = aiMoodOf(a.username, post.created_at, a.trait);
+      return (seedHash(post.id + a.username) % 1000) / 1000
+        + hp.sociability / 160 + hp.talkative / 300
+        + (mood === "khushi" ? 0.18 : mood === "busy" || mood === "klanto" ? -0.22 : 0)
+        + (hp.interests.some((x) => (post.body || "").toLowerCase().includes(x.toLowerCase())) ? 0.25 : 0);
+    };
+    const actorPool80 = Array.from({ length: 260 }, (_, k) => aiProfileAt((startAt + k * 7919) % actorPool))
+      .filter((a) => a.id !== post.user_id);
+    const actorScores = new Map(actorPool80.map((a) => [a.id, actorScore(a)]));
+    const actors = actorPool80.sort((a, b) => actorScores.get(b.id) - actorScores.get(a.id));
     const notifyReal = !post.author_ai;
     let postReacts = 0, postComments = 0;
-    for (let i = 0; i < reactTotal && postReacts < 70 && stmts.length < RUN_BUDGET; i++) {
-      const actor = actors[i % actors.length];
-      const at = post.created_at + aiActivityOffset(post.id, "react", i, reactTotal);
-      if (at > t || existingR.has(post.id + "|" + actor.id)) continue;
-      const type = aiReactionType(post, actor, i);
-      stmts.push(env.DB.prepare("INSERT OR IGNORE INTO reactions(post_id,user_id,type,created_at) VALUES(?,?,?,?)")
-        .bind(post.id, actor.id, type, at));
-      if (type === "like") stmts.push(env.DB.prepare(
-        "INSERT OR IGNORE INTO likes(post_id,user_id,created_at) VALUES(?,?,?)").bind(post.id, actor.id, at));
-      if (notifyReal && i < 10) stmts.push(env.DB.prepare(
-        "INSERT OR IGNORE INTO notifications(id,user_id,actor_id,type,entity_id,is_read,created_at) VALUES(?,?,?,?,?,0,?)")
-        .bind(`ai-act-r-${post.id}-${actor.id}`, post.user_id, actor.id, type === "like" ? "like" : "reaction", post.id, at));
-      reactionsAdded++; postReacts++;
-    }
     if (!usedBodies.has(post.id)) usedBodies.set(post.id, new Set());
     const used = usedBodies.get(post.id);
     // v70: question slots i%5<2 (~40%); record scheduled parents so
@@ -1713,7 +1975,7 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000, pos
     for (let i = 0; i < commentTotal; i++) {
       const actor = actors[(i * 37 + 3) % actors.length]; // coprime stride: distinct commenters
       const cid = `ai-comment-${AI_COMMENT_VERSION}-${post.id}-${actor.id}`;
-      const at = post.created_at + aiActivityOffset(post.id, "comment", i, commentTotal);
+      const at = post.created_at + aiActivityOffset(post.id, "comment", i, commentTotal, actor, post.created_at);
       const isQuestion = i % 5 < 2;
       if (isQuestion) questionParents.push({ i, q: qOrdinal++, cid, actor, at });
       if (postComments >= 20 || stmts.length >= RUN_BUDGET) continue;
@@ -1735,11 +1997,16 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000, pos
     // Author reply sometimes — only when the post author is AI (never
     // impersonate a real/owner account).
     let postReplies = 0;
+    const existingReplyCount = new Map();
+    for (const x of existingRows)
+      if (x.parent_id && x.id.startsWith(`ai-reply-${AI_COMMENT_VERSION}-`))
+        existingReplyCount.set(x.parent_id, (existingReplyCount.get(x.parent_id) || 0) + 1);
     for (const parent of questionParents) {
-      if (postReplies >= 36 || stmts.length >= RUN_BUDGET) break;
+      if (postReplies >= 60 || stmts.length >= RUN_BUDGET) break;
       if (parent.at > t || !existingC.has(parent.cid)) continue;
-      const replyTotal = aiReplyCount(post, parent.q, qOrdinal);
-      for (let rIdx = 0; rIdx < replyTotal && postReplies < 36 && stmts.length < RUN_BUDGET; rIdx++) {
+      const replyTotal = Math.max(0, aiReplyCount(post, parent.q, qOrdinal) -
+        (existingReplyCount.get(parent.cid) || 0));
+      for (let rIdx = 0; rIdx < replyTotal && postReplies < 60 && stmts.length < RUN_BUDGET; rIdx++) {
         const authorReply = !!post.author_ai && rIdx === 0 &&
           seedHash(post.id + ":author-reply:" + parent.q) % 3 === 0;
         let actor = authorReply
@@ -1748,20 +2015,39 @@ async function ensureAiActivity(env, { throttle = false, throttleMs = 60000, pos
         if (!authorReply && (actor.id === parent.actor.id || actor.id === post.user_id))
           actor = actors[(parent.i * 53 + rIdx * 29 + 47) % actors.length];
         const rid = `ai-reply-${AI_COMMENT_VERSION}-${parent.cid}-${actor.id}-${rIdx}`;
-        const gapMins = 12 + (seedHash(rid) % 150) + rIdx * (25 + (seedHash(rid + ":gap") % 80));
+        const rsp = aiHumanProfile(actor.username).replySpeed;
+        const gapMins = Math.round((12 + (seedHash(rid) % 150) + rIdx * (25 + (seedHash(rid + ":gap") % 80)))
+          * (rsp === "fast" ? 0.4 : rsp === "slow" ? 1.8 : rsp === "veryslow" ? 2.6 : 1));
         const at = parent.at + gapMins * 60000;
         if (at > t || existingReplies.has(rid)) continue;
         let text = aiReplyText(post, existingBodyById.get(parent.cid) || "", actor, rIdx, 0, authorReply);
         for (let attempt = 1; attempt <= 8 && used.has(text); attempt++)
           text = aiReplyText(post, existingBodyById.get(parent.cid) || "", actor, rIdx, attempt, authorReply);
-        for (let tail = 0; used.has(text) && tail < 12; tail++)
-          text += [" সত্যি", " হুম", " বুঝলা", " আর কি", " ঠিক আছে", " তাই না"][(rIdx + tail) % 6];
+        for (let tail = 0; used.has(text) && tail < 36; tail++) {
+          const tails80 = [" সত্যি", " হুম", " বুঝলা", " আর কি", " ঠিক আছে", " তাই না", " বলো", " এখন", " ভাই", " তো"];
+          text += tails80[(rIdx + tail) % tails80.length] +
+            (tail >= tails80.length ? tails80[Math.floor(tail / tails80.length) % tails80.length] : "");
+        }
         if (used.has(text)) continue;
         used.add(text); existingReplies.add(rid);
         stmts.push(env.DB.prepare("INSERT OR IGNORE INTO comments(id,post_id,user_id,body,created_at,parent_id) VALUES(?,?,?,?,?,?)")
           .bind(rid, post.id, actor.id, text, at, parent.cid));
         commentsAdded++; repliesAdded++; postReplies++;
       }
+    }
+    for (let i = 0; i < reactTotal && postReacts < 70 && stmts.length < RUN_BUDGET; i++) {
+      const actor = actors[i % actors.length];
+      const at = post.created_at + aiActivityOffset(post.id, "react", i, reactTotal, actor, post.created_at);
+      if (at > t || existingR.has(post.id + "|" + actor.id)) continue;
+      const type = aiReactionType(post, actor, i);
+      stmts.push(env.DB.prepare("INSERT OR IGNORE INTO reactions(post_id,user_id,type,created_at) VALUES(?,?,?,?)")
+        .bind(post.id, actor.id, type, at));
+      if (type === "like") stmts.push(env.DB.prepare(
+        "INSERT OR IGNORE INTO likes(post_id,user_id,created_at) VALUES(?,?,?)").bind(post.id, actor.id, at));
+      if (notifyReal && i < 10) stmts.push(env.DB.prepare(
+        "INSERT OR IGNORE INTO notifications(id,user_id,actor_id,type,entity_id,is_read,created_at) VALUES(?,?,?,?,?,0,?)")
+        .bind(`ai-act-r-${post.id}-${actor.id}`, post.user_id, actor.id, type === "like" ? "like" : "reaction", post.id, at));
+      reactionsAdded++; postReacts++;
     }
   }
   // Batch in slices of 200 statements (bounded D1 batch size).
@@ -1931,7 +2217,7 @@ function aiProfileReplyBase(user, message, history = [], senderName = "", trait 
   if (has(/(kemon acho|kemon aso|how are you|কেমন আছো|kemon cholche|ki khobor|কী খবর)/))
     return s(["valo achi, tumi?", "ei to cholche, tumi bolo", "alhamdulillah valo 🙂 tumi?", "valo, tor ki obostha"],
       ["ভালো আছি, তুমি?", "এই তো চলছে, তুমি বলো"], ["i'm good, you?"]);
-  if (has(/(ki koro|ki korcho|ki korteso|what are you doing|কী করো|কী করছো|busy naki|free acho)/))
+  if (!has(/(pesha|profession)/) && has(/(ki koro|ki korcho|ki korteso|what are you doing|কী করো|কী করছো|busy naki|free acho)/))
     return s(["ei to boshe achi, tumi?", "cha khacchi, tumi ki koro", "kichu na, bolo tumi", "scroll kortesi, tumi?"],
       ["এই তো বসে আছি, তুমি?", "চা খাচ্ছি, তুমি কী করো"], ["nothing much, you?"]);
   if (has(/(khaiso|khaicho|kheyecho|khawa hoise|খেয়েছো|খাইছো|nast|dupurer khabar|dinner|lunch)/))
@@ -1982,9 +2268,14 @@ function aiProfileReplyBase(user, message, history = [], senderName = "", trait 
   if (has(/(kothay thako|kothay thakis|where do you live|কোথায় থাকো|bari kothay|বাড়ি কোথায়)/))
     return s([`${cityR}, tumi kothay`, `${cityR} te thaki, tumi?`],
       [`${cityB}, তুমি কোথায়`], [`${cityR}, you?`]);
-  if (has(/(pesha|job|chakri|porashona|student|চাকরি|পড়াশোনা)/))
-    return s(["ei to, post kori adda dei, tumi ki koro", "tumi bolo age, ki koro"],
-      ["এই তো, পোস্ট করি আড্ডা দেই, তুমি কী করো"], ["tumi ki koro age bolo"]);
+  if (has(/(pesha|job|chakri|porashona|student|চাকরি|পড়াশোনা)/)) {
+    const profR = { student: "porashona kori", chakrijibi: "chakri kori", business: "business kori",
+      freelancer: "freelance kaj kori", teacher: "porai, teacher", dokandar: "dokan chalai",
+      grihini: "basha samlai", driver: "gari chalai", nurse: "nursing kori", engineer: "engineer, kaj kori" }[
+      aiHumanProfile(user.username).profession];
+    return s([profR + ", tumi ki koro?", "ei to " + profR + ", tumi bolo"],
+      ["এই তো, কাজ করি আর আড্ডা দেই, তুমি কী করো?"], [profR + ", tumi ki koro?"]);
+  }
   if (has(/(boyosh|age koto|বয়স|how old)/))
     return s(["boyosh diye ki hobe 🙂", "secret, bolo ekhn"], ["বয়স দিয়ে কী হবে 🙂"], ["secret 🙂"]);
   if (has(/(dhonnobad|thanks|thank you|ধন্যবাদ|shukriya)/))
@@ -2021,7 +2312,7 @@ function aiTraitOf(user, p) {
 // theke derive hoy: repeat-e escalate, sorry bolle cool down.
 // Personality: female attitude + male arrogant = stronger jhogra,
 // friendly = kom gali kintu counter-prosno thakei. Short mirror.
-const AI_HOSTILE_RE = /(marbo|mair khabi|mair khaba|mere fel|pitabo|pitai|khun kor|dhore mar|ghushabo|ghushi|lathi mar|thappor|gali|bokachoda|madarchod|bainchod|khanki|harami|kutta|shala|faltu|beyadob|gadha|murkho|pagol naki|boka naki|dumb|stupid|idiot|shut up|chup kor|মারবো|মারব|মাইর খাবি|মাইর খাবা|মেরে ফেল|পিটাবো|খুন|ধরে মার|ঘুশাবো|ঘুষাবো|ঘুশি|ঘুষি|লাথি|থাপ্পড়|বোকাচোদা|মাদারচোদ|বাইনচোদ|খানকি|গালি|হারামি|কুত্তা|শালা|ফালতু|বেয়াদব|গাধা|মূর্খ|বোকা|পাগল নাকি|চুপ কর|চুপ থাক)/;
+const AI_HOSTILE_RE = /(beyadob|beyadop|beadop|harami|pagol|gadha|murkho|shala|kutta|marbo|mair khabi|mair khaba|mere fel|pitabo|pitai|khun kor|dhore mar|ghushabo|ghushi|lathi mar|thappor|gali|bokachoda|madarchod|bainchod|khanki|harami|kutta|shala|faltu|beyadob|gadha|murkho|pagol naki|boka naki|dumb|stupid|idiot|shut up|chup kor|মারবো|মারব|মাইর খাবি|মাইর খাবা|মেরে ফেল|পিটাবো|খুন|ধরে মার|ঘুশাবো|ঘুষাবো|ঘুশি|ঘুষি|লাথি|থাপ্পড়|বোকাচোদা|মাদারচোদ|বাইনচোদ|খানকি|গালি|হারামি|কুত্তা|শালা|ফালতু|বেয়াদব|গাধা|মূর্খ|বোকা|পাগল নাকি|চুপ কর|চুপ থাক)/;
 // User kun pronoun-e bolse: tui bolle tui, tumi bolle tumi.
 function aiPronounOf(text) {
   const t = " " + (text || "").toLowerCase() + " ";
@@ -2140,7 +2431,33 @@ function aiEmotionReply(user, message, history, trait, lang) {
       },
     };
     const pool = pools[pron][Math.min(level, 3)];
-    return s(pool[0], pool[1]);
+    let line = s(pool[0], pool[1]);
+    // Gali dile oy-o gali dibe (owner): EVERY AI — friendly hok ba
+    // attitude — raag + counter-prosno + halka-majhari gali mirror,
+    // user-er gali-r same level-e. Heavy sexual gali kokhono back na,
+    // oita level-2 (harami/beyadop) diye mirror hoy.
+    const galiLevel = /(bokachoda|madarchod|bainchod|khanki|বোকাচোদা|মাদারচোদ|বাইনচোদ|খানকি)/.test(m) ? 2
+      : /(harami|beyadob|beyadop|beadop|gadha|murkho|shala|kutta|হারামি|বেয়াদব|গাধা|মূর্খ|শালা|কুত্তা|marbo|mair|মারবো|মাইর|ghushabo|ঘুশাবো)/.test(m) ? 2 : 1;
+    const galiPools = bn ? {
+      tui: galiLevel === 2 ? ["হারামি বেটা", "বেয়াদব বেটা", "পাগল বেটা", "গাধা বেটা", "শালা বেটা"]
+                           : ["ফালতু বেটা", "পাগল নাকি তুই", "বেটা", "ফালতু"],
+      tumi: galiLevel === 2 ? ["হারামি", "বেয়াদব", "পাগল নাকি তুমি", "গাধা"]
+                            : ["ফালতু", "পাগল নাকি", "বেয়াদব"],
+      apni: galiLevel === 2 ? ["বেয়াদব", "হারামি লোক"] : ["ফালতু লোক", "বেয়াদব"],
+    } : {
+      tui: galiLevel === 2 ? ["harami beta", "beyadop beta", "pagol beta", "gadha beta", "shala beta"]
+                           : ["faltu beta", "pagol naki tui", "beta", "faltu"],
+      tumi: galiLevel === 2 ? ["harami", "beyadop", "pagol naki tumi", "gadha"]
+                            : ["faltu", "pagol naki", "beyadop"],
+      apni: galiLevel === 2 ? ["beyadop", "harami lok"] : ["faltu lok", "beyadop"],
+    };
+    const gali = pick(galiPools[pron]);
+    if (!line.toLowerCase().includes(gali.split(" ")[0].toLowerCase()))
+      line = gali + ", " + line.charAt(0).toLowerCase() + line.slice(1);
+    if (!line.includes("?"))
+      line += pron === "tui" ? (bn ? " বুঝলি?" : " bujhli?")
+        : pron === "apni" ? (bn ? " বুঝছেন?" : " bujhsen?") : (bn ? " বুঝলা?" : " bujhla?");
+    return line;
   }
   // Mood decay: ager message-e rag chilo, ekhn neutral -> sulky thake,
   // pronoun ager hostile message-er tai.
@@ -2152,6 +2469,38 @@ function aiEmotionReply(user, message, history, trait, lang) {
     return s(["hm bolo, rag komse na ekhono 😤", "hm, ki bolba bolo", "age sorry bolo, tarpor kotha"],
       ["হুম বলো, রাগ কমে নাই এখনো 😤", "আগে সরি বলো, তারপর কথা"]);
   }
+  // Prem/valobasha: love/flirt/crush/breakup — attitude girl-er
+  // "amar bf ase", friendly norom lojja + prosno back, breakup-e
+  // sobai norom (attitude-o). Single/prem-korba attitude deflect
+  // (bf ase) raw layer-ei thake, ekhane override na.
+  if (has(/(breakup|break up|chere gese|chole gese|ex |ব্রেকআপ|ছেড়ে গেছে|চলে গেছে)/))
+    return s(["issh, ki hoise bolo to, shuni", "mon kharap koiro na, se deserve kore na tomake",
+              "kobe hoilo eta? bolo amake", "kosto ta bujhi, ami achi to"],
+             ["ইশ, কী হইছে বলো তো, শুনি", "মন খারাপ কইরো না, সে ডিজার্ভ করে না তোমাকে",
+              "কবে হইলো এটা? বলো আমাকে"]);
+  if (has(/(miss you|miss kori|miss kortesi|মিস করি|মিস ইউ)/))
+    return strong
+      ? s(["hm, bf ase kintu 🤣", "miss korle ki hobe, bf ase amar", "issh, lojja dila 😌 bf ase kintu"],
+          ["হুম, bf আছে কিন্তু 🤣", "মিস করলে কী হবে, bf আছে আমার"])
+      : s(["amio miss kori majhe majhe 🙂", "issh, sotti? keno miss koro bolo", "hm, amaro mone pore majhe majhe"],
+          ["আমিও মিস করি মাঝে মাঝে 🙂", "ইশ, সত্যি? কেন মিস করো বলো"]);
+  if (has(/(crush|propose|biye korba|biye koro|valobashi tomake|love you|valobasha|prem e por|ক্রাশ|ভালোবাসি|বিয়ে করবা)/) &&
+      !(trait === "attitude" && has(/(single|prem kor|bf|boyfriend|relationship)/)))
+    return trait === "attitude"
+      ? s(["amar bf ase 🤣 oi line e jeo na", "crush khaiso? bf ase amar 😌", "na na, bf ase, bondhu thako"],
+          ["আমার bf আছে 🤣 ওই লাইনে যেও না", "ক্রাশ খাইছো? bf আছে আমার 😌"])
+      : strong
+      ? s(["hm, ami to serai, crush khaba e 😌", "jani, onekei bole. tumi kobe theke?"],
+          ["হুম, আমি তো সেরাই, ক্রাশ খাবাই 😌"])
+      : s(["issh, lojja dila to 🙂 kobe theke bolo", "sotti? age bondhu hou, tarpor dekha jabe",
+           "issh lojja, valo laglo shune, tumi kemon manush bolo to?"],
+          ["ইশ, লজ্জা দিলা তো 🙂 কবে থেকে বলো", "সত্যি? আগে বন্ধু হও, তারপর দেখা যাবে"]);
+  if (has(/(flirt|line mar|patanor|পটানোর|লাইন মার)/))
+    return strong
+      ? s(["line marte ascho? bf ase 🤣", "patano jabe na, try kore dekho 😌"],
+          ["লাইন মারতে আসছো? bf আছে 🤣"])
+      : s(["haha, line marla naki 🤭 bolo bolo", "issh, tumi to sei flirt koro"],
+          ["হাহা, লাইন মারলা নাকি 🤭 বলো বলো"]);
   // Praise -> khushi / lojja.
   if (has(/(tumi (khub |onek )?(valo|sundor|smart|joss|darun|best)|valo lagse tomake|tomake valo lage|genius|তুমি (খুব |অনেক )?(ভালো|সুন্দর|জোস|দারুণ)|তোমাকে ভালো লাগে)/))
     return strong
@@ -2189,7 +2538,7 @@ function aiEmotionReply(user, message, history, trait, lang) {
       ["কী হইছে বলো তো, শুনি", "কার উপর রাগ, বলো আমাকে"]);
   return null;
 }
-function aiProfileReply(user, message, history = [], senderName = "") {
+function aiProfileReplyRaw(user, message, history = [], senderName = "") {
   const m = " " + message.toLowerCase().trim() + " ";
   const trait = aiTraitOf(user, aiPersonaOf(user));
   const lang = aiChatLang(message);
@@ -2222,10 +2571,133 @@ function aiProfileReply(user, message, history = [], senderName = "") {
   if (!soft && trait === "attitude" && seedHash(message + "|" + user.username + "|att-tail") % 3 === 0 &&
       !/[😌😏🤭]$/.test(base.trim()))
     base = base.replace(/[.!?]*$/, "") + pickBySeed([", bujhla?", " hm", ", bolo ekhn"], message + "|tail");
-  // Emoji majhe majhe only (~30%): strip on the other ~70%.
-  if (seedHash(message + "|" + user.username + "|" + history.length + "|emoji") % 10 >= 3)
-    base = base.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "").replace(/\s{2,}/g, " ").trim();
   return base;
+}
+// v80 wrapper + deep human chat: prottek AI-r reply tar nijer style-e
+// — emoji habit, slang, spelling, laugh, punctuation, mood swing,
+// imperfect typing (typo + *correction double message), short
+// fragment, double message, emoji-only majhe majhe, personal memory
+// reference, inside joke callback, prosno back frequently. Honest/
+// hostile/attitude-deflect key kotha bodlay na, heavy gali back na.
+function aiProfileReplyPlan(user, message, history = [], senderName = "") {
+  let base = aiProfileReplyRaw(user, message, history, senderName);
+  const trait = aiTraitOf(user, aiPersonaOf(user));
+  const hp = aiHumanProfile(user.username);
+  const m = message.toLowerCase();
+  const bn = /[\u0980-\u09FF]/.test(message);
+  const roll = seedHash("deep80:" + user.username + ":" + message + ":" + history.length) % 100;
+  // Mood swing: diner mood + conversation-er moddhe mood bodlay —
+  // koyek message por por keu cheerful, keu klanto, keu curt hoy.
+  let mood = aiMoodOf(user.username, now(), trait);
+  if (history.length >= 6 && roll % 4 === 0)
+    mood = ["khushi", "klanto", "normal", "busy"][seedHash(user.username + ":swing:" + Math.floor(history.length / 6)) % 4];
+  const hostile = AI_HOSTILE_RE.test(m);
+  const honest = /(tumi ki (ai|robot|bot)|তুমি কি (ai|রোবট|মানুষ)|manush naki|robot naki)/.test(m);
+  const deflect = /parbo na|keno bolbo|bf ase|কেন বলবো|পারবো না/.test(base);
+  const interestHit = (hp.interests.includes("ক্রিকেট") && /cricket|ক্রিকেট|khela/.test(m)) ||
+    (hp.interests.includes("চা-আড্ডা") && /cha|চা|coffee|adda/.test(m)) ||
+    (hp.interests.includes("গান") && /gan|গান|music|song/.test(m)) ||
+    (hp.interests.includes("ভ্রমণ") && /ghurte|ভ্রমণ|travel|cox|sajek/.test(m)) ||
+    (hp.interests.includes("কোডিং") && /code|app|programming/.test(m)) ||
+    (hp.interests.includes("সিনেমা") && /movie|cinema|সিনেমা|natok/.test(m));
+  if (interestHit && mood !== "rag" && base.length < 42 && roll % 2 === 0 && !deflect)
+    base = base.replace(/[.!?।]*$/, "") + (bn ? ", আমার প্রিয় এটা" : ", amar priyo eta");
+  const lowValue = /^\s*(hm|hmm|accha|ok|okay|ha|hae|tai naki|sotti|হুম|আচ্ছা|হ্যাঁ)\s*[.!?]*\s*$/i.test(message);
+  if (lowValue && (mood === "busy" || mood === "klanto") && hp.talkative < 45)
+    base = bn ? "হুম" : "hm";
+  // Personal memory + inside joke: age user ja bolse (cha/cricket/
+  // porikkha/chakri/ghurte) pore mone kore reference dey — manush
+  // jemon "cha khaiso to age bolso" bole. Generic/low message-e.
+  const userHist = history.filter((h) => !h.fromAi).map((h) => (h.body || "").toLowerCase());
+  const memoryTopics = [
+    [/cha|coffee|চা|কফি/, bn ? "আবার চা? তুমি তো চা-পাগল 🤣" : "abar cha? tumi to cha-pagol 🤣"],
+    [/cricket|ক্রিকেট|khela/, bn ? "খেলা নিয়ে আগেও বলছিলা, আজকে কে জিতলো?" : "khela niye ageo bolsila, ajke ke jitlo?"],
+    [/porikkha|exam|পরীক্ষা/, bn ? "পরীক্ষা কবে বলছিলা যেন?" : "porikkha kobe bolsila jeno?"],
+    [/chakri|office|চাকরি|অফিস/, bn ? "অফিসের পেরা কমছে নাকি এখনো?" : "office er pera komse naki ekhono?"],
+    [/ghurte|cox|sajek|ঘুরতে/, bn ? "ঘুরতে যাওয়ার প্ল্যানটা হইলো নাকি?" : "ghurte jawar plan ta hoilo naki?"],
+    [/biryani|khichuri|বিরিয়ানি|খিচুড়ি/, bn ? "বিরিয়ানির কথা মনে পড়লেই খিদা লাগে 🤣" : "biryani r kotha mone porlei khida lage 🤣"],
+  ];
+  let memoryLine = null;
+  if (!hostile && !honest && !deflect && userHist.length >= 2 &&
+      (lowValue || /^(hi|hai|hello|oii|kemon|ki koro|হাই|কেমন)/.test(m.trim())) && roll < 55) {
+    for (const [re, line] of memoryTopics)
+      if (userHist.some((b) => re.test(b)) && !re.test(m)) { memoryLine = line; break; }
+  }
+  // Emoji-only majhe majhe: user emoji/thumb pathale expressive manush
+  // sudhu emoji diye reply dey. Prosno/gali-te kokhono na.
+  const emojiOnlyIn = /^[\p{Emoji}\s]+$/u.test(message.trim()) && message.trim().length > 0;
+  if (emojiOnlyIn && !hostile && (hp.emojiRate >= 0.15 || hp.talkative > 55) && roll < 65)
+    return { body: pickBySeed([hp.favEmoji, hp.laugh === "haha" ? "🤣" : hp.laugh, hp.favEmoji + hp.favEmoji],
+      user.username + message + history.length), followUp: null, mood };
+  // Short fragment: kom-kotha-bola / busy / klanto manush pura sentence
+  // na bole tukra bole — "cha khacchi" / "hm bolo" type.
+  if (!hostile && !honest && !deflect && base.length > 22 && !base.includes("?") &&
+      !/mon kharap|sad|kosto|kanna|মন খারাপ|কষ্ট/.test(m) &&
+      !/bf ase|lojja|line mar|miss kori|breakup|valobash|crush/.test(base) &&
+      (hp.talkative < 35 || mood === "busy" || mood === "klanto") && roll < 45) {
+    const cut = base.split(/[,—]/)[0].trim();
+    if (cut.length >= 6) base = cut;
+  }
+  // Attitude/ignorance: attitude/arrogant manush majhe majhe short
+  // dry reply dey, busy vab dekhay — seen kore ignore korar moto.
+  // Prosno/gali/honest/deflect-e na.
+  const dryAttitude = (trait === "attitude" || trait === "arrogant") &&
+    history.length >= 2 && !hostile && !honest && !deflect && !message.includes("?") && roll < 38 &&
+    !history.filter((h) => !h.fromAi).slice(-3).some((h) => AI_HOSTILE_RE.test((h.body || "").toLowerCase())) &&
+    !/mon kharap|sad|kosto|kanna|breakup|miss|valobash|crush|মন খারাপ|কষ্ট/.test(m);
+  if (dryAttitude) {
+    base = pickBySeed(bn ? ["হুম", "বলো", "আচ্ছা", "ব্যস্ত আছি, পরে বলো", "হুম বলো"]
+                         : ["hm", "bolo", "accha", "busy achi, pore bolo", "hm bolo", "pore bolo"],
+      user.username + message + history.length + ":dry");
+    return { body: aiHumanize(base, user.username, message + "|dry", { mood, noEmojiAdd: true }),
+             followUp: null, mood };
+  }
+  // Prosno back frequently: EVERY AI — reply-te prosno na thakle
+  // onek somoy-i ulta prosno kore (talkative beshi hole aro beshi).
+  let followUp = null;
+  const questionPct = 38 + Math.round(hp.talkative / 3); // 38..71%
+  if (!hostile && !honest && !deflect && !base.includes("?") && !lowValue &&
+      roll < questionPct && base.length < 46) {
+    const tails = bn ? ["তুমি কী বলো?", "তারপর?", "তুমি?", "কেমন লাগলো?", "আর কী খবর?"]
+                     : ["tumi ki bolo?", "tarpor?", "tumi?", "kemon laglo?", "ar ki khobor?", "sotti bolo to?"];
+    const tail = pickBySeed(tails, user.username + message + ":qback");
+    // Majhe majhe double message-e prosno, majhe majhe eki message-e.
+    if (hp.talkative > 50 && roll % 3 === 0) followUp = tail;
+    else base = base.replace(/[.!।]*$/, "") + ", " + tail;
+  }
+  if (memoryLine && !followUp && roll % 2 === 0) followUp = memoryLine;
+  else if (memoryLine && base.length < 30) base = memoryLine;
+  let body = aiHumanize(base, user.username, message + "|" + history.length, { mood });
+  if (followUp) followUp = aiHumanize(followUp, user.username, message + ":follow", { mood });
+  // Imperfect typing: majhe majhe ekta word-e typo, tarpor *correction
+  // double message — manush jemon kore. Key phrase/gali-te na.
+  const typoPct = hp.spelling === 2 ? 22 : hp.spelling === 1 ? 12 : 5;
+  if (!hostile && !honest && !deflect && !followUp && roll < typoPct) {
+    const words = body.split(" ");
+    const wi = words.findIndex((w) => w.replace(/[^a-z]/gi, "").length >= 5);
+    if (wi >= 0) {
+      const orig = words[wi];
+      const cleanW = orig.replace(/[^a-z]/gi, "");
+      const pos = 1 + (roll % Math.max(1, cleanW.length - 2));
+      const typoW = orig.replace(cleanW, cleanW.slice(0, pos) + cleanW.slice(pos + 1));
+      if (typoW !== orig) {
+        words[wi] = typoW;
+        body = words.join(" ");
+        if (roll % 2 === 0) followUp = "*" + cleanW;
+      }
+    }
+  }
+  // Double message split: lomba reply majhe majhe dui bubble-e ashe.
+  if (!followUp && !hostile && hp.talkative > 55 && roll % 4 === 1 && body.includes(", ") && body.length > 30 &&
+      !/bf ase|lojja|line mar|miss kori|breakup/.test(body)) {
+    const idx = body.indexOf(", ");
+    followUp = body.slice(idx + 2);
+    body = body.slice(0, idx);
+  }
+  return { body, followUp, mood };
+}
+function aiProfileReply(user, message, history = [], senderName = "") {
+  return aiProfileReplyPlan(user, message, history, senderName).body;
 }
 function aiAssistantReply(message, name) {
   const lang = detectLang(message), m = message.toLowerCase();
@@ -2628,8 +3100,20 @@ async function route(req, env, url, method, seg, ctx) {
     const seeded = await aiSeededCount(env);
     const pool = Math.max(240, seeded);
     const startAt = seedHash(me.id + ":ai-friend") % pool;
-    const ordered = Array.from({ length: 120 }, (_, k) => aiProfileAt((startAt + k * 7919) % pool))
-      .sort((a, b) => seedHash(me.id + a.username) - seedHash(me.id + b.username));
+    // v80: kara friend request pathabe setao manusher moto — sociable,
+    // online, khushi mood-er manush age; lurker/busy manush kom pathay.
+    const reqScore = (a) => {
+      const hp = aiHumanProfile(a.username);
+      const mood = aiMoodOf(a.username, now(), a.trait);
+      const pres = aiPresence(a.index);
+      return (seedHash(me.id + a.username) % 1000) / 1000
+        + hp.sociability / 110 + hp.talkative / 400
+        + (pres.online ? 0.35 : pres.active ? 0.12 : 0)
+        + (mood === "khushi" ? 0.2 : mood === "busy" || mood === "rag" ? -0.3 : 0);
+    };
+    const cand80 = Array.from({ length: 120 }, (_, k) => aiProfileAt((startAt + k * 7919) % pool));
+    const candScores = new Map(cand80.map((a) => [a.id, reqScore(a)]));
+    const ordered = cand80.sort((a, b) => candScores.get(b.id) - candScores.get(a.id));
     const next = ordered.find((a) => a.gender === wantGender && !sentIds.has(a.id) && !related.has(a.id))
       || ordered.find((a) => !sentIds.has(a.id) && !related.has(a.id));
     if (!next) return json({ done: true, sent: sentRows.length, cap });
@@ -2784,13 +3268,23 @@ async function route(req, env, url, method, seg, ctx) {
     // AI subset — different faces every hour, many online. Direct id
     // lookups (PK), no OFFSET scan over 80,000 AI rows.
     const hourNo = Math.floor(now() / 3600000);
-    const aiIds = Array.from({ length: 8 }, (_, k) =>
+    const aiIds = Array.from({ length: 24 }, (_, k) =>
       aiProfileAt(aiActiveIndexAt((seedHash(me.id) % 500 + k * 251) % AI_ACTIVE_PER_HOUR, hourNo) % aiPool).id);
     const ai = (await db.prepare(
       `SELECT * FROM users WHERE id IN (${aiIds.map(() => "?").join(",")})`).bind(...aiIds).all()).results;
-    const rows = [...real, ...ai]
-      .sort((a, b) => seedHash(me.id + a.username + dayNo) - seedHash(me.id + b.username + dayNo))
-      .slice(0, 8);
+    // v80: suggestions/stories-e sociable + online + khushi mood-er
+    // manush age, lurker/busy manush pore — uniform shuffle na.
+    const sugScore = (u) => {
+      if (!u.is_ai) return 2 + (seedHash(me.id + u.username + dayNo) % 100) / 200;
+      const hp = aiHumanProfile(u.username);
+      const pres = aiPresenceForUsername(u.username);
+      const mood = aiMoodOf(u.username);
+      return (seedHash(me.id + u.username + dayNo) % 1000) / 1000
+        + hp.sociability / 120 + (pres && pres.online ? 0.4 : 0)
+        + (mood === "khushi" ? 0.15 : mood === "busy" ? -0.2 : 0);
+    };
+    const sugScores = new Map([...real, ...ai].map((u) => [u.id, sugScore(u)]));
+    const rows = [...real, ...ai].sort((a, b) => sugScores.get(b.id) - sugScores.get(a.id)).slice(0, 8);
     return json({ users: rows.map(publicUser) });
   }
   if (method === "GET" && seg[0] === "users" && seg[1] && seg[2] === "reels") {
@@ -2880,6 +3374,15 @@ async function route(req, env, url, method, seg, ctx) {
   }
   // ---- friends + follow ----
   if (method === "GET" && seg.join("/") === "friends") {
+    // v80: delayed/picky AI-der accept somoy par hole ekhn accept hoy.
+    const pendAi = (await db.prepare(
+      `SELECT f.requester_id, f.addressee_id, f.created_at, u.username FROM friendships f
+       JOIN users u ON u.id=f.addressee_id
+       WHERE f.status='pending' AND f.requester_id=? AND u.is_ai=1`).bind(me.id).all()).results;
+    for (const r of pendAi)
+      if (now() - r.created_at >= aiAcceptDelayMs(r.username))
+        await db.prepare("UPDATE friendships SET status='accepted' WHERE requester_id=? AND addressee_id=?")
+          .bind(r.requester_id, r.addressee_id).run();
     const rows = (await db.prepare(
       `SELECT f.status, f.requester_id, f.addressee_id, u.* FROM friendships f
        JOIN users u ON u.id = CASE WHEN f.requester_id=? THEN f.addressee_id ELSE f.requester_id END
@@ -2894,23 +3397,29 @@ async function route(req, env, url, method, seg, ctx) {
   if (method === "POST" && seg.join("/") === "friends/request") {
     const b = await bodyJson(req), targetId = clean(b.userId, 64);
     if (!targetId || targetId === me.id) return err(400, "Invalid user");
-    const target = await db.prepare("SELECT id, is_ai FROM users WHERE id=?").bind(targetId).first();
+    const target = await db.prepare("SELECT id, is_ai, username FROM users WHERE id=?").bind(targetId).first();
     if (!target) return err(404, "User not found");
     const existing = await db.prepare(
       "SELECT * FROM friendships WHERE (requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?)")
       .bind(me.id, targetId, targetId, me.id).first();
     if (existing) {
-      // AI profiles accept instantly, even a pending AI-sent request.
-      if (target.is_ai && existing.status === "pending") {
+      // AI-sent pending request-e ami request back korle ami-i accept
+      // korlam. Amar pathano pending AI request: tar accept delay
+      // par holei friends, na hole outgoing thake (manusher moto).
+      if (target.is_ai && existing.status === "pending" &&
+          (existing.addressee_id === me.id ||
+           now() - existing.created_at >= aiAcceptDelayMs(target.username))) {
         await db.prepare("UPDATE friendships SET status='accepted' WHERE requester_id=? AND addressee_id=?")
           .bind(existing.requester_id, existing.addressee_id).run();
         return json({ status: "friends" });
       }
       return json({ status: existing.status === "accepted" ? "friends" : existing.requester_id === me.id ? "outgoing" : "incoming" });
     }
-    if (target.is_ai) { // AI profiles accept friend requests instantly
-      await db.prepare("INSERT INTO friendships(requester_id,addressee_id,status,created_at) VALUES(?,?,'accepted',?)").bind(me.id, targetId, now()).run();
-      return json({ status: "friends" }, 201);
+    if (target.is_ai) { // v80: keu instant accept, keu deri kore
+      const delay = aiAcceptDelayMs(target.username);
+      await db.prepare("INSERT INTO friendships(requester_id,addressee_id,status,created_at) VALUES(?,?,?,?)")
+        .bind(me.id, targetId, delay === 0 ? "accepted" : "pending", now()).run();
+      return json({ status: delay === 0 ? "friends" : "outgoing" }, 201);
     }
     await db.prepare("INSERT INTO friendships(requester_id,addressee_id,status,created_at) VALUES(?,?,'pending',?)").bind(me.id, targetId, now()).run();
     await notify(env, targetId, me.id, "friend_request", me.id);
@@ -2976,7 +3485,7 @@ async function route(req, env, url, method, seg, ctx) {
       fromMe: m.reply_sender === me.id, unsent: !!m.reply_unsent } : null,
     reactions: (reactions || []).filter((x) => x.message_id === m.id)
       .map((x) => ({ type: x.type, fromMe: x.user_id === me.id })),
-    isRead: !!m.is_read, readAt: m.read_at || null,
+    isRead: !!(m.is_read && (!m.read_at || m.read_at <= now())), readAt: (m.read_at && m.read_at <= now()) ? m.read_at : null,
     unsent: !!m.unsent_at, createdAt: m.created_at,
   });
   const MSG_SELECT = `SELECT m.*, r.body AS reply_body, r.photo_id AS reply_photo,
@@ -2986,15 +3495,15 @@ async function route(req, env, url, method, seg, ctx) {
     const rows = (await db.prepare(
       `SELECT u.id, u.username, u.display_name, u.avatar_photo_id, u.is_ai, u.avatar_url, u.last_seen_at,
          (SELECT body FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)
-          ORDER BY m.created_at DESC LIMIT 1) AS last_body,
+          AND m.created_at <= ${now() + 2500} ORDER BY m.created_at DESC LIMIT 1) AS last_body,
          (SELECT photo_id FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)
           ORDER BY m.created_at DESC LIMIT 1) AS last_photo,
          (SELECT unsent_at FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)
           ORDER BY m.created_at DESC LIMIT 1) AS last_unsent,
          (SELECT sender_id FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)
           ORDER BY m.created_at DESC LIMIT 1) AS last_sender,
-         (SELECT MAX(created_at) FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)) AS last_at,
-         (SELECT COUNT(*) FROM messages m WHERE m.sender_id=u.id AND m.receiver_id=? AND m.is_read=0) AS unread,
+         (SELECT MAX(created_at) FROM messages m WHERE ((m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)) AND m.created_at <= ${now() + 2500}) AS last_at,
+         (SELECT COUNT(*) FROM messages m WHERE m.sender_id=u.id AND m.receiver_id=? AND m.is_read=0 AND m.created_at <= ${now() + 2500}) AS unread,
          (SELECT muted FROM conversation_prefs cp WHERE cp.user_id=? AND cp.other_id=u.id) AS muted,
          (SELECT archived FROM conversation_prefs cp WHERE cp.user_id=? AND cp.other_id=u.id) AS archived,
          (SELECT blocked FROM conversation_prefs cp WHERE cp.user_id=? AND cp.other_id=u.id) AS blocked,
@@ -3061,13 +3570,14 @@ async function route(req, env, url, method, seg, ctx) {
       let rows;
       if (sync) { // full latest-200 window so reactions/unsend/seen stay live
         rows = (await db.prepare(
-          `SELECT * FROM (${MSG_SELECT} WHERE (m.sender_id=? AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=?)
+          `SELECT * FROM (${MSG_SELECT} WHERE ((m.sender_id=? AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=?))
+           AND m.created_at <= ?
            ORDER BY m.created_at DESC, m.id DESC LIMIT 200) ORDER BY created_at ASC, id ASC`)
-          .bind(me.id, other.id, other.id, me.id).all()).results;
+          .bind(me.id, other.id, other.id, me.id, now() + 2500).all()).results;
       } else {
         rows = (await db.prepare(
-          `${MSG_SELECT} WHERE ((m.sender_id=? AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=?)) AND m.created_at > ?
-           ORDER BY m.created_at ASC LIMIT 200`).bind(me.id, other.id, other.id, me.id, after).all()).results;
+          `${MSG_SELECT} WHERE ((m.sender_id=? AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=?)) AND m.created_at > ? AND m.created_at <= ?
+           ORDER BY m.created_at ASC LIMIT 200`).bind(me.id, other.id, other.id, me.id, after, now() + 2500).all()).results;
       }
       await db.prepare("UPDATE messages SET is_read=1, read_at=COALESCE(read_at,?) WHERE sender_id=? AND receiver_id=? AND is_read=0")
         .bind(now(), other.id, me.id).run();
@@ -3108,22 +3618,80 @@ async function route(req, env, url, method, seg, ctx) {
         .bind(me.id, other.id, other.id, me.id).run();
       await db.prepare("DELETE FROM chat_typing WHERE user_id=? AND other_id=?").bind(me.id, other.id).run();
       const row = await db.prepare(`${MSG_SELECT} WHERE m.id=?`).bind(id).first();
-      let aiReply = null, aiTypingMs = 0;
+      let aiReply = null, aiReply2 = null, aiTypingMs = 0, aiReplyDelayMs = 0, aiSeenMs = 0, aiGhosted = false;
       if (other.is_ai && body) {
         const histRows = (await db.prepare(
           `SELECT sender_id, body FROM messages WHERE ((sender_id=? AND receiver_id=?) OR (sender_id=? AND receiver_id=?)) AND id<>? AND unsent_at IS NULL
            ORDER BY created_at DESC LIMIT 12`).bind(me.id, other.id, other.id, me.id, id).all()).results.reverse();
         const history = histRows.map((h) => ({ fromAi: h.sender_id === other.id, body: h.body || "" }));
-        const replyBody = aiProfileReply(other, body, history, me.display_name);
-        aiTypingMs = Math.min(2600, 450 + replyBody.length * 22 + (seedHash(replyBody + "|" + other.username + "|" + t) % 900));
-        const rid = uid(), rt = t + aiTypingMs;
-        await db.prepare("INSERT INTO messages(id,sender_id,receiver_id,body,is_read,created_at) VALUES(?,?,?,?,0,?)")
-          .bind(rid, other.id, me.id, replyBody, rt).run();
-        await db.prepare("UPDATE messages SET is_read=1, read_at=? WHERE id=?").bind(t + Math.floor(aiTypingMs / 2), id).run();
-        const rrow = await db.prepare(`${MSG_SELECT} WHERE m.id=?`).bind(rid).first();
-        aiReply = shapeMsg(rrow, []);
+        // v80 human timing: sobar seen/typing/reply speed alada.
+        // Fast manush sathe sathe seen+reply, slow manush onek pore,
+        // busy/klanto mood-e late, majhe majhe seen kore reply-i dey
+        // na (ghost — sudhu low-value message-e, prosno/gali/sorry/
+        // honest-e kokhono na, prothom kothay-o na).
+        const hp = aiHumanProfile(other.username);
+        const trait80 = aiTraitOf(other, aiPersonaOf(other));
+        const mood80 = aiMoodOf(other.username, t, trait80);
+        const roll80 = seedHash("timing80:" + other.username + ":" + body + ":" + history.length + ":" + t) % 100;
+        const lowValue80 = /^\s*(hm|hmm|accha|ok|okay|ha|hae|tai naki|thanks|dhonnobad|bye|হুম|আচ্ছা|হ্যাঁ|ধন্যবাদ)\s*[.!?]*\s*$/i.test(body) ||
+          /^[\p{Emoji}\s]+$/u.test(body.trim());
+        const pres80 = aiPresenceForUsername(other.username);
+        const speedBase = { fast: 700, normal: 2200, slow: 8000, veryslow: 22000 }[hp.replySpeed];
+        let delay80 = speedBase * (0.5 + roll80 / 100);
+        if (trait80 === "attitude") delay80 *= 1.7; // ignorance vab: late reply
+        if (trait80 === "arrogant") delay80 *= 1.35;
+        if (mood80 === "busy") delay80 *= 2.2;
+        if (mood80 === "klanto") delay80 *= 1.6;
+        if (pres80 && !pres80.online) delay80 *= 1.8;
+        if (!history.length) // prothom kothay ektu druto, tobu sobar alada
+          delay80 = Math.min(delay80, { fast: 1400, normal: 2600, slow: 7000, veryslow: 14000 }[hp.replySpeed] * (0.55 + roll80 / 220));
+        const ghostPct80 = hp.ghostPct + (trait80 === "attitude" ? 28 : trait80 === "arrogant" ? 14 : 0) +
+          (mood80 === "busy" || mood80 === "rag" ? 15 : 0);
+        // Ghost sudhu tokhn-i jokhn por por 3+ low-value message
+        // (hm/accha/ok) ashe — normal kotha/prosno/gali-te kokhono na.
+        const userHist80 = history.filter((h) => !h.fromAi).map((h) => h.body || "");
+        const lowRe80 = /^\s*(hm|hmm|accha|ok|okay|হুম|আচ্ছা)\s*[.!?]*\s*$/i;
+        let lowStreak80 = lowValue80 ? 1 : 0;
+        for (let k = userHist80.length - 1; k >= 0 && lowRe80.test(userHist80[k]); k--) lowStreak80++;
+        const recentHostile80 = userHist80.slice(-4).some((b) => AI_HOSTILE_RE.test(b.toLowerCase()));
+        aiGhosted = lowValue80 && lowStreak80 >= 4 && history.length >= 6 &&
+          !recentHostile80 && roll80 < ghostPct80 + 25;
+        // Seen delay: keu age seen kore onek pore reply, keu reply-r
+        // thik age seen kore.
+        aiSeenMs = Math.round(delay80 * (trait80 === "attitude"
+          ? 0.05 + (seedHash("seen80:" + other.username + ":" + t) % 25) / 100
+          : 0.15 + (seedHash("seen80:" + other.username + ":" + t) % 70) / 100));
+        await db.prepare("UPDATE messages SET is_read=1, read_at=? WHERE id=?").bind(t + aiSeenMs, id).run();
+        if (!aiGhosted) {
+          const plan80 = aiProfileReplyPlan(other, body, history, me.display_name);
+          const replyBody = plan80.body;
+          aiTypingMs = Math.max(400, Math.min(3800,
+            300 + replyBody.length * hp.typingMsPerChar + (seedHash(replyBody + "|type|" + t) % 500)));
+          aiReplyDelayMs = Math.round(Math.max(aiTypingMs + 300, delay80));
+          const rid = uid(), rt = t + aiReplyDelayMs;
+          await db.prepare("INSERT INTO messages(id,sender_id,receiver_id,body,is_read,created_at) VALUES(?,?,?,?,0,?)")
+            .bind(rid, other.id, me.id, replyBody, rt).run();
+          const rrow = await db.prepare(`${MSG_SELECT} WHERE m.id=?`).bind(rid).first();
+          aiReply = shapeMsg(rrow, []);
+          // Double-text: plan-er followUp (prosno/memory/*correction/
+          // split bubble) age, na thakle talkative manush majhe majhe
+          // arekta chhoto message pathay por por.
+          if ((plan80.followUp || (hp.talkative > 50 && history.length >= 1 && roll80 % 3 === 0)) &&
+              !AI_HOSTILE_RE.test(body.toLowerCase())) {
+            const bn80 = /[\u0980-\u09FF]/.test(body);
+            const follow80 = plan80.followUp || aiHumanize(pickBySeed(bn80
+              ? ["বলো এখন", "হুম?", "তারপর?", "আর কী খবর"]
+              : ["bolo ekhn", "hm?", "tarpor?", "ar ki khobor"], other.username + body + history.length),
+              other.username, body + ":double", { mood: mood80 });
+            const rid2 = uid(), rt2 = rt + 1400 + (roll80 * 37) % 2600;
+            await db.prepare("INSERT INTO messages(id,sender_id,receiver_id,body,is_read,created_at) VALUES(?,?,?,?,0,?)")
+              .bind(rid2, other.id, me.id, follow80, rt2).run();
+            const rrow2 = await db.prepare(`${MSG_SELECT} WHERE m.id=?`).bind(rid2).first();
+            aiReply2 = shapeMsg(rrow2, []);
+          }
+        }
       }
-      return json({ message: shapeMsg(row, []), aiReply, aiTypingMs }, 201);
+      return json({ message: shapeMsg(row, []), aiReply, aiReply2, aiTypingMs, aiReplyDelayMs, aiSeenMs, aiGhosted }, 201);
     }
   }
 

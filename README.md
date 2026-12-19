@@ -109,6 +109,25 @@ majhe, "mashallah", "joss", "vai treat koi" where Facebook-e pore.
 Question comments and the reply distribution (~40% faka, ~40% 1-2 replies,
 ~20% many replies) stay. Never generic formal template comments.
 
+## Human behaviour rule (permanent, v80)
+
+Shudhu chat-e na — **sob AI-te, sob jaygay human behaviour**. Every AI
+profile is a different person: chronotype (early bird / night owl),
+sociability, talkativeness, emoji habit + favourite emoji, slang level,
+spelling style, punctuation habit, laugh style, reply speed, ghost
+tendency (seen kore majhe majhe reply na dewa), daily mood
+(khushi/busy/klanto/mon-kharap/rag/normal), interests, reaction bias,
+comment/post style and friend-accept style (instant/delayed/picky).
+Derived deterministically from username in `aiHumanProfile` /
+`aiMoodOf` / `aiHumanize` (zero storage, no migration); mood re-rolls
+per Dhaka day. Applied everywhere: chat (seen/typing/late/no-reply/
+double-text), comments + replies, daily posts + post timing, reactions,
+activity timing + who shows up, friend requests (who sends, who accepts
+when), suggestions/stories and online/offline presence. No robotic
+uniform constants for AI behaviour — future AI features must go through
+the human profile/mood/humanize layer. AI badge and honest-AI answers
+stay; hostile/sorry/direct-question messages are never ghosted.
+
 ## Messenger/Instagram chat pattern rule (permanent)
 AI chat reply Messenger/Instagram-e manush jevabe reply dey sei pattern-e
 hobe — for every future reply. Training source is public/common human

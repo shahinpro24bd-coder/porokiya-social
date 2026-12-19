@@ -13,6 +13,10 @@ CREATE TABLE IF NOT EXISTS users (
   avatar_photo_id TEXT,
   cover_photo_id TEXT,
   is_admin INTEGER NOT NULL DEFAULT 0,
+  is_ai INTEGER NOT NULL DEFAULT 0,
+  avatar_url TEXT,
+  cover_url TEXT,
+  ai_persona TEXT,
   created_at INTEGER NOT NULL,
   last_seen_at INTEGER
 );
@@ -32,8 +36,11 @@ CREATE TABLE IF NOT EXISTS posts (
   photo_id TEXT,
   photo_width INTEGER,
   photo_height INTEGER,
+  photo_url TEXT,
+  ai_day TEXT,
   created_at INTEGER NOT NULL
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_posts_ai_day ON posts(user_id, ai_day) WHERE ai_day IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_user_created ON posts(user_id, created_at DESC);
 
@@ -169,3 +176,11 @@ CREATE TABLE IF NOT EXISTS reel_comments (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_reel_comments_reel ON reel_comments(reel_id, created_at ASC);
+
+-- AI friend-request tracking: cap 20% of AI profiles per real user, no repeats.
+CREATE TABLE IF NOT EXISTS ai_friend_requests (
+  user_id TEXT NOT NULL,
+  ai_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, ai_id)
+);

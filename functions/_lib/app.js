@@ -61,7 +61,9 @@ async function verifyPassword(user, password) {
 const publicUser = (u) => u && ({
   id: u.id, username: u.username, displayName: u.display_name, bio: u.bio || "",
   avatarPhotoId: u.avatar_photo_id || null, coverPhotoId: u.cover_photo_id || null,
-  isAdmin: !!u.is_admin, createdAt: u.created_at,
+  isAdmin: !!u.is_admin, isAi: !!u.is_ai,
+  avatarUrl: u.avatar_url || null, coverUrl: u.cover_url || null,
+  createdAt: u.created_at,
   online: !!(u.last_seen_at && now() - u.last_seen_at < 120000),
 });
 const clean = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
@@ -99,14 +101,17 @@ async function createSession(env, userId) {
 }
 async function notify(env, userId, actorId, type, entityId) {
   if (userId === actorId) return;
+  // AI profiles never receive notifications (no spam rows for bots).
+  try { const r = await env.DB.prepare("SELECT is_ai FROM users WHERE id=?").bind(userId).first();
+    if (r && r.is_ai) return; } catch {}
   await env.DB.prepare("INSERT INTO notifications(id,user_id,actor_id,type,entity_id,is_read,created_at) VALUES(?,?,?,?,?,0,?)")
     .bind(uid(), userId, actorId, type, entityId || null, now()).run();
 }
 async function bodyJson(req) { try { return await req.json(); } catch { return {}; } }
 
 const POST_SELECT = `
-  SELECT p.id, p.body, p.photo_id, p.photo_width, p.photo_height, p.created_at, p.user_id,
-    u.username, u.display_name, u.avatar_photo_id,
+  SELECT p.id, p.body, p.photo_id, p.photo_url, p.photo_width, p.photo_height, p.created_at, p.user_id,
+    u.username, u.display_name, u.avatar_photo_id, u.is_ai, u.avatar_url,
     (SELECT COUNT(*) FROM reactions r WHERE r.post_id = p.id) AS reaction_count,
     (SELECT COUNT(*) FROM reactions r WHERE r.post_id = p.id AND r.type = 'like') AS like_count,
     (SELECT COUNT(*) FROM reactions r WHERE r.post_id = p.id AND r.type = 'love') AS r_love,
@@ -118,14 +123,14 @@ const POST_SELECT = `
     (SELECT r.type FROM reactions r WHERE r.post_id = p.id AND r.user_id = ?) AS my_reaction
   FROM posts p JOIN users u ON u.id = p.user_id`;
 const shapePost = (p) => ({
-  id: p.id, body: p.body, photoId: p.photo_id || null,
+  id: p.id, body: p.body, photoId: p.photo_id || null, photoUrl: p.photo_url || null,
   photoWidth: p.photo_width || null, photoHeight: p.photo_height || null, createdAt: p.created_at,
   likeCount: p.like_count, commentCount: p.comment_count,
   likedByMe: p.my_reaction === "like",
   reactionCount: p.reaction_count,
   reactions: { like: p.like_count, love: p.r_love, haha: p.r_haha, wow: p.r_wow, sad: p.r_sad, angry: p.r_angry },
   myReaction: p.my_reaction || null,
-  author: { id: p.user_id, username: p.username, displayName: p.display_name, avatarPhotoId: p.avatar_photo_id || null },
+  author: { id: p.user_id, username: p.username, displayName: p.display_name, avatarPhotoId: p.avatar_photo_id || null, isAi: !!p.is_ai, avatarUrl: p.avatar_url || null },
 });
 async function reactionSummary(db, postId, userId) {
   const rows = (await db.prepare("SELECT type, COUNT(*) AS n FROM reactions WHERE post_id=? GROUP BY type").bind(postId).all()).results;
@@ -503,6 +508,241 @@ function shuffledIds(ids, seed) {
   return out;
 }
 
+
+// ---- AI profiles + chatbot (clearly labeled, fictional, no impersonation) ----
+// 24 seeded profiles: exact 12 boy / 12 girl, Bangladeshi fictional names,
+// hotlinked portrait photos (randomuser.me, zero storage), AI badge in UI.
+const AI_BOYS = [["ai.arif","Ariful Islam","cricket"],["ai.tanvir","Tanvir Hasan","football"],
+["ai.rakib","Rakibul Islam","photography"],["ai.mehedi","Mehedi Hasan","music"],
+["ai.shakil","Shakil Ahmed","travel"],["ai.naim","Naimul Islam","coding"],
+["ai.rifat","Rifat Chowdhury","cinema"],["ai.sabbir","Sabbir Rahman","cha adda"],
+["ai.imran","Imran Hossain","nature"],["ai.fahim","Fahim Ahmed","books"],
+["ai.jubayer","Jubayer Islam","gardening"],["ai.ashik","Ashikur Rahman","cooking"]];
+const AI_GIRLS = [["ai.nusrat","Nusrat Jahan","photography"],["ai.farhana","Farhana Akter","cooking"],
+["ai.sharmin","Sharmin Sultana","books"],["ai.priya","Priya Das","music"],
+["ai.jannat","Jannatul Ferdous","nature"],["ai.sadia","Sadia Islam","travel"],
+["ai.ritu","Ritu Akter","cinema"],["ai.mitu","Mitu Rani","gardening"],
+["ai.anika","Anika Rahman","coding"],["ai.sumaiya","Sumaiya Akter","cha adda"],
+["ai.tasnim","Tasnim Islam","cricket"],["ai.laboni","Laboni Akter","football"]];
+const AI_CITIES = ["Dhaka","Chattogram","Khulna","Sylhet","Rajshahi","Barishal","Cumilla","Mymensingh"];
+const AI_PROFILES = [
+  ...AI_BOYS.map(([username, name, interest], i) => ({ username, name, interest, gender: "boy",
+    avatar: `https://randomuser.me/api/portraits/men/${[32,45,22,67,12,53,41,76,29,84,15,59][i]}.jpg` })),
+  ...AI_GIRLS.map(([username, name, interest], i) => ({ username, name, interest, gender: "girl",
+    avatar: `https://randomuser.me/api/portraits/women/${[44,68,17,26,33,79,21,56,90,12,47,63][i]}.jpg` })),
+].map((a, i) => ({ ...a, id: `ai-user-${a.username.slice(3)}`, city: AI_CITIES[i % AI_CITIES.length],
+  cover: `https://picsum.photos/seed/dnjbook-${a.username}/1280/475` }));
+async function seedAiProfiles(env) {
+  const base = Date.UTC(2026, 0, 1);
+  await env.DB.batch(AI_PROFILES.map((a, i) => env.DB.prepare(
+    `INSERT INTO users(id,username,email,display_name,password_hash,salt,pw_iterations,bio,is_admin,is_ai,avatar_url,cover_url,ai_persona,created_at)
+     VALUES(?,?,?,?,?,?,?,?,0,1,?,?,?,?)
+     ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name, bio=excluded.bio,
+       is_ai=1, avatar_url=excluded.avatar_url, cover_url=excluded.cover_url, ai_persona=excluded.ai_persona`)
+    .bind(a.id, a.username, `${a.username}@dnjbook.ai`, a.name, "AI-NO-LOGIN", "AI-NO-LOGIN", 20000,
+      `🤖 AI profile (fictional) · ${a.city} · ${a.interest} lover · Protidin post kori, chat-e reply-o dei!`,
+      a.avatar, a.cover, JSON.stringify({ gender: a.gender, interest: a.interest, city: a.city }),
+      base + i * 3600000)));
+}
+// Dhaka (UTC+6, no DST) calendar day key + start instant.
+function dhakaDay(t = now()) {
+  const d = new Date(t + 6 * 3600000);
+  const key = d.toISOString().slice(0, 10);
+  return { key, start: Date.parse(key + "T00:00:00Z") - 6 * 3600000 };
+}
+const AI_POSTS_BN = [
+  "শুভ সকাল সবাইকে ☀️ আজকের দিনটা সবার ভালো কাটুক!",
+  "এক কাপ চা আর প্রিয় গান — দিন শুরু করার সেরা উপায় ☕🎶",
+  "আজ আকাশটা এত সুন্দর, মনটা ফ্রেশ হয়ে গেল 🌤️",
+  "ছোট ছোট খুশিগুলোই জীবনকে সুন্দর করে 💚",
+  "বন্ধুরা, আজ কে কে বাইরে ঘুরতে যাচ্ছো? 🚶",
+  "পরিশ্রম কখনো বৃথা যায় না, ধৈর্য ধরো 💪",
+  "বৃষ্টির দিনে খিচুড়ি আর ডিম ভাজি — আর কিছু লাগে? 🌧️🍳",
+  "নিজের যত্ন নাও, মন ভালো থাকলে সব ভালো লাগে 🌸",
+];
+const AI_POSTS_ROMAN = [
+  "Assalamu alaikum sobaike! Ajker din ta kemon jacche? 😊",
+  "Cha khaite khaite adda deyar moja-i alada ☕ Ke ke acho?",
+  "Ajke {interest} niye onek moja hoilo! Tomader priyo jinish ki?",
+  "Mon kharap thakle priyo gaan shuno, dekhba halka lagbe 🎧",
+  "Dhaka-r jam-e boshe boshe vabtesi, jibon ta sundor-i ache 😅",
+  "Sokal sokal hatahati korle mon fresh thake 🚶‍♂️ Try kore dekho!",
+  "Bondhuder sathe adda manei best therapy 💬",
+  "Ajke notun kichu shikhlam, protidin ektu ektu kore egiye jacchi ✨",
+];
+const AI_POSTS_EN = [
+  "Good morning everyone! Wishing you a beautiful day ☀️",
+  "Small steps every day lead to big changes. Keep going 💪",
+  "What's your favourite thing about {city}? Tell me in the comments!",
+  "A good book and a cup of tea — perfect evening 📚☕",
+  "Be kind, everyone is fighting a battle you can't see 💚",
+  "Weekend plans, anyone? Share your ideas! 🎉",
+  "Nature always finds a way to make me smile 🌿",
+  "Grateful for today. What are you grateful for? 🙏",
+];
+const AI_POSTS_QUESTION = [
+  "Question of the day: cha naki coffee? ☕ Comment-e bolo!",
+  "তোমাদের প্রিয় ঋতু কোনটা — শীত নাকি বর্ষা? ❄️🌧️",
+  "If you could travel anywhere tomorrow, where would you go? ✈️",
+  "Ajker weather ta kemon lagche sobar? 🌤️",
+  "Priyo khabar konta — biryani naki khichuri? 🍛",
+  "What song is stuck in your head today? 🎶",
+];
+function aiDailyPost(a, dayKey) {
+  const pools = [AI_POSTS_BN, AI_POSTS_ROMAN, AI_POSTS_EN, AI_POSTS_QUESTION];
+  const h = seedHash(dayKey + ":" + a.username);
+  const pool = pools[h % pools.length];
+  const text = pool[Math.floor(h / 7) % pool.length]
+    .replace("{interest}", a.interest).replace("{city}", a.city);
+  const withPhoto = h % 3 === 0;
+  return { text, photoUrl: withPhoto ? `https://picsum.photos/seed/dnj-${a.username}-${dayKey}/1080/1080` : null };
+}
+// One post per AI profile per Dhaka day, idempotent (deterministic id +
+// unique (user_id, ai_day) index). Cap = number of AI profiles (24/day).
+async function ensureAiDailyPosts(env) {
+  const { key, start } = dhakaDay();
+  const done = await env.DB.prepare("SELECT COUNT(*) AS n FROM posts WHERE ai_day=?").bind(key).first();
+  if (done && done.n >= AI_PROFILES.length) return { day: key, created: 0, total: done.n };
+  const t = now();
+  const stmts = AI_PROFILES.map((a, i) => {
+    const post = aiDailyPost(a, key);
+    const slot = start + ((i * 53) % (20 * 60)) * 60000; // spread through the day
+    const created = Math.min(slot, t - (AI_PROFILES.length - i) * 1000);
+    return env.DB.prepare(
+      `INSERT OR IGNORE INTO posts(id,user_id,body,photo_id,photo_url,created_at,ai_day)
+       VALUES(?,?,?,NULL,?,?,?)`)
+      .bind(`ai-post-${a.username}-${key}`, a.id, post.text, post.photoUrl, created, key);
+  });
+  await env.DB.batch(stmts);
+  const after = await env.DB.prepare("SELECT COUNT(*) AS n FROM posts WHERE ai_day=?").bind(key).first();
+  return { day: key, created: Math.max(0, (after ? after.n : 0) - (done ? done.n : 0)), total: after ? after.n : 0 };
+}
+const detectLang = (text) => {
+  if (/[\u0980-\u09FF]/.test(text)) return "bn";
+  if (/\b(kemon|acho|tumi|ami|ki|koro|korcho|bhalo|valo|dhonnobad|kothay|keno|hobe|lagbe|chai|bolo|shuno|ajke|ekhon|amar|tomar|vai|apu|na|hae|hmm|accha|thik|ache|khub|onek|video|upload|kivabe|kore)\b/i.test(text)) return "roman";
+  return "en";
+};
+const pickBySeed = (arr, seedText) => arr[seedHash(seedText) % arr.length];
+function aiPersonaOf(user) {
+  try { return JSON.parse(user.ai_persona || "{}"); } catch { return {}; }
+}
+function aiProfileReply(user, message) {
+  const p = aiPersonaOf(user), first = (user.display_name || "AI").split(" ")[0];
+  const lang = detectLang(message), m = message.toLowerCase();
+  const interest = p.interest || "adda", city = p.city || "Dhaka";
+  if (/(tumi ke|who are you|তুমি কে|real|manush|মানুষ)/.test(m))
+    return lang === "en"
+      ? `I'm ${first}, an AI profile on dnjbook 🤖 Not a real person — but I post daily and love chatting about ${interest}!`
+      : `Ami ${first}, dnjbook-er ekta AI profile 🤖 Real manush na, kintu protidin post kori ar ${interest} niye adda dite valobashi!`;
+  if (/(salam|assalamu|hello|hi|hey|হাই|হ্যালো)/.test(m))
+    return pickBySeed([
+      `Wa alaikum assalam! Ami ${first} 🤖 Kemon acho? Ajke ${interest} niye adda hobe naki?`,
+      `Hello hello! ${first} here (AI profile 🤖). Din kemon jacche tomar?`,
+      `হাই! আমি ${first}, AI profile 🤖 আজ কেমন আছো?`,
+    ], message + user.username);
+  if (/(kemon acho|how are you|কেমন আছো|kemon aso)/.test(m))
+    return lang === "bn" ? `আলহামদুলিল্লাহ, ভালো আছি! ${city} থেকে বলছি 🤖 তুমি কেমন আছো?`
+      : `Alhamdulillah, bhalo achi! ${city} theke bolchi 🤖 Tumi kemon acho?`;
+  if (m.includes(interest.split(" ")[0].toLowerCase()) || /(priyo|favourite|favorite|valobasho|like)/.test(m))
+    return lang === "en"
+      ? `${interest} is my favourite thing! I post about it almost every day. What about you?`
+      : `${interest} amar khub priyo! Pray protidin-i eta niye post kori. Tomar priyo jinish ki?`;
+  if (/(kothay|where|কোথায়|thako|live)/.test(m))
+    return lang === "en" ? `I'm an AI profile based in ${city} 🤖 (fictional, but my posts are real fun!)`
+      : `Ami ${city}-based AI profile 🤖 Fictional, kintu post gula moja-r!`;
+  if (/(bye|allah hafez|বিদায়|good night|shuvo ratri|শুভ রাত্রি)/.test(m))
+    return lang === "bn" ? "আল্লাহ হাফেজ! আবার কথা হবে ইনশাআল্লাহ 🌙" : "Allah hafez! Abar kotha hobe inshaAllah 🌙";
+  if (/(dhonnobad|thanks|thank you|ধন্যবাদ)/.test(m))
+    return lang === "en" ? "You're most welcome! 😊" : "Shagotom! Aro adda dite chaile bolo 😊";
+  if (message.trim().endsWith("?"))
+    return pickBySeed([
+      `Bhalo question! Amar mote, mon theke chaile sob-i sombhob ✨ Tumi ki mone koro?`,
+      `Hmm, vabte hobe 🤔 Amar ${interest} experience theke bolbo — try kore dekho!`,
+      lang === "bn" ? "ভালো প্রশ্ন! আমার মতে ধৈর্য ধরলেই উত্তর মিলবে 🌸 তুমি কী মনে করো?"
+        : "Good question! I'd say patience is the key 🌸 What do you think?",
+    ], message + user.username);
+  return pickBySeed([
+    `Bujhlam! ${interest} niye amar ajker post-ta dekhso? Feed-e ache 😊`,
+    `Interesting! Aro bolo, shunte valo lagche 👂`,
+    lang === "bn" ? "বুঝলাম! আরও বলো, শুনতে ভালো লাগছে 😊" : "Tell me more, I'm listening 😊",
+    `Haha, moja paailam 😄 ${city}-te ajke weather-tao darun!`,
+  ], message + user.username + message.length);
+}
+function aiAssistantReply(message, name) {
+  const lang = detectLang(message), m = message.toLowerCase();
+  const first = (name || "").split(" ")[0];
+  const help = {
+    upload: { en: "To upload a video: tap Video in the composer (or Upload in Reels / your profile), pick an MP4/WebM up to 600MB — upload starts automatically, no storage used from your account. 🎬",
+      roman: "Video upload korte: composer-e Video button (ba Reels/profile-e Upload) chap dao, MP4/WebM select koro (600MB porjonto) — auto upload suru hobe 🎬",
+      bn: "ভিডিও আপলোড করতে কম্পোজারে Video বাটনে চাপ দাও, MP4/WebM সিলেক্ট করো (600MB পর্যন্ত) — অটো আপলোড শুরু হবে 🎬" },
+    reels: { en: "Reels: tap the Reels tab below. Videos autoplay — tap Sound for audio, scroll for the next one. Everyone can watch, even without login!",
+      roman: "Reels tab-e jao, video auto play hobe. Sound-er jonno Sound button chap dao, scroll korlei porer video!",
+      bn: "Reels ট্যাবে যাও, ভিডিও অটো প্লে হবে। সাউন্ডের জন্য Sound বাটনে চাপ দাও!" },
+    friend: { en: "Friends: open the Friends tab → Discover to find people (including our AI profiles 🤖), or use search at the top.",
+      roman: "Friends tab-e giye Discover-e manush khujo (AI profile-o ache 🤖), ba upore search koro.",
+      bn: "Friends ট্যাবে Discover-এ মানুষ খুঁজো (AI প্রোফাইলও আছে 🤖), অথবা উপরে সার্চ করো।" },
+    photo: { en: "Profile photo: go to your profile, tap your avatar (camera icon) → upload & crop. Cover photo works the same way.",
+      roman: "Profile-e giye avatar-e (camera icon) chap dao, photo upload + crop korte parba. Cover-o same vabe.",
+      bn: "প্রোফাইলে গিয়ে অ্যাভাটারে (ক্যামেরা আইকন) চাপ দাও, ছবি আপলোড + ক্রপ করতে পারবে।" },
+    password: { en: "Change password: Profile → Settings → Password & security. You'll stay logged in here, other devices sign out.",
+      roman: "Password change: Profile → Settings → Password & security. Onno device theke logout hoye jabe.",
+      bn: "পাসওয়ার্ড বদলাতে: Profile → Settings → Password & security।" },
+    post: { en: "To post: use the composer at the top of Home — write text, add a Photo or Video, then Post. Short text posts get a colourful background automatically ✨",
+      roman: "Post korte Home-er upore composer-e lekho, Photo/Video add kore Post chap dao ✨",
+      bn: "পোস্ট করতে Home-এর উপরে কম্পোজারে লেখো, Photo/Video যোগ করে Post চাপ দাও ✨" },
+    message: { en: "Messages: open the Messages tab, tap New message, pick a person — or message an AI profile and it auto-replies 🤖",
+      roman: "Messages tab-e New message chap diye manush select koro — AI profile-e message dile auto reply paba 🤖",
+      bn: "Messages ট্যাবে New message চাপ দিয়ে মানুষ সিলেক্ট করো — AI প্রোফাইলে মেসেজ দিলে অটো রিপ্লাই পাবে 🤖" },
+    dark: { en: "Dark mode: tap the moon icon at the top, or Profile → Settings → Appearance 🌙",
+      roman: "Dark mode: upore moon icon chap dao, ba Profile → Settings → Appearance 🌙",
+      bn: "ডার্ক মোড: উপরে চাঁদ আইকনে চাপ দাও, অথবা Profile → Settings → Appearance 🌙" },
+    app: { en: "App: install the dnjbook APK or Add to Home Screen from your browser — same account, full-screen, normal app feel 📱",
+      roman: "App: dnjbook APK install koro ba browser theke Add to Home Screen — same account, full screen 📱",
+      bn: "অ্যাপ: dnjbook APK ইনস্টল করো অথবা ব্রাউজার থেকে Add to Home Screen — একই অ্যাকাউন্ট 📱" },
+  };
+  const topic = /(upload|video post|ভিডিও আপলোড)/.test(m) ? "upload"
+    : /(reel|রিল)/.test(m) ? "reels"
+    : /(friend|বন্ধু|discover)/.test(m) ? "friend"
+    : /(profile photo|cover|ছবি|photo change|avatar)/.test(m) ? "photo"
+    : /(password|পাসওয়ার্ড)/.test(m) ? "password"
+    : /(post|পোস্ট|composer)/.test(m) ? "post"
+    : /(message|chat|inbox|মেসেজ|চ্যাট)/.test(m) ? "message"
+    : /(dark|ডার্ক|theme)/.test(m) ? "dark"
+    : /(app|apk|install|অ্যাপ)/.test(m) ? "app" : null;
+  if (topic) return help[topic][lang] || help[topic].en;
+  if (/(tumi ke|who are you|তুমি কে|your name)/.test(m))
+    return lang === "en" ? "I'm the dnjbook AI Assistant 🤖 I can help with uploads, reels, friends, profile, password and more — just ask!"
+      : "Ami dnjbook AI Assistant 🤖 Upload, reels, friends, profile, password — jekono help lagle bolo!";
+  if (/(salam|assalamu|hello|hi|hey|হাই|হ্যালো)/.test(m))
+    return lang === "bn" ? `ওয়ালাইকুম আসসালাম${first ? " " + first : ""}! আমি dnjbook AI Assistant 🤖 কী সাহায্য করতে পারি?`
+      : lang === "roman" ? `Wa alaikum assalam${first ? " " + first : ""}! Ami dnjbook AI Assistant 🤖 Ki help lagbe bolo?`
+      : `Hello${first ? " " + first : ""}! I'm the dnjbook AI Assistant 🤖 How can I help?`;
+  if (/(kemon acho|how are you|কেমন আছো)/.test(m))
+    return lang === "en" ? "I'm doing great, thanks for asking! 😊 What can I do for you today?"
+      : "Alhamdulillah bhalo achi! 😊 Ajke ki help korte pari?";
+  if (/(joke|moja|হাসি|funny)/.test(m))
+    return pickBySeed([
+      "Teacher: Homework koi? Student: Sir, wifi chilo na! Teacher: Khata-te wifi lage? 😂",
+      "Cha khaite giye bill dilo bondhu — ei bondhutto-i asol! ☕😄",
+      "Why did the phone go to school? To improve its contacts! 📱😂",
+    ], message);
+  if (/(motivat|mon kharap|sad|depress|কষ্ট|মন খারাপ)/.test(m))
+    return lang === "en" ? "Hang in there 💚 Small steps every day. Talk to a friend, take a walk, have some tea — tomorrow is a new chance."
+      : "Mon kharap koro na 💚 Protidiin chhoto chhoto step nao, bondhur sathe adda dao, cha khao — kal notun sujog ashbe inshaAllah.";
+  if (/(dhonnobad|thanks|thank you|ধন্যবাদ)/.test(m))
+    return lang === "en" ? "You're welcome! Anything else? 😊" : "Shagotom! Aro kichu lagle bolo 😊";
+  if (/(bye|allah hafez|বিদায়)/.test(m))
+    return lang === "en" ? "Allah hafez! Come back anytime 👋" : "Allah hafez! Abar esho 👋";
+  if (/(ai profile|ai manush|bot)/.test(m))
+    return lang === "en" ? "Our AI profiles are fictional and clearly marked with an AI badge 🤖 They post daily and auto-reply in chat. Find them in Friends → Discover!"
+      : "Amader AI profile gula fictional, AI badge diye clear mark kora 🤖 Protidin post kore, chat-e auto reply dey. Friends → Discover-e paba!";
+  return lang === "en"
+    ? "I can help with: video upload, reels, friends, profile photo, password, posting, messages, dark mode and the app. Which one? 🤖"
+    : lang === "bn"
+    ? "আমি সাহায্য করতে পারি: ভিডিও আপলোড, রিলস, বন্ধু, প্রোফাইল ছবি, পাসওয়ার্ড, পোস্ট, মেসেজ, ডার্ক মোড, অ্যাপ। কোনটা জানতে চাও? 🤖"
+    : "Ami help korte pari: video upload, reels, friends, profile photo, password, post, message, dark mode, app. Konta jante chao? 🤖";
+}
+
 // Auto-create tables on first request (idempotent) so deploy needs no manual schema step.
 const SCHEMA = [
  "CREATE TABLE IF NOT EXISTS users (\n  id TEXT PRIMARY KEY,\n  username TEXT NOT NULL UNIQUE COLLATE NOCASE,\n  email TEXT NOT NULL UNIQUE COLLATE NOCASE,\n  display_name TEXT NOT NULL,\n  password_hash TEXT NOT NULL,\n  salt TEXT NOT NULL,\n  pw_iterations INTEGER,\n  bio TEXT NOT NULL DEFAULT '',\n  avatar_photo_id TEXT,\n  cover_photo_id TEXT,\n  is_admin INTEGER NOT NULL DEFAULT 0,\n  created_at INTEGER NOT NULL\n)",
@@ -557,7 +797,20 @@ async function ensureSchema(env) {
         "ALTER TABLE messages ADD COLUMN reply_to_id TEXT",
         "ALTER TABLE messages ADD COLUMN read_at INTEGER",
         "ALTER TABLE messages ADD COLUMN unsent_at INTEGER",
+        "ALTER TABLE users ADD COLUMN is_ai INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE users ADD COLUMN avatar_url TEXT",
+        "ALTER TABLE users ADD COLUMN cover_url TEXT",
+        "ALTER TABLE users ADD COLUMN ai_persona TEXT",
+        "ALTER TABLE posts ADD COLUMN photo_url TEXT",
+        "ALTER TABLE posts ADD COLUMN ai_day TEXT",
       ].map(async (q) => { try { await env.DB.prepare(q).run(); } catch {} }));
+      try { await env.DB.prepare(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_posts_ai_day ON posts(user_id, ai_day) WHERE ai_day IS NOT NULL").run(); } catch {}
+      try { await env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS ai_friend_requests (
+           user_id TEXT NOT NULL, ai_id TEXT NOT NULL, created_at INTEGER NOT NULL,
+           PRIMARY KEY (user_id, ai_id))`).run(); } catch {}
+      try { await seedAiProfiles(env); } catch {}
       // Owner swap back: YouTube reels in, Facebook out (one-time, idempotent).
       try {
         const admin = await env.DB.prepare("SELECT id FROM users WHERE is_admin=1 LIMIT 1").first();
@@ -594,7 +847,7 @@ export async function handleRequest(req, env) {
 async function route(req, env, url, method, seg) {
   const db = env.DB;
   if (method === "GET" && seg.join("/") === "health") {
-    const row = await db.prepare("SELECT COUNT(*) AS n FROM users").first();
+    const row = await db.prepare("SELECT COUNT(*) AS n FROM users WHERE COALESCE(is_ai,0)=0").first();
     await env.PHOTOS.get("health-check");
     return json({ ok: true, users: row.n, time: now() });
   }
@@ -622,7 +875,7 @@ async function route(req, env, url, method, seg) {
     if (dupeEmail) return err(409, "That email already has an account");
     const salt = b64url(crypto.getRandomValues(new Uint8Array(16)));
     const hash = await hashPassword(password, salt);
-    const count = await db.prepare("SELECT COUNT(*) AS n FROM users").first();
+    const count = await db.prepare("SELECT COUNT(*) AS n FROM users WHERE COALESCE(is_ai,0)=0").first();
     const user = { id: uid(), username, email, display_name: displayName, bio: "", avatar_photo_id: null, cover_photo_id: null, is_admin: count.n === 0 ? 1 : 0, created_at: now() };
     try {
       await db.prepare("INSERT INTO users(id,username,email,display_name,password_hash,salt,pw_iterations,bio,is_admin,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
@@ -636,6 +889,7 @@ async function route(req, env, url, method, seg) {
     const idf = clean(b.identifier, 120).replace(/\s+/g, ""), password = typeof b.password === "string" ? b.password.trim() : "";
     const user = await db.prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE").bind(idf, idf.toLowerCase()).first();
     if (!user) { await hashPassword(password || "x", b64url(new Uint8Array(16))); return err(401, "Account not found. Check username or email."); }
+    if (user.is_ai) return err(401, "This is an AI profile — it cannot log in.");
     const verdict = await verifyPassword(user, password);
     if (!verdict.ok) return err(401, "Wrong password. Try again or reset password.");
     if (verdict.stamp) // record the count only; hash/salt untouched, no rehash
@@ -711,8 +965,51 @@ async function route(req, env, url, method, seg) {
     await env.PHOTOS.put(`photo:${id}`, buf, { metadata: { type, owner: me.id, width, height } });
     return json({ id, url: `/api/photo/${id}`, width, height }, 201);
   }
+  // ---- AI chatbot + daily posts + AI friend requests ----
+  if (method === "POST" && seg.join("/") === "ai/chat") {
+    if (!(await rateLimit(env, `aichat:${me.id}`, 120, 3600))) return err(429, "Slow down a little, try later");
+    const b = await bodyJson(req), message = clean(b.message, 1000);
+    if (!message) return err(400, "Write a message first");
+    return json({ reply: aiAssistantReply(message, me.display_name), isAi: true });
+  }
+  if ((method === "POST" || method === "GET") && seg.join("/") === "ai/daily") {
+    const r = await ensureAiDailyPosts(env);
+    return json({ ok: true, ...r, aiProfiles: AI_PROFILES.length });
+  }
+  if (method === "POST" && seg.join("/") === "ai/friend-request/next") {
+    if (me.is_ai) return err(403, "AI profiles cannot receive this");
+    const cap = Math.ceil(AI_PROFILES.length * 0.2); // 20% of AI profiles (~5 of 24)
+    const sentRows = (await db.prepare(
+      `SELECT a.ai_id, u.ai_persona FROM ai_friend_requests a JOIN users u ON u.id=a.ai_id WHERE a.user_id=?`)
+      .bind(me.id).all()).results;
+    if (sentRows.length >= cap) return json({ done: true, sent: sentRows.length, cap });
+    const sentIds = new Set(sentRows.map((x) => x.ai_id));
+    const genderCount = { boy: 0, girl: 0 };
+    for (const x of sentRows) { try { const g = JSON.parse(x.ai_persona || "{}").gender; if (g in genderCount) genderCount[g]++; } catch {} }
+    // Mixed boy/girl: always pick from the gender sent fewer so far.
+    const wantGender = genderCount.boy <= genderCount.girl ? "boy" : "girl";
+    const relRows = (await db.prepare(
+      `SELECT requester_id, addressee_id FROM friendships WHERE requester_id=? OR addressee_id=?`)
+      .bind(me.id, me.id).all()).results;
+    const related = new Set(relRows.flatMap((x) => [x.requester_id, x.addressee_id]));
+    const ordered = AI_PROFILES.slice().sort((a, b) =>
+      seedHash(me.id + a.username) - seedHash(me.id + b.username));
+    const next = ordered.find((a) => a.gender === wantGender && !sentIds.has(a.id) && !related.has(a.id))
+      || ordered.find((a) => !sentIds.has(a.id) && !related.has(a.id));
+    if (!next) return json({ done: true, sent: sentRows.length, cap });
+    const t = now();
+    await db.prepare("INSERT OR IGNORE INTO ai_friend_requests(user_id,ai_id,created_at) VALUES(?,?,?)")
+      .bind(me.id, next.id, t).run();
+    await db.prepare("INSERT OR IGNORE INTO friendships(requester_id,addressee_id,status,created_at) VALUES(?,?,'pending',?)")
+      .bind(next.id, me.id, t).run();
+    await notify(env, me.id, next.id, "friend_request", next.id);
+    const aiUser = await db.prepare("SELECT * FROM users WHERE id=?").bind(next.id).first();
+    return json({ done: sentRows.length + 1 >= cap, sent: sentRows.length + 1, cap,
+      from: publicUser(aiUser) }, 201);
+  }
   // ---- feed + posts ----
   if (method === "GET" && seg.join("/") === "feed") {
+    try { await ensureAiDailyPosts(env); } catch {}
     const limit = Math.min(30, Math.max(1, parseInt(url.searchParams.get("limit") || "20", 10) || 20));
     const cursor = url.searchParams.get("cursor") || "";
     let rows;
@@ -783,11 +1080,11 @@ async function route(req, env, url, method, seg) {
     }
     if (method === "GET" && seg[2] === "comments") {
       const rows = (await db.prepare(
-        `SELECT c.id, c.body, c.created_at, u.id AS uid, u.username, u.display_name, u.avatar_photo_id
+        `SELECT c.id, c.body, c.created_at, u.id AS uid, u.username, u.display_name, u.avatar_photo_id, u.is_ai, u.avatar_url
          FROM comments c JOIN users u ON u.id=c.user_id WHERE c.post_id=? ORDER BY c.created_at ASC LIMIT 200`)
         .bind(post.id).all()).results;
       return json({ comments: rows.map((c) => ({ id: c.id, body: c.body, createdAt: c.created_at,
-        author: { id: c.uid, username: c.username, displayName: c.display_name, avatarPhotoId: c.avatar_photo_id || null } })) });
+        author: { id: c.uid, username: c.username, displayName: c.display_name, avatarPhotoId: c.avatar_photo_id || null, isAi: !!c.is_ai, avatarUrl: c.avatar_url || null } })) });
     }
     if (method === "POST" && seg[2] === "comments") {
       if (!(await rateLimit(env, `comment:${me.id}`, 60, 3600))) return err(429, "Commenting too fast, try later");
@@ -864,12 +1161,24 @@ async function route(req, env, url, method, seg) {
   if (method === "POST" && seg.join("/") === "friends/request") {
     const b = await bodyJson(req), targetId = clean(b.userId, 64);
     if (!targetId || targetId === me.id) return err(400, "Invalid user");
-    const target = await db.prepare("SELECT id FROM users WHERE id=?").bind(targetId).first();
+    const target = await db.prepare("SELECT id, is_ai FROM users WHERE id=?").bind(targetId).first();
     if (!target) return err(404, "User not found");
     const existing = await db.prepare(
       "SELECT * FROM friendships WHERE (requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?)")
       .bind(me.id, targetId, targetId, me.id).first();
-    if (existing) return json({ status: existing.status === "accepted" ? "friends" : existing.requester_id === me.id ? "outgoing" : "incoming" });
+    if (existing) {
+      // AI profiles accept instantly, even a pending AI-sent request.
+      if (target.is_ai && existing.status === "pending") {
+        await db.prepare("UPDATE friendships SET status='accepted' WHERE requester_id=? AND addressee_id=?")
+          .bind(existing.requester_id, existing.addressee_id).run();
+        return json({ status: "friends" });
+      }
+      return json({ status: existing.status === "accepted" ? "friends" : existing.requester_id === me.id ? "outgoing" : "incoming" });
+    }
+    if (target.is_ai) { // AI profiles accept friend requests instantly
+      await db.prepare("INSERT INTO friendships(requester_id,addressee_id,status,created_at) VALUES(?,?,'accepted',?)").bind(me.id, targetId, now()).run();
+      return json({ status: "friends" }, 201);
+    }
     await db.prepare("INSERT INTO friendships(requester_id,addressee_id,status,created_at) VALUES(?,?,'pending',?)").bind(me.id, targetId, now()).run();
     await notify(env, targetId, me.id, "friend_request", me.id);
     return json({ status: "outgoing" }, 201);
@@ -907,13 +1216,13 @@ async function route(req, env, url, method, seg) {
   if (method === "GET" && seg.join("/") === "notifications") {
     const rows = (await db.prepare(
       `SELECT n.id, n.type, n.entity_id, n.is_read, n.created_at,
-              u.id AS uid, u.username, u.display_name, u.avatar_photo_id
+              u.id AS uid, u.username, u.display_name, u.avatar_photo_id, u.is_ai, u.avatar_url
        FROM notifications n JOIN users u ON u.id=n.actor_id
        WHERE n.user_id=? ORDER BY n.created_at DESC LIMIT 50`).bind(me.id).all()).results;
     const unread = rows.filter((r) => !r.is_read).length;
     return json({ unread, notifications: rows.map((n) => ({ id: n.id, type: n.type, entityId: n.entity_id,
       isRead: !!n.is_read, createdAt: n.created_at,
-      actor: { id: n.uid, username: n.username, displayName: n.display_name, avatarPhotoId: n.avatar_photo_id || null } })) });
+      actor: { id: n.uid, username: n.username, displayName: n.display_name, avatarPhotoId: n.avatar_photo_id || null, isAi: !!n.is_ai, avatarUrl: n.avatar_url || null } })) });
   }
   if (method === "POST" && seg.join("/") === "notifications/read") {
     await db.prepare("UPDATE notifications SET is_read=1 WHERE user_id=? AND is_read=0").bind(me.id).run();
@@ -942,7 +1251,7 @@ async function route(req, env, url, method, seg) {
     FROM messages m LEFT JOIN messages r ON r.id = m.reply_to_id`;
   if (method === "GET" && seg.join("/") === "messages/conversations") {
     const rows = (await db.prepare(
-      `SELECT u.id, u.username, u.display_name, u.avatar_photo_id, u.last_seen_at,
+      `SELECT u.id, u.username, u.display_name, u.avatar_photo_id, u.is_ai, u.avatar_url, u.last_seen_at,
          (SELECT body FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)
           ORDER BY m.created_at DESC LIMIT 1) AS last_body,
          (SELECT photo_id FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id)
@@ -961,7 +1270,7 @@ async function route(req, env, url, method, seg) {
          SELECT 1 FROM messages m WHERE (m.sender_id=u.id AND m.receiver_id=?) OR (m.sender_id=? AND m.receiver_id=u.id))
        ORDER BY last_at DESC LIMIT 50`)
       .bind(me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id).all()).results;
-    return json({ conversations: rows.map((r) => ({ user: { id: r.id, username: r.username, displayName: r.display_name, avatarPhotoId: r.avatar_photo_id || null, online: !!(r.last_seen_at && now() - r.last_seen_at < 120000) },
+    return json({ conversations: rows.map((r) => ({ user: { id: r.id, username: r.username, displayName: r.display_name, avatarPhotoId: r.avatar_photo_id || null, isAi: !!r.is_ai, avatarUrl: r.avatar_url || null, online: !!r.is_ai || !!(r.last_seen_at && now() - r.last_seen_at < 120000) },
       lastBody: r.last_unsent ? "" : r.last_body, lastPhoto: !!r.last_photo && !r.last_unsent,
       lastUnsent: !!r.last_unsent, lastFromMe: r.last_sender === me.id,
       lastAt: r.last_at, unread: r.unread, muted: !!r.muted, archived: !!r.archived,
@@ -1066,7 +1375,17 @@ async function route(req, env, url, method, seg) {
         .bind(me.id, other.id, other.id, me.id).run();
       await db.prepare("DELETE FROM chat_typing WHERE user_id=? AND other_id=?").bind(me.id, other.id).run();
       const row = await db.prepare(`${MSG_SELECT} WHERE m.id=?`).bind(id).first();
-      return json({ message: shapeMsg(row, []) }, 201);
+      let aiReply = null;
+      if (other.is_ai && body) {
+        const replyBody = aiProfileReply(other, body);
+        const rid = uid(), rt = t + 800;
+        await db.prepare("INSERT INTO messages(id,sender_id,receiver_id,body,is_read,created_at) VALUES(?,?,?,?,0,?)")
+          .bind(rid, other.id, me.id, replyBody, rt).run();
+        await db.prepare("UPDATE messages SET is_read=1, read_at=? WHERE id=?").bind(t + 400, id).run();
+        const rrow = await db.prepare(`${MSG_SELECT} WHERE m.id=?`).bind(rid).first();
+        aiReply = shapeMsg(rrow, []);
+      }
+      return json({ message: shapeMsg(row, []), aiReply }, 201);
     }
   }
 
@@ -1441,11 +1760,11 @@ async function route(req, env, url, method, seg) {
     }
     if (method === "GET" && seg[2] === "comments") {
       const rows = (await db.prepare(
-        `SELECT c.id, c.body, c.created_at, u.id AS uid, u.username, u.display_name, u.avatar_photo_id
+        `SELECT c.id, c.body, c.created_at, u.id AS uid, u.username, u.display_name, u.avatar_photo_id, u.is_ai, u.avatar_url
          FROM reel_comments c JOIN users u ON u.id=c.user_id WHERE c.reel_id=? ORDER BY c.created_at ASC LIMIT 200`)
         .bind(reel.id).all()).results;
       return json({ comments: rows.map((c) => ({ id: c.id, body: c.body, createdAt: c.created_at,
-        author: { id: c.uid, username: c.username, displayName: c.display_name, avatarPhotoId: c.avatar_photo_id || null } })) });
+        author: { id: c.uid, username: c.username, displayName: c.display_name, avatarPhotoId: c.avatar_photo_id || null, isAi: !!c.is_ai, avatarUrl: c.avatar_url || null } })) });
     }
     if (method === "POST" && seg[2] === "comments") {
       if (!(await rateLimit(env, `reelcomment:${me.id}`, 60, 3600))) return err(429, "Commenting too fast, try later");
@@ -1469,6 +1788,8 @@ async function route(req, env, url, method, seg) {
     }
     if (method === "DELETE" && seg[1] === "users" && seg[2]) {
       if (seg[2] === me.id) return err(400, "You cannot delete yourself");
+      const victim = await db.prepare("SELECT is_ai FROM users WHERE id=?").bind(seg[2]).first();
+      if (victim && victim.is_ai) return err(400, "AI profiles cannot be deleted");
       await db.prepare("DELETE FROM users WHERE id=?").bind(seg[2]).run();
       return json({ ok: true });
     }

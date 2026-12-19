@@ -377,7 +377,7 @@ check("reels UI has creator credit, no platform promotion labels",
 r = await call("GET", "/api/admin/users", { cookie: rinaCookie });
 check("admin guard: non-admin blocked", r.status === 403);
 r = await call("GET", "/api/admin/users", { cookie: shahinCookie });
-check("admin can list users", r.status === 200 && r.data.users.length === 2);
+check("admin can list users (2 real + 24 AI)", r.status === 200 && r.data.users.filter((u) => !u.isAi).length === 2 && r.data.users.filter((u) => u.isAi).length === 24);
 
 // --- change password ---
 r = await call("POST", "/api/auth/login", { body: { identifier: "rina", password: "rina-pass-1" } });
@@ -768,11 +768,11 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: _headers no-cache shell/code + SW v48/assets v48",
+check("cache: _headers no-cache shell/code + SW v49/assets v49",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v48") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=48"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v49") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=49"));
 check("sw update: check on load/visible + guarded controllerchange reload",
   appJs.includes("hadController") && appJs.includes("dnjbook-sw-reload") &&
   appJs.includes("visibilitychange") && appJs.includes("reg.update()"));
@@ -977,6 +977,70 @@ check("caption edit while uploading (owner PATCH)", r.status === 200 &&
   r.data.reel.caption === "edited while uploading", JSON.stringify(r.data));
 r = await call("PATCH", `/api/reels/${fastId}/caption`, { cookie: shahinC, body: { caption: "hijack" } });
 check("caption edit blocked for non-owner non-admin path", r.status === 200 || r.status === 403);
+
+// --- AI profiles + chatbot + daily posts + AI friend requests (v49) ---
+r = await call("GET", "/api/users/search?q=ai.", { cookie: shahinC });
+const aiFound = r.data.users.filter((u) => u.isAi);
+check("AI profiles seeded + searchable + labeled + photo", aiFound.length >= 10 &&
+  aiFound.every((u) => u.avatarUrl && u.avatarUrl.includes("randomuser.me")), JSON.stringify(aiFound.slice(0,2)));
+r = await call("GET", "/api/users/ai.nusrat", { cookie: shahinC });
+check("AI girl profile: isAi, avatar/cover hotlink, bio labeled",
+  r.status === 200 && r.data.user.isAi === true && !!r.data.user.avatarUrl && !!r.data.user.coverUrl &&
+  /AI profile/.test(r.data.user.bio), JSON.stringify(r.data.user));
+const aiGirlId = r.data.user.id;
+r = await call("GET", "/api/users/ai.arif", { cookie: shahinC });
+check("AI boy profile exists (half/half seed)", r.status === 200 && r.data.user.isAi === true);
+const aiBoyId = r.data.user.id;
+r = await call("POST", "/api/auth/login", { body: { identifier: "ai.arif", password: "whatever123" } });
+check("AI profile cannot log in", r.status === 401);
+r = await call("POST", "/api/ai/daily", { cookie: shahinC, body: {} });
+check("AI daily posts: 24 profiles, one each today", r.status === 200 && r.data.aiProfiles === 24 && r.data.total === 24, JSON.stringify(r.data));
+r = await call("POST", "/api/ai/daily", { cookie: shahinC, body: {} });
+check("AI daily idempotent (second call creates 0)", r.status === 200 && r.data.created === 0 && r.data.total === 24, JSON.stringify(r.data));
+r = await call("GET", "/api/users/ai.nusrat", { cookie: shahinC });
+check("AI profile has today's auto post", r.data.posts.length >= 1 && r.data.posts[0].author.isAi === true, JSON.stringify(r.data.posts[0]));
+r = await call("GET", "/api/feed?limit=30", { cookie: shahinC });
+check("feed includes AI daily posts with badge data", r.data.posts.some((x) => x.author.isAi));
+r = await call("POST", "/api/ai/chat", { cookie: shahinC, body: { message: "Video upload kivabe korbo?" } });
+check("AI chatbot Roman Bangla upload help", r.status === 200 && /Video|upload/i.test(r.data.reply), JSON.stringify(r.data));
+r = await call("POST", "/api/ai/chat", { cookie: shahinC, body: { message: "How do I change my password?" } });
+check("AI chatbot English password help", r.status === 200 && /Settings/.test(r.data.reply), JSON.stringify(r.data));
+r = await call("POST", "/api/ai/chat", { cookie: shahinC, body: { message: "তুমি কে?" } });
+check("AI chatbot Bangla identity (honest AI)", r.status === 200 && /AI/.test(r.data.reply), JSON.stringify(r.data));
+r = await call("POST", `/api/messages/${aiGirlId}`, { cookie: shahinC, body: { body: "Assalamu alaikum, kemon acho?" } });
+check("chat with AI profile auto-replies in character", r.status === 201 && !!r.data.aiReply && r.data.aiReply.body.length > 5, JSON.stringify(r.data));
+r = await call("GET", `/api/messages/${aiGirlId}?sync=1`, { cookie: shahinC });
+check("AI chat: reply in thread + user labeled AI", r.data.user.isAi === true &&
+  r.data.messages.some((m) => !m.fromMe), JSON.stringify(r.data.messages.map((m) => m.body)));
+r = await call("POST", "/api/friends/request", { cookie: rinaC, body: { userId: aiBoyId } });
+check("friend request to AI auto-accepts", r.status === 201 && r.data.status === "friends", JSON.stringify(r.data));
+// AI friend requests: 20% cap (~5 of 24), mixed boy/girl, idempotent cap
+let aiReqFrom = [];
+for (let i = 0; i < 8; i++) {
+  r = await call("POST", "/api/ai/friend-request/next", { cookie: shahinC, body: {} });
+  if (r.data.from) aiReqFrom.push(r.data.from);
+  if (r.data.done && !r.data.from) break;
+}
+check("AI friend requests capped at 20% (5 of 24)", aiReqFrom.length === 5, "got " + aiReqFrom.length);
+check("AI friend requests all labeled AI + photo", aiReqFrom.every((u) => u.isAi && u.avatarUrl));
+const reqNames = aiReqFrom.map((u) => u.username);
+check("AI friend requests no duplicates", new Set(reqNames).size === reqNames.length);
+const boyNames = ["ai.arif","ai.tanvir","ai.rakib","ai.mehedi","ai.shakil","ai.naim","ai.rifat","ai.sabbir","ai.imran","ai.fahim","ai.jubayer","ai.ashik"];
+check("AI friend requests mixed boy/girl (exact half-half pool)",
+  reqNames.some((n) => boyNames.includes(n)) && reqNames.some((n) => !boyNames.includes(n)),
+  reqNames.join(","));
+r = await call("POST", "/api/ai/friend-request/next", { cookie: shahinC, body: {} });
+check("AI friend request cap idempotent (done, no more)", r.data.done === true && !r.data.from && r.data.sent === 5, JSON.stringify(r.data));
+r = await call("GET", "/api/friends", { cookie: shahinC });
+check("AI requests appear as incoming (accept/reject normal)",
+  r.data.incoming.filter((u) => u.isAi).length >= 4, JSON.stringify(r.data.incoming.map((u) => u.username)));
+check("UI: AI badge everywhere + chatbot fab/panel + localStorage + scheduler 10s/60s",
+  appJs.includes("ai-badge") && appJs.includes("aiBadge(p.author)") && appJs.includes("aiBadge(u)") &&
+  appJs.includes('id = "ai-fab"') && appJs.includes('id = "ai-panel"') &&
+  appJs.includes("dnjbook-ai-chat-") && appJs.includes("localStorage.setItem(storeKey") &&
+  appJs.includes("/api/ai/chat") && appJs.includes("/api/ai/friend-request/next") &&
+  appJs.includes("setTimeout(step, 10000)") && appJs.includes("setTimeout(step, 60000)") &&
+  cssText.includes(".ai-badge{") && cssText.includes("#ai-fab{") && cssText.includes("#ai-panel{"));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

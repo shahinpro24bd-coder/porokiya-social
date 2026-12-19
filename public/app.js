@@ -127,8 +127,14 @@ function timeAgo(ts) {
   return new Date(ts).toLocaleDateString();
 }
 const photoUrl = (id) => "/api/photo/" + encodeURIComponent(id);
+const aiBadge = (u) => (u && u.isAi)
+  ? ` <span class="ai-badge" title="AI profile — fictional, not a real person">🤖 AI</span>` : "";
 function avatarHtml(user, cls = "") {
   if (user && user.avatarPhotoId) return `<span class="avatar ${cls}"><img src="${photoUrl(user.avatarPhotoId)}" alt=""></span>`;
+  if (user && user.avatarUrl) {
+    const ini = esc(((user.displayName || user.username || "?").trim()[0] || "?")).toUpperCase();
+    return `<span class="avatar ${cls}"><img src="${esc(user.avatarUrl)}" alt="" loading="lazy" onerror="this.remove();this.parentNode.textContent='${ini}'"></span>`;
+  }
   const name = (user && (user.displayName || user.username)) || "?";
   let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
   return `<span class="avatar ${cls}" style="background:hsl(${h},55%,45%)">${esc(name.trim()[0] || "?").toUpperCase()}</span>`;
@@ -651,11 +657,17 @@ function shell(active) {
     if (e.key === "Enter" && e.target.value.trim()) location.hash = "#/search/" + encodeURIComponent(e.target.value.trim());
   };
   loadSuggestions();
+  mountAiChatbot();
+  scheduleAiFriendRequests();
+  triggerAiDaily();
   if (!badgeTimer) badgeTimer = setInterval(refreshBadges, 10000);
 }
 async function logout() {
   try { await postJson("/api/auth/logout"); } catch {}
-  me = null; suggPromise = null; stopTimers(); location.hash = "#/"; renderAuth("login");
+  me = null; suggPromise = null; stopTimers(); stopAiSchedulers();
+  document.getElementById("ai-fab")?.remove();
+  document.getElementById("ai-panel")?.remove();
+  location.hash = "#/"; renderAuth("login");
 }
 function updateBadges() {
   document.querySelectorAll("[data-badge]").forEach((b) => {
@@ -702,14 +714,14 @@ function personCard(u, actions = "") {
   return `<div class="person-card">
     <div class="person-cover" style="background:linear-gradient(120deg,hsl(${hueOf(u)},72%,52%),hsl(${(hueOf(u) + 70) % 360},78%,48%))"></div>
     <div class="person-card-body">${avatarHtml(u, "card-ava")}
-      <div class="name" onclick="location.hash='${profileLink(u)}'">${esc(u.displayName)}</div>
-      <div class="meta">@${esc(u.username)}</div>
+      <div class="name" onclick="location.hash='${profileLink(u)}'">${esc(u.displayName)}${aiBadge(u)}</div>
+      <div class="meta">@${esc(u.username)}${u.isAi ? " · AI profile" : ""}</div>
       <div class="person-actions">${actions}</div></div></div>`;
 }
 function personRow(u, actions = "") {
   return `<div class="person">${avatarHtml(u)}<div class="who">
-    <div class="name" onclick="location.hash='${profileLink(u)}'">${esc(u.displayName)}</div>
-    <div class="meta">@${esc(u.username)}</div></div>${actions}</div>`;
+    <div class="name" onclick="location.hash='${profileLink(u)}'">${esc(u.displayName)}${aiBadge(u)}</div>
+    <div class="meta">@${esc(u.username)}${u.isAi ? " · AI profile" : ""}</div></div>${actions}</div>`;
 }
 
 /* ---------- posts ---------- */
@@ -744,7 +756,7 @@ function postCard(p) {
   const total = p.reactionCount ?? p.likeCount ?? 0;
   const my = p.myReaction || (p.likedByMe ? "like" : null);
   const body = (p.body || "").trim();
-  const gradPost = body && !p.photoId && body.length <= 120;
+  const gradPost = body && !p.photoId && !p.photoUrl && body.length <= 120;
   const gradSize = body.length <= 42 ? "grad-xl" : body.length <= 80 ? "grad-lg" : "grad-md";
   const menuItems = (mine || me.isAdmin)
     ? `<button type="button" role="menuitem" data-act="copy-link">${icon("link")}<span>Copy link</span></button>
@@ -753,7 +765,7 @@ function postCard(p) {
   return `<article class="card post" data-post="${p.id}" data-my-reaction="${my || ""}" data-reactions='${JSON.stringify(counts)}'>
     <div class="post-head">
       <span class="post-ava" onclick="location.hash='${profileLink(p.author)}'">${avatarHtml(p.author)}</span>
-      <div class="who"><div class="name" onclick="location.hash='${profileLink(p.author)}'">${esc(p.author.displayName)}</div>
+      <div class="who"><div class="name" onclick="location.hash='${profileLink(p.author)}'">${esc(p.author.displayName)}${aiBadge(p.author)}</div>
       <div class="meta"><span>${timeAgo(p.createdAt)}</span><span aria-hidden="true">·</span>${icon("globe")}<span>Public</span></div></div>
       <div class="post-menu-wrap">
         <button type="button" class="iconbtn subtle post-menu-btn" data-act="post-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Post options">${icon("dots")}</button>
@@ -763,7 +775,7 @@ function postCard(p) {
     ${body ? (gradPost
       ? `<div class="post-grad ${gradVariant(p.id)} ${gradSize}"><p>${linkify(body)}</p></div>`
       : `<div class="post-body">${linkify(body)}</div>`) : ""}
-    ${p.photoId ? postPhotoHtml(p) : ""}
+    ${p.photoId ? postPhotoHtml(p) : p.photoUrl ? `<div class="post-photo-wrap square ai-post-photo"><img class="post-photo loaded" src="${esc(p.photoUrl)}" alt="Post photo" loading="lazy" onerror="this.closest('.ai-post-photo').remove()"></div>` : ""}
     <div class="post-stats">
       <span class="stats-left" data-reactstats>${reactionStatsHtml(counts, total)}</span>
       <button type="button" class="stats-comments" data-act="comments" data-commentcount>${p.commentCount ? `${p.commentCount} comment${p.commentCount > 1 ? "s" : ""}` : ""}</button>
@@ -1091,7 +1103,7 @@ async function loadComments(card, postId) {
 }
 const commentHtml = (c, sending = false) => `<div class="comment${sending ? " sending" : ""}">
   <span class="post-ava sm" onclick="location.hash='${profileLink(c.author)}'">${avatarHtml(c.author, "sm")}</span>
-  <div class="bubble"><div class="comment-top"><span class="cname" onclick="location.hash='${profileLink(c.author)}'">${esc(c.author.displayName)}</span>
+  <div class="bubble"><div class="comment-top"><span class="cname" onclick="location.hash='${profileLink(c.author)}'">${esc(c.author.displayName)}${aiBadge(c.author)}</span>
   <span class="ctime">${sending ? "Sending…" : timeAgo(c.createdAt)}</span></div>
   <div class="ctext">${linkify(c.body)}</div></div></div>`;
 
@@ -2459,9 +2471,9 @@ async function viewFeed(view) {
       users.slice(0, 12).map((u) => `
       <div class="story" onclick="location.hash='${profileLink(u)}'" title="${esc(u.displayName)}"
         style="--sh:${hueOf(u)}">
-        <span class="story-media">${u.avatarPhotoId ? `<img src="${photoUrl(u.avatarPhotoId)}" alt="">` : `<span class="story-initial">${esc(u.displayName.trim()[0] || "?").toUpperCase()}</span>`}</span>
+        <span class="story-media">${u.avatarPhotoId ? `<img src="${photoUrl(u.avatarPhotoId)}" alt="">` : u.avatarUrl ? `<img src="${esc(u.avatarUrl)}" alt="" loading="lazy">` : `<span class="story-initial">${esc(u.displayName.trim()[0] || "?").toUpperCase()}</span>`}</span>
         <span class="ring">${avatarHtml(u, "sm")}</span>
-        <span class="sname">${esc(u.displayName.split(" ")[0])}</span></div>`).join(""));
+        <span class="sname">${esc(u.displayName.split(" ")[0])}${u.isAi ? " 🤖" : ""}</span></div>`).join(""));
   }).catch(() => {});
   loadHomeReels();
   const load = async () => {
@@ -2580,7 +2592,7 @@ async function viewProfile(view, username) {
   view.innerHTML = profileSkeleton();
   const d = await api(`/api/users/${encodeURIComponent(username)}`);
   const u = d.user, rel = d.relationship;
-  const coverStyle = u.coverPhotoId ? ` style="background-image:url(${photoUrl(u.coverPhotoId)})"` : "";
+  const coverStyle = u.coverPhotoId ? ` style="background-image:url(${photoUrl(u.coverPhotoId)})"` : u.coverUrl ? ` style="background-image:url(${esc(u.coverUrl)})"` : "";
   const joined = u.createdAt ? new Date(u.createdAt).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : "";
   let actions = "";
   if (rel.isMe) actions = `<button class="btn profile-main-btn" id="p-edit">${icon("edit")} Edit profile</button>
@@ -2604,7 +2616,7 @@ async function viewProfile(view, username) {
   const subTabs = rel.isMe ? ["posts", "videos", "about", "settings"] : ["posts", "videos", "about"];
   const subLabel = { posts: "Posts", videos: "Videos", about: "About", settings: "Settings" };
   view.innerHTML = `<div class="profile-hero">
-      <div class="cover${u.coverPhotoId ? " has-photo" : ""}"${coverStyle} ${u.coverPhotoId ? `data-cover-view role="button" aria-label="See cover photo"` : ""}><span class="cover-shade"></span>
+      <div class="cover${u.coverPhotoId || u.coverUrl ? " has-photo" : ""}"${coverStyle} ${u.coverPhotoId ? `data-cover-view role="button" aria-label="See cover photo"` : ""}><span class="cover-shade"></span>
         ${rel.isMe ? `<button type="button" class="edit-cover-btn" data-edit-cover aria-label="Edit cover photo">${icon("camera")}<span>Edit cover photo</span></button>` : ""}
       </div>
       <div class="profile-card">
@@ -2615,13 +2627,14 @@ async function viewProfile(view, username) {
             ${rel.isMe ? `<button type="button" class="ava-camera" data-ava-camera aria-label="Change profile picture">${icon("camera")}</button>` : ""}
           </span>
           <div class="grow">
-            <h1>${esc(u.displayName)}</h1>
+            <h1>${esc(u.displayName)}${aiBadge(u)}</h1>
             <div class="profile-handle">@${esc(u.username)}${u.online ? ` <span class="online-pill"><span class="online-pulse"></span>Online</span>` : ""}</div>
             ${u.bio ? `<p class="profile-bio">${linkify(u.bio)}</p>` : ""}
             <div class="meta-chips">
               ${joined ? `<span class="meta-chip">${icon("calendar")} Joined ${joined}</span>` : ""}
               <span class="meta-chip">${icon("globe")} Public profile</span>
               ${u.isAdmin ? `<span class="meta-chip admin-chip">${icon("shield")} Admin</span>` : ""}
+              ${u.isAi ? `<span class="meta-chip ai-chip">🤖 AI profile · fictional</span>` : ""}
             </div>
           </div>
         </div>
@@ -2822,7 +2835,7 @@ async function viewNotifications(view) {
   const nEmoji = { like: "👍", reaction: "❤️", comment: "💬", friend_request: "👥", friend_accept: "🎉", follow: "➕" };
   const notifRow = (n) => `
       <div class="notif ${n.isRead ? "" : "unread"}" onclick="location.hash='${profileLink(n.actor)}'">
-        <span class="notif-ava">${avatarHtml(n.actor)}<span class="notif-emoji">${nEmoji[n.type] || "🔔"}</span></span><div style="flex:1;min-width:0"><b>${esc(n.actor.displayName)}</b> ${esc(text[n.type] || n.type)}
+        <span class="notif-ava">${avatarHtml(n.actor)}<span class="notif-emoji">${nEmoji[n.type] || "🔔"}</span></span><div style="flex:1;min-width:0"><b>${esc(n.actor.displayName)}</b>${aiBadge(n.actor)} ${esc(text[n.type] || n.type)}
         <div class="meta">${timeAgo(n.createdAt)} ago</div></div>${n.isRead ? "" : `<span class="dot"></span>`}</div>`;
   const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
   const today = d.notifications.filter((n) => n.createdAt >= dayStart.getTime());
@@ -2873,7 +2886,7 @@ async function viewMessages(view) {
     list.innerHTML = rows.length ? rows.map((c) => `
       <div class="convo-row ${c.unread ? "unread" : ""}" data-chat="${c.user.id}" role="button" tabindex="0">
         <span class="ava-wrap convo-ava">${avatarHtml(c.user)}${c.user.online ? '<span class="online-dot" aria-label="Active now"></span>' : ""}</span>
-        <div class="who"><div class="name">${esc(c.user.displayName)}${c.muted ? ' <span class="convo-muted" title="Muted">🔕</span>' : ""}</div>
+        <div class="who"><div class="name">${esc(c.user.displayName)}${aiBadge(c.user)}${c.muted ? ' <span class="convo-muted" title="Muted">🔕</span>' : ""}</div>
         <div class="convo-preview ${c.typing ? "typing-text" : ""}">${esc(convoPreview(c).slice(0, 70))} · ${timeAgo(c.lastAt)}</div></div>
         ${c.unread ? `<span class="convo-unread-dot" aria-label="${c.unread} unread"></span>` : ""}
         <button type="button" class="iconbtn convo-menu-btn" data-menu="${c.user.id}" aria-label="Chat options">${icon("dots")}</button>
@@ -2940,8 +2953,8 @@ function openNewMessageSheet() {
     listEl.innerHTML = users.length ? users.map((u) => `
       <div class="convo-row" data-new-chat="${u.id}" role="button" tabindex="0">
         <span class="ava-wrap convo-ava">${avatarHtml(u)}${u.online ? '<span class="online-dot"></span>' : ""}</span>
-        <div class="who"><div class="name">${esc(u.displayName)}</div>
-        <div class="convo-preview">${u.online ? "Active now" : "@" + esc(u.username)}</div></div>
+        <div class="who"><div class="name">${esc(u.displayName)}${aiBadge(u)}</div>
+        <div class="convo-preview">${u.isAi ? "AI profile · auto-reply 🤖" : u.online ? "Active now" : "@" + esc(u.username)}</div></div>
       </div>`).join("")
       : `<div class="inbox-empty">${emptyState("users", "No people found.<br>Invite your friends to join!")}</div>`;
     listEl.querySelectorAll("[data-new-chat]").forEach((el) => {
@@ -2971,7 +2984,7 @@ function chatOptionsSheet(user, prefs) {
   return new Promise((resolve) => {
     const root = overlayRoot();
     root.innerHTML = `<div class="fb-backdrop"><div class="fb-sheet chat-sheet" role="dialog" aria-label="Chat options">
-      <div class="sheet-head">${avatarHtml(user)}<div><b>${esc(user.displayName)}</b><div class="meta">@${esc(user.username)}</div></div></div>
+      <div class="sheet-head">${avatarHtml(user)}<div><b>${esc(user.displayName)}${aiBadge(user)}</b><div class="meta">@${esc(user.username)}</div></div></div>
       <button type="button" class="sheet-item" data-act="mute">${prefs.muted ? "🔔 Unmute notifications" : "🔕 Mute notifications"}</button>
       <button type="button" class="sheet-item" data-act="archive">${prefs.archived ? "📥 Unarchive chat" : "🗄️ Archive chat"}</button>
       <button type="button" class="sheet-item danger" data-act="block">${prefs.blocked ? "✅ Unblock" : "🚫 Block"}</button>
@@ -3110,8 +3123,8 @@ async function viewChat(view, userId) {
     document.getElementById("chat-head").innerHTML =
       `<button class="iconbtn" onclick="location.hash='#/messages'" aria-label="Back to chats">${icon("back")}</button>
        <span class="ava-wrap">${avatarHtml(other)}${other.online ? '<span class="online-dot"></span>' : ""}</span>
-       <div class="who"><div class="name" onclick="location.hash='${profileLink(other)}'">${esc(other.displayName)}</div>
-       <div class="meta">${other.online ? "Active now" : "@" + esc(other.username)}${prefs.muted ? " · 🔕 Muted" : ""}</div></div>
+       <div class="who"><div class="name" onclick="location.hash='${profileLink(other)}'">${esc(other.displayName)}${aiBadge(other)}</div>
+       <div class="meta">${other.isAi ? "AI profile · auto-reply 🤖" : other.online ? "Active now" : "@" + esc(other.username)}${prefs.muted ? " · 🔕 Muted" : ""}</div></div>
        <button type="button" class="iconbtn" id="chat-options" aria-label="Chat options">${icon("dots")}</button>`;
     document.getElementById("chat-options").onclick = async () => {
       const action = await chatOptionsSheet(other, prefs);
@@ -3168,9 +3181,15 @@ async function viewChat(view, userId) {
       reactions: [], readAt: null, unsent: false, createdAt: Date.now() };
     messages.push(temp); renderAll(true);
     try {
-      const { message } = await postJson(`/api/messages/${userId}`, payload);
+      const { message, aiReply } = await postJson(`/api/messages/${userId}`, payload);
       messages = messages.map((m) => m.id === temp.id ? message : m);
       renderAll(true);
+      if (aiReply) { // AI profile: typing dots, then the auto-reply lands
+        typingShown = true; renderAll(true);
+        setTimeout(() => { typingShown = false;
+          if (!messages.some((m) => m.id === aiReply.id)) messages.push(aiReply);
+          renderAll(true); }, 900);
+      }
     } catch (err) {
       messages = messages.filter((m) => m.id !== temp.id); renderAll(false);
       toast(err.message); throw err;
@@ -3232,6 +3251,103 @@ async function viewAdmin(view) {
     try { await api(`/api/admin/posts/${b.dataset.delPost}`, { method: "DELETE" }); await viewAdmin(view); }
     catch (e) { toast(e.message); done(); }
   }));
+}
+
+
+/* ---------- AI chatbot + AI friend requests + daily posts ---------- */
+let aiFriendTimer = null, aiFriendStartedFor = null;
+function stopAiSchedulers() {
+  if (aiFriendTimer) { clearTimeout(aiFriendTimer); clearInterval(aiFriendTimer); aiFriendTimer = null; }
+  aiFriendStartedFor = null;
+}
+// On login/session start: first AI friend request after 10s, then one
+// every 60s, until server cap (20% of AI profiles, ~5 of 24) is reached.
+function scheduleAiFriendRequests() {
+  if (!me || me.isAi || aiFriendStartedFor === me.id) return;
+  aiFriendStartedFor = me.id;
+  const step = async () => {
+    if (!me || document.hidden && false) return;
+    try {
+      const d = await postJson("/api/ai/friend-request/next", {});
+      if (d.from) { toast(`🤖 ${d.from.displayName} sent you a friend request`); refreshBadges(); }
+      if (d.done) { stopAiSchedulers(); aiFriendStartedFor = me && me.id; return; }
+    } catch { /* retry next minute */ }
+    aiFriendTimer = setTimeout(step, 60000);
+  };
+  aiFriendTimer = setTimeout(step, 10000);
+}
+function triggerAiDaily() {
+  try {
+    const key = "dnjbook-ai-daily-" + new Date().toDateString();
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, "1");
+  } catch {}
+  postJson("/api/ai/daily", {}).catch(() => {});
+}
+function mountAiChatbot() {
+  if (!me || document.getElementById("ai-fab")) return;
+  const fab = document.createElement("button");
+  fab.id = "ai-fab"; fab.type = "button";
+  fab.setAttribute("aria-label", "Open AI assistant chat");
+  fab.innerHTML = `🤖<span>AI</span>`;
+  document.body.appendChild(fab);
+  const panel = document.createElement("section");
+  panel.id = "ai-panel"; panel.hidden = true;
+  panel.setAttribute("aria-label", "dnjbook AI Assistant");
+  panel.innerHTML = `
+    <div class="ai-panel-head">
+      <span class="ai-panel-ava">🤖</span>
+      <div class="grow"><b>dnjbook AI Assistant</b> <span class="ai-badge">🤖 AI</span>
+        <div class="meta">Bangla · Roman Bangla · English</div></div>
+      <button type="button" class="iconbtn" id="ai-panel-close" aria-label="Close AI chat">${icon("x")}</button>
+    </div>
+    <div class="ai-panel-msgs" id="ai-panel-msgs"></div>
+    <div class="ai-chips">${["Video upload kivabe korbo?", "Reels ki?", "Friends khujbo kivabe?", "Ekta joke bolo 😄"]
+      .map((q) => `<button type="button" class="ai-chip">${esc(q)}</button>`).join("")}</div>
+    <form class="ai-panel-form" id="ai-panel-form">
+      <input id="ai-panel-input" placeholder="Ask me anything… / Kichu jiggasa koro…" maxlength="1000" autocomplete="off" aria-label="Message AI assistant">
+      <button type="submit" class="chat-send" aria-label="Send">${icon("send")}</button>
+    </form>`;
+  document.body.appendChild(panel);
+  const msgsEl = panel.querySelector("#ai-panel-msgs");
+  const input = panel.querySelector("#ai-panel-input");
+  const storeKey = "dnjbook-ai-chat-" + me.id;
+  let history = [];
+  try { history = JSON.parse(localStorage.getItem(storeKey) || "[]"); } catch {}
+  if (!Array.isArray(history) || !history.length)
+    history = [{ from: "ai", text: `Assalamu alaikum ${me.displayName.split(" ")[0]}! Ami dnjbook AI Assistant 🤖 Upload, reels, friends, profile — ki help lagbe bolo?` }];
+  const paint = () => {
+    msgsEl.innerHTML = history.map((m) =>
+      `<div class="ai-msg ${m.from === "me" ? "mine" : ""}">${m.from === "ai" ? `<span class="ai-msg-ava">🤖</span>` : ""}<div class="ai-bubble">${esc(m.text)}</div></div>`).join("");
+    msgsEl.scrollTop = msgsEl.scrollHeight;
+  };
+  const save = () => { try { localStorage.setItem(storeKey, JSON.stringify(history.slice(-50))); } catch {} };
+  paint();
+  fab.onclick = () => { panel.hidden = !panel.hidden; if (!panel.hidden) { paint(); input.focus(); } };
+  panel.querySelector("#ai-panel-close").onclick = () => { panel.hidden = true; };
+  const ask = async (text) => {
+    const q = String(text || "").trim();
+    if (!q) return;
+    history.push({ from: "me", text: q }); paint(); save();
+    const typing = document.createElement("div");
+    typing.className = "ai-msg"; typing.id = "ai-typing";
+    typing.innerHTML = `<span class="ai-msg-ava">🤖</span><div class="ai-bubble typing-bubble"><span></span><span></span><span></span></div>`;
+    msgsEl.appendChild(typing); msgsEl.scrollTop = msgsEl.scrollHeight;
+    try {
+      const [d] = await Promise.all([
+        postJson("/api/ai/chat", { message: q }),
+        new Promise((r) => setTimeout(r, 700)),
+      ]);
+      history.push({ from: "ai", text: d.reply });
+    } catch (e) {
+      history.push({ from: "ai", text: "Sorry, ekhn reply dite parchi na. Ektu pore abar try koro 🙏" });
+    }
+    typing.remove(); paint(); save();
+  };
+  panel.querySelector("#ai-panel-form").onsubmit = (e) => {
+    e.preventDefault(); const q = input.value; input.value = ""; ask(q);
+  };
+  panel.querySelectorAll(".ai-chip").forEach((b) => b.onclick = () => ask(b.textContent));
 }
 
 /* ---------- router ---------- */

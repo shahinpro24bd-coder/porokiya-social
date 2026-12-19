@@ -1,6 +1,6 @@
 // dnjbook service worker: app-shell cache only.
 // API/auth/photo responses are NEVER cached — accounts and data always load live.
-const CACHE = "dnjbook-shell-v56";
+const CACHE = "dnjbook-shell-v57";
 const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/config.js",
   "/manifest.webmanifest", "/offline.html", "/logo.svg", "/logo-mark.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 
@@ -64,4 +64,24 @@ self.addEventListener("fetch", (e) => {
     }
     return res;
   }).catch(() => caches.match(e.request)));
+});
+
+// Real push (when VAPID sender is configured) + tap handling.
+self.addEventListener("push", (e) => {
+  let data = {};
+  try { data = e.data ? e.data.json() : {}; } catch { data = { body: e.data ? e.data.text() : "" }; }
+  e.waitUntil(self.registration.showNotification(data.title || "dnjbook", {
+    body: data.body || "You have a new notification",
+    icon: "/icons/icon-192.png", badge: "/icons/icon-192.png",
+    tag: data.tag || "dnjbook-push", renotify: true,
+    data: { url: data.url || "/#/notifications" },
+  }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || "/#/notifications";
+  e.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    for (const c of list) { if ("focus" in c) { c.navigate(url); return c.focus(); } }
+    return clients.openWindow(url);
+  }));
 });

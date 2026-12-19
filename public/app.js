@@ -674,16 +674,33 @@ function updateBadges() {
   });
   document.title = (unreadN + unreadM > 0 ? `(${unreadN + unreadM}) ` : "") + APP_NAME;
 }
+async function showSystemNotification(title, body, hash) {
+  try {
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    const opts = { body, icon: "/icons/icon-192.png", badge: "/icons/icon-192.png",
+      tag: "dnjbook-" + hash, renotify: true, data: { url: "/#" + hash } };
+    const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : null;
+    if (reg && reg.showNotification) await reg.showNotification(title, opts);
+    else new Notification(title, opts);
+  } catch {}
+}
 async function refreshBadges() {
-  if (!me || document.hidden) return;
+  if (!me) return;
   try {
     const d = await api("/api/me");
     const newN = d.unreadNotifications > unreadN, newM = d.unreadMessages > unreadM;
     unreadN = d.unreadNotifications; unreadM = d.unreadMessages;
     updateBadges();
     const page = location.hash.replace(/^#\/?/, "").split("/")[0];
-    if (newM && page !== "chat" && page !== "messages") toast("💬 New message");
-    else if (newN && page !== "notifications") toast("🔔 New notification");
+    if (newM && page !== "chat" && page !== "messages") { toast("💬 New message"); showSystemNotification("dnjbook", "You have a new message", "/messages"); }
+    else if (newN && page !== "notifications") {
+      toast("🔔 New notification");
+      let body = "You have a new notification";
+      try { const nd = await api("/api/notifications"); const n = nd.notifications && nd.notifications[0];
+        if (n) body = n.actor.displayName + " " + ({ like: "liked your post", reaction: "reacted to your post", comment: "commented on your post", friend_request: "sent you a friend request", friend_accept: "accepted your friend request", follow: "started following you" }[n.type] || "sent you a notification");
+      } catch {}
+      showSystemNotification("dnjbook", body, "/notifications");
+    }
     if (newM && page === "messages") route();
     if (newN && page === "notifications") route();
   } catch {}
@@ -2537,6 +2554,11 @@ function settingsHtml() {
       <button class="switch" data-theme-switch role="switch" aria-label="Dark mode"></button></div>
   </section>
   <section class="card settings-card">
+    <div class="settings-head"><span class="settings-ic">${icon("bell")}</span>
+      <div><h3>Notifications</h3><p id="notif-perm-state">Get phone notifications for likes, comments, friend requests and messages</p></div></div>
+    <button class="btn settings-save" type="button" id="notif-perm-btn">${icon("bell")} Turn on notifications</button>
+  </section>
+  <section class="card settings-card">
     <div class="settings-head"><span class="settings-ic">${icon("shield")}</span>
       <div><h3>Password &amp; security</h3><p>Changing your password signs you out on other devices</p></div></div>
     <form id="password-form" class="settings-form">
@@ -2554,6 +2576,19 @@ function wireSettings() {
   applyTheme(currentTheme());
   document.querySelector("[data-theme-switch]").onclick = toggleTheme;
   document.getElementById("settings-logout").onclick = logout;
+  const npBtn = document.getElementById("notif-perm-btn"), npState = document.getElementById("notif-perm-state");
+  const syncNotifPerm = () => {
+    if (!npBtn) return;
+    if (!("Notification" in window)) { npBtn.textContent = "Notifications not supported here"; npBtn.disabled = true; return; }
+    if (Notification.permission === "granted") { npBtn.textContent = "✓ Notifications on"; npState.textContent = "Phone notifications are on for this device"; }
+    else if (Notification.permission === "denied") { npBtn.textContent = "Notifications blocked — allow in browser/app settings"; npState.textContent = "Permission was blocked. Allow notifications for dnjbook in your phone settings."; }
+    else npBtn.textContent = "Turn on notifications";
+  };
+  if (npBtn) { syncNotifPerm(); npBtn.onclick = async () => {
+    try { const p = await Notification.requestPermission(); syncNotifPerm();
+      if (p === "granted") { toast("🔔 Notifications on"); showSystemNotification("dnjbook", "Notifications are on 🎉", "/notifications"); }
+    } catch { toast("Could not turn on notifications"); }
+  }; }
   const bio = document.getElementById("set-bio"), bioCount = document.getElementById("bio-count");
   const syncBio = () => { bioCount.textContent = `${bio.value.length} / 300`; };
   bio.addEventListener("input", syncBio); syncBio();
@@ -2830,19 +2865,53 @@ async function viewNotifications(view) {
   const text = { like: "liked your post", reaction: "reacted to your post", comment: "commented on your post", friend_request: "sent you a friend request",
     friend_accept: "accepted your friend request", follow: "started following you" };
   const nEmoji = { like: "👍", reaction: "❤️", comment: "💬", friend_request: "👥", friend_accept: "🎉", follow: "➕" };
+  const nBg = { like: "#1877f2", reaction: "#f33e58", comment: "#42b883", friend_request: "#1877f2", friend_accept: "#f5c33b", follow: "#1877f2" };
+  const target = (n) => (n.type === "like" || n.type === "reaction" || n.type === "comment") && n.entityId
+    ? "#/post/" + encodeURIComponent(n.entityId) : profileLink(n.actor);
   const notifRow = (n) => `
-      <div class="notif ${n.isRead ? "" : "unread"}" onclick="location.hash='${profileLink(n.actor)}'">
-        <span class="notif-ava">${avatarHtml(n.actor)}<span class="notif-emoji">${nEmoji[n.type] || "🔔"}</span></span><div style="flex:1;min-width:0"><b>${esc(n.actor.displayName)}</b>${aiBadge(n.actor)} ${esc(text[n.type] || n.type)}
-        <div class="meta">${timeAgo(n.createdAt)} ago</div></div>${n.isRead ? "" : `<span class="dot"></span>`}</div>`;
-  const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
-  const today = d.notifications.filter((n) => n.createdAt >= dayStart.getTime());
-  const earlier = d.notifications.filter((n) => n.createdAt < dayStart.getTime());
-  view.innerHTML = pageHead("Notifications", "Likes, comments and friend activity") +
-    (d.notifications.length
-      ? (today.length ? `<div class="group-label">Today</div><div class="card list-card">${today.map(notifRow).join("")}</div>` : "") +
-        (earlier.length ? `<div class="group-label">Earlier</div><div class="card list-card">${earlier.map(notifRow).join("")}</div>` : "")
-      : `<div class="card">${emptyState("bell", "No notifications yet.<br>Activity on your posts will show up here.")}</div>`);
-  if (d.unread) { try { await postJson("/api/notifications/read"); unreadN = 0; updateBadges(); } catch {} }
+      <div class="notif fb-notif ${n.isRead ? "" : "unread"}" data-notif-go="${esc(target(n))}" role="button" tabindex="0">
+        <span class="notif-ava fb-notif-ava">${avatarHtml(n.actor)}<span class="notif-emoji fb-notif-badge" style="background:${nBg[n.type] || "#1877f2"}">${nEmoji[n.type] || "🔔"}</span></span>
+        <div class="fb-notif-body"><span class="fb-notif-text"><b>${esc(n.actor.displayName)}</b>${aiBadge(n.actor)} ${esc(text[n.type] || n.type)}</span>
+        <div class="fb-notif-time ${n.isRead ? "" : "unread-time"}">${timeAgo(n.createdAt)}</div></div>
+        ${n.isRead ? "" : `<span class="fb-unread-dot" aria-label="Unread"></span>`}</div>`;
+  const renderList = (filter) => {
+    const list = filter === "unread" ? d.notifications.filter((n) => !n.isRead) : d.notifications;
+    const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+    const today = list.filter((n) => n.createdAt >= dayStart.getTime());
+    const earlier = list.filter((n) => n.createdAt < dayStart.getTime());
+    const box = document.getElementById("notif-list");
+    if (!box) return;
+    box.innerHTML = list.length
+      ? (today.length ? `<div class="fb-notif-group">Today</div><div class="fb-notif-card">${today.map(notifRow).join("")}</div>` : "") +
+        (earlier.length ? `<div class="fb-notif-group">Earlier</div><div class="fb-notif-card">${earlier.map(notifRow).join("")}</div>` : "")
+      : `<div class="fb-notif-card fb-notif-empty">${emptyState("bell", filter === "unread" ? "No unread notifications.<br>You're all caught up 🎉" : "No notifications yet.<br>Likes, comments and friend requests will show up here.")}</div>`;
+    box.querySelectorAll("[data-notif-go]").forEach((el) => {
+      const go = () => { location.hash = el.dataset.notifGo; };
+      el.onclick = go;
+      el.onkeydown = (e) => { if (e.key === "Enter") go(); };
+    });
+  };
+  view.innerHTML = `
+    <div class="fb-notif-head"><h2>Notifications</h2>
+      ${d.unread ? `<button type="button" class="fb-mark-read" id="notif-mark-all">Mark all as read</button>` : ""}</div>
+    <div class="fb-notif-chips" role="tablist">
+      <button type="button" class="fb-chip active" data-notif-filter="all">All</button>
+      <button type="button" class="fb-chip" data-notif-filter="unread">Unread${d.unread ? ` (${d.unread})` : ""}</button>
+    </div>
+    <div id="notif-list"></div>`;
+  renderList("all");
+  view.querySelectorAll("[data-notif-filter]").forEach((b) => b.onclick = () => {
+    view.querySelectorAll("[data-notif-filter]").forEach((x) => x.classList.toggle("active", x === b));
+    renderList(b.dataset.notifFilter);
+  });
+  const markBtn = document.getElementById("notif-mark-all");
+  if (markBtn) markBtn.onclick = async () => {
+    try { await postJson("/api/notifications/read");
+      d.notifications.forEach((n) => { n.isRead = true; }); d.unread = 0;
+      unreadN = 0; updateBadges(); toast("All notifications marked as read");
+      viewNotifications(view);
+    } catch (e) { toast(e.message); }
+  };
 }
 
 /* ---------- Messenger-style inbox ---------- */

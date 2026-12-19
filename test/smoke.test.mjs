@@ -768,11 +768,11 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: _headers no-cache shell/code + SW v56/assets v56",
+check("cache: _headers no-cache shell/code + SW v57/assets v57",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v56") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=56"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v57") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=57"));
 check("sw update: check on load/visible + guarded controllerchange reload",
   appJs.includes("hadController") && appJs.includes("dnjbook-sw-reload") &&
   appJs.includes("visibilitychange") && appJs.includes("reg.update()"));
@@ -792,6 +792,17 @@ check("chat composer visible: contrasting pill bg/border/placeholder light+dark"
   cssText.includes(".chat-pill{flex:1;min-width:0;width:100%;min-height:42px;background:#e4e6eb") &&
   cssText.includes(".chat-pill input::placeholder{color:#65676b") &&
   cssText.includes('[data-theme="dark"] .chat-pill{background:#3a3b3c'));
+
+check("push notifications: permission button + system notification + SW push/click",
+  appJs.includes('id="notif-perm-btn"') && appJs.includes("Notification.requestPermission") &&
+  appJs.includes("showSystemNotification") && appJs.includes("reg.showNotification") &&
+  readFileSync(root + "public/sw.js", "utf8").includes('addEventListener("push"') &&
+  readFileSync(root + "public/sw.js", "utf8").includes('addEventListener("notificationclick"'));
+check("FB notifications redesign: chips/mark-all/unread dot/badge/dark",
+  appJs.includes('data-notif-filter="unread"') && appJs.includes('id="notif-mark-all"') &&
+  appJs.includes("fb-unread-dot") && appJs.includes("fb-notif-badge") &&
+  cssText.includes(".fb-notif.unread{background:#e7f3ff") &&
+  cssText.includes('[data-theme="dark"] .fb-notif.unread'));
 
 // --- member video upload: zero our-storage (external host forward) ---
 const mp4Bytes = new Uint8Array([0,0,0,24,0x66,0x74,0x79,0x70,0x69,0x73,0x6f,0x6d,0,0,0,0,1,2,3,4]);

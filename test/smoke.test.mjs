@@ -768,11 +768,11 @@ check("messenger CSS: blue own, gray other, big avatars, pill composer",
   cssText.includes(".chat-pill{") && cssText.includes('[data-theme="dark"] .chatbox.messenger .msg'));
 
 
-check("cache: _headers no-cache shell/code + SW v52/assets v52",
+check("cache: _headers no-cache shell/code + SW v53/assets v53",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v52") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=52"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v53") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=53"));
 check("sw update: check on load/visible + guarded controllerchange reload",
   appJs.includes("hadController") && appJs.includes("dnjbook-sw-reload") &&
   appJs.includes("visibilitychange") && appJs.includes("reg.update()"));
@@ -1012,6 +1012,25 @@ check("chat with AI profile auto-replies in character", r.status === 201 && !!r.
 r = await call("GET", `/api/messages/${aiGirlId}?sync=1`, { cookie: shahinC });
 check("AI chat: reply in thread + user labeled AI", r.data.user.isAi === true &&
   r.data.messages.some((m) => !m.fromMe), JSON.stringify(r.data.messages.map((m) => m.body)));
+// Natural AI chat (v53): no AI volunteered, variety, context, language match
+const aiChat = async (body) => (await call("POST", `/api/messages/${aiGirlId}`, { cookie: shahinC, body: { body } })).data;
+let ac = await aiChat("Ki koro ekhon?");
+check("AI chat natural: no AI volunteered + typing delay", !!ac.aiReply && !/\bAI\b|robot|bot/i.test(ac.aiReply.body) &&
+  ac.aiTypingMs >= 700 && ac.aiTypingMs <= 2400, JSON.stringify(ac.aiReply));
+const acBodies = [ac.aiReply.body];
+for (const msg of ["Cha khaiso?", "Ajke mon kharap lagche", "Ekta joke bolo", "Cricket khela dekhso?", "Tarpor ki hoilo?"]) {
+  ac = await aiChat(msg); acBodies.push(ac.aiReply.body);
+}
+check("AI chat variety: replies differ, none volunteer AI", new Set(acBodies).size === acBodies.length &&
+  acBodies.every((b) => !/\bAI\b|robot/i.test(b)), acBodies.join(" | "));
+ac = await aiChat("হাই, কেমন আছো? আজ কী করলে?");
+check("AI chat Bangla script reply matches language", /[\u0980-\u09FF]/.test(ac.aiReply.body), ac.aiReply.body);
+ac = await aiChat("Hello, how are you today?");
+check("AI chat English reply matches language", /^[A-Za-z]/.test(ac.aiReply.body) && !/[\u0980-\u09FF]/.test(ac.aiReply.body), ac.aiReply.body);
+ac = await aiChat("Tumi ki AI?");
+check("AI chat honest only when directly asked", /AI/.test(ac.aiReply.body), ac.aiReply.body);
+ac = await aiChat("ha");
+check("AI chat short follow-up uses context, no AI mention", ac.aiReply.body.length > 5 && !/\bAI\b/.test(ac.aiReply.body), ac.aiReply.body);
 r = await call("POST", "/api/friends/request", { cookie: rinaC, body: { userId: aiBoyId } });
 check("friend request to AI auto-accepts", r.status === 201 && r.data.status === "friends", JSON.stringify(r.data));
 // AI friend requests: 20% cap (~5 of 24), mixed boy/girl, idempotent cap

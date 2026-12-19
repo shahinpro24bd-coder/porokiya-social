@@ -3178,14 +3178,14 @@ async function viewChat(view, userId) {
       reactions: [], readAt: null, unsent: false, createdAt: Date.now() };
     messages.push(temp); renderAll(true);
     try {
-      const { message, aiReply } = await postJson(`/api/messages/${userId}`, payload);
+      const { message, aiReply, aiTypingMs } = await postJson(`/api/messages/${userId}`, payload);
       messages = messages.map((m) => m.id === temp.id ? message : m);
       renderAll(true);
       if (aiReply) { // AI profile: typing dots, then the auto-reply lands
         typingShown = true; renderAll(true);
         setTimeout(() => { typingShown = false;
           if (!messages.some((m) => m.id === aiReply.id)) messages.push(aiReply);
-          renderAll(true); }, 900);
+          renderAll(true); }, Math.min(2600, Math.max(700, aiTypingMs || 900)));
       }
     } catch (err) {
       messages = messages.filter((m) => m.id !== temp.id); renderAll(false);

@@ -1252,7 +1252,7 @@ async function ensureAiDailyPosts(env, opts = {}) {
 // Combinatorial openers/modes/closers + slot-filled topic templates mean
 // comments on the same post vary in length and angle instead of repeating
 // a small generic pool. Persona city/interest is used only when relevant.
-const AI_COMMENT_VERSION = "v81"; // v81: coherent comments, dialect/typo swap bad (replace v80)
+const AI_COMMENT_VERSION = "v82"; // v82: relationship-aware chat (replace v81 comments)
 const AI_DETAIL_RULES = [
   ["rain", "বৃষ্টি", "weather", /বৃষ্টি|brishti|rain/],
   ["sky", "আকাশ", "weather", /আকাশ|akash|sky/],
@@ -2369,7 +2369,19 @@ function aiUnresolvedHostile(history) {
   });
   return hostileAt > apologyAt ? hostileAt : -1;
 }
-function aiEmotionReply(user, message, history, trait, lang) {
+// v82 RELATIONSHIP awareness (owner screenshot: oporichito lok gali
+// dileo AI friendly "ar ki khobor" bolse — manush emon kore na).
+// Stranger (friend na + age bhalo kotha kom) gali dile shock/rag/
+// block, friendly khobor na. Close friend moja gali dile halka.
+// rel handler theke ashe {friend, close}; na thakle history theke.
+function aiRelationship(history, rel) {
+  const friendly = history.filter((h) => !h.fromAi &&
+    !AI_HOSTILE_RE.test((h.body || "").toLowerCase())).length;
+  const friend = !!(rel && rel.friend) || friendly >= 8;
+  const close = !!(rel && rel.close) || friendly >= 16;
+  return { friend, close, stranger: !friend && friendly < 4, friendly };
+}
+function aiEmotionReply(user, message, history, trait, lang, rel) {
   const m = " " + message.toLowerCase().trim() + " ";
   const has = (re) => re.test(m);
   const bn = lang === "bn";
@@ -2388,10 +2400,14 @@ function aiEmotionReply(user, message, history, trait, lang) {
     ? history.slice(unresolvedAt).filter((h) => !h.fromAi && AI_HOSTILE_RE.test((h.body || "").toLowerCase())).length
     : 0;
   const lastWasHostile = unresolvedAt >= 0;
+  const relationship = aiRelationship(history, rel);
 
   // Sorry / moja kore bolsi -> cool down (rag thakle norom hoy).
   if (has(AI_APOLOGY_RE))
-    return (recentHostile || lastWasHostile)
+    return (recentHostile || lastWasHostile) && relationship.stranger
+      ? s(["hm thik ase, oporichito hoye ar gali dio na 😤", "accha maf korlam, kintu chini na tomake, ar emon koiro na"],
+          ["হুম ঠিক আছে, অপরিচিত হয়ে আর গালি দিও না 😤", "আচ্ছা মাফ করলাম, কিন্তু চিনি না তোমাকে, আর এমন কইরো না"])
+      : (recentHostile || lastWasHostile)
       ? s(["hm thik ase, ar emon bolba na 😤", "accha maf korlam, ar bolba na kintu", "hm, rag komlo. ar emon koiro na"],
           ["হুম ঠিক আছে, আর এমন বলবা না 😤", "আচ্ছা মাফ করলাম, আর বলবা না কিন্তু"])
       : s(["accha thik ase 🙂", "hm, bepar na"], ["আচ্ছা ঠিক আছে 🙂", "হুম, ব্যাপার না"]);
@@ -2399,7 +2415,7 @@ function aiEmotionReply(user, message, history, trait, lang) {
   if (has(/(gali (dio|dis|diyo|diba) na|গালি (দিও|দিস) না)/))
     return s(["accha, gali dibo na", "hm thik ase, gali na"], ["আচ্ছা, গালি দিবো না"]);
   // Moja kore halka kotha (haha/emoji shoho, threat/heavy na) -> jhogra na.
-  if (has(AI_HOSTILE_RE) && /(🤣|😂|haha|hehe|হাহা)/.test(m) &&
+  if (!relationship.stranger && has(AI_HOSTILE_RE) && /(🤣|😂|haha|hehe|হাহা)/.test(m) &&
       !/(marbo|mair|mere fel|ghushabo|bokachoda|madarchod|bainchod|khanki|মারবো|মাইর|ঘুশাবো|বোকাচোদা|মাদারচোদ)/.test(m))
     return s(["tumi o na 🤣", "pagol ekta, hasaila", "haha, moja korla bujhlam"],
       ["তুমিও না 🤣", "পাগল একটা, হাসাইলা"]);
@@ -2491,6 +2507,33 @@ function aiEmotionReply(user, message, history, trait, lang) {
     };
     const pool = pools[pron][Math.min(level, 3)];
     let line = s(pool[0], pool[1]);
+    // Stranger gali: shock + chini na + block warning, friendly na.
+    // Close friend serious gali: bondhu hoye emon ken (block kom).
+    if (relationship.stranger) {
+      const sp = {
+        tui: [["tui ke? ami to toke chini-i na, oporichito hoye gali dis ken? 😤",
+               "oi, toke chini na ami, gali dis ken? block khabi kintu 😤",
+               "ki re, chini na janina gali? tor somossa ki? 😤"],
+              ["তুই কে? আমি তো তোকে চিনিই না, অপরিচিত হয়ে গালি দিস কেন? 😤",
+               "ওই, তোকে চিনি না আমি, গালি দিস কেন? ব্লক খাবি কিন্তু 😤",
+               "কী রে, চিনি না জানি না গালি? তোর সমস্যা কী? 😤"]],
+        tumi: [["tumi ke? ami to tomake chini-i na, oporichito hoye gali diso ken? 😤",
+                "oi, tomake chini na ami, gali diso ken? block khaba kintu 😤"],
+               ["তুমি কে? আমি তো তোমাকে চিনিই না, অপরিচিত হয়ে গালি দিছো কেন? 😤",
+                "ওই, তোমাকে চিনি না আমি, গালি দিছো কেন? ব্লক খাবা কিন্তু 😤"]],
+        apni: [["apni ke? ami to apnake chini-i na, oporichito hoye gali disen ken? 😤",
+                "apnake chini na ami, gali disen ken? block khaben kintu 😤"],
+               ["আপনি কে? আমি তো আপনাকে চিনিই না, অপরিচিত হয়ে গালি দিছেন কেন? 😤",
+                "আপনাকে চিনি না আমি, গালি দিছেন কেন? ব্লক খাবেন কিন্তু 😤"]],
+      }[pron];
+      line = s(sp[0], sp[1]);
+      if (level >= 2) line += bn ? " আবার দিলে ব্লক করে দিবো।" : " abar dile block kore dibo.";
+    } else if (relationship.close) {
+      line = s(["bondhu hoye emon bolis ken? rag uthlo kintu 😤 somossa ki tor?",
+                "oi, bondhu manush gali dis ken? ki hoise bol age?"],
+               ["বন্ধু হয়ে এমন বলিস কেন? রাগ উঠলো কিন্তু 😤 সমস্যা কী তোর?",
+                "ওই, বন্ধু মানুষ গালি দিস কেন? কী হইছে বল আগে?"]);
+    }
     // Gali dile oy-o gali dibe (owner): EVERY AI — friendly hok ba
     // attitude — raag + counter-prosno + halka-majhari gali mirror,
     // user-er gali-r same level-e. Heavy sexual gali kokhono back na,
@@ -2518,6 +2561,14 @@ function aiEmotionReply(user, message, history, trait, lang) {
         : pron === "apni" ? (bn ? " বুঝছেন?" : " bujhsen?") : (bn ? " বুঝলা?" : " bujhla?");
     return line;
   }
+  // Stranger gali-r por prosno: "tui lok chinus?" -> na chini na,
+  // friendly "ar ki khobor" kokhono na.
+  if (lastWasHostile && relationship.stranger &&
+      /(chinus|chino|cheno|chini|lok ke|tui ke|tumi ke|চিনুস|চিনো|চিনি|লোক কে|তুই কে|তুমি কে)/.test(m))
+    return s(["na, toke chini na. tui ke age bol, gali diye ekhn prosno? 😤",
+              "chini na tomake, oporichito manush gali diso ken age bolo? 😤"],
+             ["না, তোকে চিনি না। তুই কে আগে বল, গালি দিয়ে এখন প্রশ্ন? 😤",
+              "চিনি না তোমাকে, অপরিচিত মানুষ গালি দিছো কেন আগে বলো? 😤"]);
   // Long mood: gali-r por sorry na bolle rag thake — greeting/low/
   // short neutral-e sulky full reply (bhalo behave na), substantive
   // prosne raw layer rag prefix diye direct uttor dey.
@@ -2526,8 +2577,8 @@ function aiEmotionReply(user, message, history, trait, lang) {
        message.trim().length <= 30)) {
     const pron = aiPronounOf((history[unresolvedAt] || {}).body || "");
     if (pron === "tui")
-      return s(["hm bol, rag komse na ekhono 😤 age sorry bol", "age sorry bol, tarpor kotha", "gali diye ekhn hai? age sorry bol 😤"],
-        ["হুম বল, রাগ কমে নাই এখনো 😤 আগে সরি বল", "আগে সরি বল, তারপর কথা", "গালি দিয়ে এখন হাই? আগে সরি বল 😤"]);
+      return s(["hm bol, rag komse na ekhono 😤 age sorry bol", "age sorry bol, tarpor kotha", "gali diye ekhn hai? age sorry bol, naile block 😤"],
+        ["হুম বল, রাগ কমে নাই এখনো 😤 আগে সরি বল", "আগে সরি বল, তারপর কথা", "গালি দিয়ে এখন হাই? আগে সরি বল, নাইলে ব্লক 😤"]);
     return s(["hm bolo, rag komse na ekhono 😤 age sorry bolo", "age sorry bolo, tarpor kotha", "gali diye ekhn hai? age sorry bolo 😤"],
       ["হুম বলো, রাগ কমে নাই এখনো 😤 আগে সরি বলো", "আগে সরি বলো, তারপর কথা", "গালি দিয়ে এখন হাই? আগে সরি বলো 😤"]);
   }
@@ -2600,12 +2651,12 @@ function aiEmotionReply(user, message, history, trait, lang) {
       ["কী হইছে বলো তো, শুনি", "কার উপর রাগ, বলো আমাকে"]);
   return null;
 }
-function aiProfileReplyRaw(user, message, history = [], senderName = "") {
+function aiProfileReplyRaw(user, message, history = [], senderName = "", rel = null) {
   const m = " " + message.toLowerCase().trim() + " ";
   const trait = aiTraitOf(user, aiPersonaOf(user));
   const lang = aiChatLang(message);
   const honest = /(tumi ki (ai|robot|bot)|are you (an? )?(ai|robot|bot|real|human)|তুমি কি (ai|রোবট|মানুষ)|real manush|asol manush|manush naki|robot naki)/.test(m);
-  if (!honest) { const emo = aiEmotionReply(user, message, history, trait, lang); if (emo) return emo; }
+  if (!honest) { const emo = aiEmotionReply(user, message, history, trait, lang, rel); if (emo) return emo; }
   if (trait === "attitude" && !honest) {
     const seedP = message + "|" + user.username + "|" + history.length + "|attitude-personal";
     const personal = [
@@ -2646,8 +2697,8 @@ function aiProfileReplyRaw(user, message, history = [], senderName = "") {
 // dialect/typo/memory/interest injection, NO fragment cut, NO dry
 // reply diye substantive kotha ignore, double/emoji-only khub kom.
 // Human thake: per-person slang/emoji/laugh/mood + timing layer.
-function aiProfileReplyPlan(user, message, history = [], senderName = "") {
-  const base = aiProfileReplyRaw(user, message, history, senderName);
+function aiProfileReplyPlan(user, message, history = [], senderName = "", rel = null) {
+  const base = aiProfileReplyRaw(user, message, history, senderName, rel);
   const trait = aiTraitOf(user, aiPersonaOf(user));
   const hp = aiHumanProfile(user.username);
   const m = message.toLowerCase();
@@ -2663,8 +2714,8 @@ function aiProfileReplyPlan(user, message, history = [], senderName = "") {
   const body = aiHumanize(base, user.username, message + "|" + history.length, { mood });
   return { body, followUp: null, mood };
 }
-function aiProfileReply(user, message, history = [], senderName = "") {
-  return aiProfileReplyPlan(user, message, history, senderName).body;
+function aiProfileReply(user, message, history = [], senderName = "", rel = null) {
+  return aiProfileReplyPlan(user, message, history, senderName, rel).body;
 }
 function aiAssistantReply(message, name) {
   const lang = detectLang(message), m = message.toLowerCase();
@@ -3631,7 +3682,12 @@ async function route(req, env, url, method, seg, ctx) {
           : 0.15 + (seedHash("seen80:" + other.username + ":" + t) % 70) / 100));
         await db.prepare("UPDATE messages SET is_read=1, read_at=? WHERE id=?").bind(t + aiSeenMs, id).run();
         if (!aiGhosted) {
-          const plan80 = aiProfileReplyPlan(other, body, history, me.display_name);
+          const fr82 = await db.prepare(
+            "SELECT status FROM friendships WHERE ((requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?)) AND status='accepted'")
+            .bind(me.id, other.id, other.id, me.id).first();
+          const friendly82 = history.filter((h) => !h.fromAi && !AI_HOSTILE_RE.test((h.body || "").toLowerCase())).length;
+          const rel82 = { friend: !!fr82, close: !!fr82 && friendly82 >= 10 };
+          const plan80 = aiProfileReplyPlan(other, body, history, me.display_name, rel82);
           const replyBody = plan80.body;
           aiTypingMs = Math.max(400, Math.min(3800,
             300 + replyBody.length * hp.typingMsPerChar + (seedHash(replyBody + "|type|" + t) % 500)));

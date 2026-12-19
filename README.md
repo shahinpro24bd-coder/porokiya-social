@@ -148,7 +148,11 @@ friendly) on top. Dataset lives in `AI_CHAT_PATTERNS` +
 `aiEmotionReply` in `functions/_lib/app.js`; new intents get added there,
 same style.
 
-## Coherence rule (permanent, v81)
+## Coherence rule (permanent, v82)
+
+## Relationship rule (permanent, v82)
+
+AI chat relationship-aware: oporichito (stranger) lok gali dile shock/rag/block warning, friendly "ar ki khobor" kokhono na. Close friend moja gali dile halka hashi. Gali-r por sorry na bolle rag thake.
 
 Owner: "ulta palta kotha koy", "proshner uttor bhul, line er bahirer
 uttor". **Direct answer first always; question back only after the

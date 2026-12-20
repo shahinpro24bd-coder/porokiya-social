@@ -691,3 +691,11 @@ logo/naam/link na). dnjbook UI-te source logo/naam/credit nai;
 official player intact, overlay/crop diye in-player branding dhaka
 hoy na. AI lekha profile-e readable-i thake (9px). SW/assets/
 version v118.
+
+## v119 — Settings Credit tab remove
+Owner: "setting er cradit remove kroe de". Settings-er Credit
+section/tab, reel credit list loader ar credit-list CSS puropuri
+remove. Reel rail/player/home/profile-eo credit overlay/button nai;
+official player intact, overlay/crop diye in-player branding dhaka
+hoy na. AI lekha profile-e readable-i thake (9px). SW/assets/
+version v119.

@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 118;
+const APP_VERSION = 119;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -1399,7 +1399,7 @@ async function startReelMusic(card) {
   if (token !== reelMusicToken) return false;
   if (card.dataset.musicDirect && await attempt(card.dataset.musicDirect)) return true;
   if (token !== reelMusicToken) return false;
-  return attempt(card.dataset.music + "?v=118");
+  return attempt(card.dataset.music + "?v=119");
 }
 const reelUrl = () => location.origin + location.pathname + "#/reels";
 function creatorAvatarHtml(r) {
@@ -1790,7 +1790,7 @@ function wireReelCards(scope) {
     card.querySelector("[data-reel-comments]").onclick = () => me ? openReelComments(card, id) : promptLogin();
   });
 }
-// v118: credit shudhu Settings-er Credit tab-e. Reel rail/player-e
+// v119: Settings Credit tab remove. Reel rail/player/home/settings-e
 // credit button, credit overlay, source logo/naam/link kichui nai.
 // Official player intact — overlay/crop diye branding dhaka hoy na.
 async function openReelComments(card, reelId) {
@@ -3383,12 +3383,6 @@ function settingsHtml() {
       <button class="btn settings-save" type="submit">Change password</button>
     </form>
   </section>
-  <section class="card settings-card" data-credit-tab>
-    <div class="settings-head"><span class="settings-ic">${icon("info")}</span>
-      <div><h3>Credit</h3><p>Sob reel credit ekhanei, Settings-er vitore</p></div></div>
-    <p>AI profile <span class="ai-badge" title="AI profile — fictional, not a real person">AI</span> lekha profile-e readable thakbe.</p>
-    <div class="credit-list" data-credit-list><p class="credit-loading">Loading credit…</p></div>
-  </section>
   ${me.isAdmin ? `<section class="card settings-card"><button class="btn gray settings-wide" onclick="location.hash='#/admin'">${icon("shield")} Admin panel</button></section>` : ""}
   <section class="card settings-card"><button class="btn gray settings-wide danger-outline" id="settings-logout">${icon("logout")} Log out</button></section>`;
 }
@@ -3396,24 +3390,6 @@ function wireSettings() {
   applyTheme(currentTheme());
   document.querySelector("[data-theme-switch]").onclick = toggleTheme;
   document.getElementById("settings-logout").onclick = logout;
-  // v118 credit settings-only: creator + caption plain text, kono
-  // source logo/naam/link na. Reel rail-e credit button nai.
-  const creditList = document.querySelector("[data-credit-list]");
-  if (creditList) (async () => {
-    try {
-      const rows = []; let cursor = "";
-      for (let page = 0; page < 4; page++) {
-        const d = await api(`/api/reels?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
-        rows.push(...(d.reels || []));
-        cursor = d.nextCursor || "";
-        if (!cursor || rows.length >= (d.total || rows.length)) break;
-      }
-      creditList.innerHTML = rows.length ? rows.map((r) => `
-        <div class="credit-row"><strong>${esc(r.creatorName || "Original creator")}</strong>
-        <span>Original creator${r.caption ? ` · ${esc(r.caption)}` : ""}</span></div>`).join("")
-        : `<p>No reel credit yet.</p>`;
-    } catch { creditList.innerHTML = `<p>Credit load hoy nai, abar try koro.</p>`; }
-  })();
   const npBtn = document.getElementById("notif-perm-btn"), npState = document.getElementById("notif-perm-state");
   const syncNotifPerm = () => {
     if (!npBtn) return;

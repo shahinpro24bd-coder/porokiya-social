@@ -604,3 +604,16 @@ Bangla text. Natok/waaz-er nijer sound bajbe, background music
 overlay bad. Honest: egula lomba natok/mahfil item (short vertical
 clip na), player-e halka archive chrome thakte pare, pool 29.
 SW/assets/version v112.
+
+## v113 — Direct natok/waaz reels, perfect size, no branding
+Owner: v112 Archive embed "perfect size e ashe nai, without
+branding onno site theke ashe nai". Embed player puropuri bad:
+catalog ekhn **20 direct MP4** (10 Bangla natok + 10 waaz) onno
+site theke native player-e chole — player-e kono site logo/
+branding/link/share nai, creator plain Bangla text, nijer sound-i
+bajbe, zero our storage. Sob file range-verify 206 video/mp4.
+Exact 9:16 stage-e video cover fill, tai black bar/letterbox nai
+(perfect size); landscape natok center-crop hoye fill hobe, karon
+vertical natok/waaz clip source-e pawa jay nai — best available.
+Migration purano bangla-v112 embed row delete kore, user upload
+untouched. SW/assets/version v113.

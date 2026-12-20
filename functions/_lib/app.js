@@ -512,45 +512,38 @@ const shapeReel = (r) => ({
 
 
 
-// v112 Bangla natok + waaz reels: stock clip bad. Archive item
-// embed (official player intact, overlay/crop na), dnjbook UI-te
-// source site-er naam/logo/link/share nai, creator plain text.
-// Natok/waaz-er nijer sound-i bajbe, background music overlay na.
-const archiveReel = (slug, item, creatorName, caption) => ({
-  id: `bangla-v112-${slug}`,
-  embedUrl: `https://archive.org/embed/${item}`,
-  provider: "archive", creatorName, caption,
+// v113 Bangla natok + waaz reels: embed player bad (branding +
+// landscape letterbox owner reject). Onno site theke direct MP4
+// file native player-e chole — player-e kono site logo/branding/
+// link/share nai, exact 9:16 stage cover fill (perfect size),
+// nijer sound-i bajbe, zero our storage (shudhu URL row).
+// Sob file range-verify 206 video/mp4.
+const directReel = (slug, item, file, creatorName, caption) => ({
+  id: `bangla-v113-${slug}`,
+  embedUrl: `https://archive.org/download/${item}/${encodeURIComponent(file)}`,
+  provider: "file", creatorName, caption,
 });
 const DIRECT_REELS = [
-  archiveReel("natok-biya-nosto", "BiyaNostoByMosharrafKarimBanglaNatok", "বাংলা নাটক", "বিয়া নষ্ট — মোশাররফ করিমের নাটক"),
-  archiveReel("natok-rainbow", "Rainbowbanglanatok", "বাংলা নাটক", "রেইনবো — ঈদ নাটক"),
-  archiveReel("natok-shortcut-bariwala", "shortcute-bariwala-mosharraf-karim-prova-bangla-natok-2020-rtv-drama-1j-2hj-hf-d", "বাংলা নাটক", "শর্টকাটে বাড়িওয়ালা — মোশাররফ করিম, প্রভা"),
-  archiveReel("natok-ami-tomar-kotha", "atkbknatok", "বাংলা নাটক", "আমি তোমার কথা বলবো কাকে"),
-  archiveReel("natok-bangla-biswa", "actonma-Natok_Bangla_Biswa", "বাংলা নাটক", "নাটক বাংলা বিশ্ব"),
-  archiveReel("natok-mayar-badhon", "Mayar-badhon_episode183_jiya-sneaks-out27-november-2017", "বাংলা নাটক", "মায়ার বাঁধন — পর্ব ১৮৩"),
-  archiveReel("natok-byomkesh", "byomkeshbengalitvseries201415", "বাংলা নাটক", "ব্যোমকেশ — বাংলা ধারাবাহিক নাটক"),
-  archiveReel("natok-konkal", "konkal-bengali-radio-drama-wbri-washington-bangla-radio-usa", "বাংলা নাটক", "কঙ্কাল — রবীন্দ্রনাথের শ্রুতিনাটক"),
-  archiveReel("natok-prothom-partho", "prothom-partho-bengali-radio-drama-wbri-washington-bangla-radio-usa", "বাংলা নাটক", "প্রথম পার্থ — শ্রুতিনাটক"),
-  archiveReel("natok-pap-porinoti", "PaperPorinoti_peace_tv_bangla", "বাংলা নাটক", "পাপের পরিণতি — শিক্ষণীয় ধারাবাহিক"),
-  archiveReel("natok-bangla-ott", "12312312312413241234r145r141242124e", "বাংলা নাটক", "বাংলা ওয়েব ধারাবাহিক সংগ্রহ"),
-  archiveReel("waaz-hafizur", "hafizur", "ওয়াজ মাহফিল", "মাওলানা হাফিজুর রহমান সিদ্দিকী — ওয়াজ সংগ্রহ"),
-  archiveReel("waaz-azhari", "mizanurrahmanazharimahfilaudiocollection1", "ওয়াজ মাহফিল", "মিজানুর রহমান আজহারী — মাহফিল সংগ্রহ"),
-  archiveReel("waaz-hr-misbah", "hrmisbah", "ওয়াজ মাহফিল", "মুফতি হাবিবুর রহমান মিসবাহ কুয়াকাটা"),
-  archiveReel("waaz-abdul-awwal", "awwal", "ওয়াজ মাহফিল", "মাওলানা আব্দুল আউয়াল — ওয়াজ সংগ্রহ"),
-  archiveReel("waaz-mufti-mizan", "muftimizan", "ওয়াজ মাহফিল", "মুফতি মিজানুর রহমান সাঈদ — ওয়াজ"),
-  archiveReel("waaz-tareq-monoar", "bangla-waz-mahfil-11-jan-2020-by-tareq-monoar", "ওয়াজ মাহফিল", "তারেক মনোয়ার — ওয়াজ মাহফিল"),
-  archiveReel("waaz-kazi-ibrahim", "429BanglaWazMeghdutJuboSonghoWajMahfil2017ByMuftiKaziMuhammadIbrahimwww.tawhidmedia.com", "ওয়াজ মাহফিল", "মুফতি কাজী মুহাম্মদ ইব্রাহিম — মাহফিল"),
-  archiveReel("waaz-amanullah-madani", "207BanglaWajSuritolaWajMahfilPart1ByShaikhAmanullahMadaniwww.tawhidmedia.com", "ওয়াজ মাহফিল", "শায়খ আমানুল্লাহ মাদানী — সুরিটোলা মাহফিল"),
-  archiveReel("waaz-bangla-waz-video", "BanglaWaz.3gp_201410", "ওয়াজ মাহফিল", "বাংলা ওয়াজ ভিডিও"),
-  archiveReel("waaz-saifuddin-belal", "SheikhSaifuddinBelalMadanisLecturesCollection3", "ওয়াজ মাহফিল", "শায়খ সাইফুদ্দিন বেলাল মাদানী — লেকচার"),
-  archiveReel("waaz-short-lectures-6", "abdalghny-abdallh-114-an-nas-228-2559", "ওয়াজ মাহফিল", "ছোট ইসলামিক লেকচার — বাংলা"),
-  archiveReel("waaz-short-lectures-5", "islam_001_20190109_1937", "ওয়াজ মাহফিল", "ছোট ইসলামিক লেকচার — বাংলা"),
-  archiveReel("waaz-short-lectures-4", "abdel-kabir-el-hadidi-001-al-fatiha-20111-6484_201901", "ওয়াজ মাহফিল", "ছোট ইসলামিক লেকচার — বাংলা"),
-  archiveReel("waaz-abdur-razzak", "ShaikhAbdurRazzakBinYousuf_201702", "ওয়াজ মাহফিল", "আব্দুর রাজ্জাক বিন ইউসুফ — ওয়াজ"),
-  archiveReel("waaz-moron-ekdin", "MoronEkdinAshbeiAbdurRazzakBinYousuf", "ওয়াজ মাহফিল", "মরণ একদিন আসবেই — আব্দুর রাজ্জাক বিন ইউসুফ"),
-  archiveReel("waaz-salat", "263BanglaWajSalatByShaikhMukhlesBinArshadMadaniwww.tawhidmedia.com", "ওয়াজ মাহফিল", "সালাত — শায়খ মুখলেস বিন আরশাদ মাদানী"),
-  archiveReel("waaz-hajj", "37BanglaWajFazayeleHajjByShaikhShahidullahKhanMadaniwww.tawhidmedia.com", "ওয়াজ মাহফিল", "হজের ফজিলত — শায়খ শহীদুল্লাহ খান মাদানী"),
-  archiveReel("waaz-qurani-qanoon", "QuraniQanoon_peace_tv_bangla", "ওয়াজ মাহফিল", "কুরআনী কানুন — বাংলা ধারাবাহিক"),
+  directReel("natok-chaia-chia", "Rajib2k5-ComedyNatokChaiaChiaWwwnatokcom276-3", "Rajib2k5-ComedyNatokChaiaChiaWwwnatokcom276_512kb.mp4", "বাংলা নাটক", "কমেডি নাটক — চাইয়া চিয়া"),
+  directReel("natok-shei-shondhay", "SheiShondhay", "Shei Shondhay(সেই সন্ধ্যায়)  .mp4", "বাংলা নাটক", "সেই সন্ধ্যায় — ছোট নাটক"),
+  directReel("natok-biya-nosto", "BiyaNostoByMosharrafKarimBanglaNatok", "Biya Nosto by Mosharraf Karim Bangla Natok.mp4", "বাংলা নাটক", "বিয়া নষ্ট — মোশাররফ করিমের নাটক"),
+  directReel("natok-couple", "BiyaNostoByMosharrafKarimBanglaNatok", "Couple [2015] TeleFilm Ft. Apurbo & Momo Web-Dl 360p 234MB Mp4 (wpakash-Dori.mp4", "বাংলা নাটক", "কাপল — টেলিফিল্ম, অপূর্ব ও মম"),
+  directReel("natok-mayar-badhon", "Mayar-badhon_episode183_jiya-sneaks-out27-november-2017", "Mayar-badhon_episode183_jiya-sneaks-out27-november-2017.mp4", "বাংলা নাটক", "মায়ার বাঁধন — পর্ব ১৮৩"),
+  directReel("natok-bangla-biswa", "actonma-Natok_Bangla_Biswa", "Natok_Bangla_Biswa.mp4", "বাংলা নাটক", "নাটক বাংলা বিশ্ব"),
+  directReel("natok-pap-porinoti", "PaperPorinoti_peace_tv_bangla", "Gunaahon_ke_Asraat_20180824013000 পর্ব ৬১.mp4", "বাংলা নাটক", "পাপের পরিণতি — পর্ব ৬১"),
+  directReel("natok-boli", "12312312312413241234r145r141242124e", "Boli S01 E04-MSR.mp4", "বাংলা নাটক", "বলি — পর্ব ৪"),
+  directReel("natok-ropkotha", "R0pKThA5", "R0pKThA5.mp4", "বাংলা নাটক", "রূপকথা — বাংলা নাটক"),
+  directReel("natok-khoron", "Kr0nH3VC", "Kr0nH3VC.mp4", "বাংলা নাটক", "খোরন — বাংলা নাটক"),
+  directReel("waaz-bangla-waz", "BanglaWaz.3gp_201410", "Bangla Waz -                 .mp4", "ওয়াজ মাহফিল", "বাংলা ওয়াজ"),
+  directReel("waaz-joutuk", "baseera-video-eelm", "18.যৌতুক ও আমরা.mp4", "ওয়াজ মাহফিল", "যৌতুক ও আমরা"),
+  directReel("waaz-dua-ramadan", "baseera-video-eelm", "10.দুয়ায় আলোকিত রামাদান.mp4", "ওয়াজ মাহফিল", "দুয়ায় আলোকিত রামাদান"),
+  directReel("waaz-biyete-barabari", "baseera-video-eelm", "23.বিয়েতে বাড়াবাড়ি - নওমান আলী খান.mp4", "ওয়াজ মাহফিল", "বিয়েতে বাড়াবাড়ি — নওমান আলী খান"),
+  directReel("waaz-gunah-maf", "baseera-video-eelm", "12.সহজেই মুছে ফেলুন আপনার সকল গুনাহ.mp4", "ওয়াজ মাহফিল", "সহজেই মুছে ফেলুন আপনার সকল গুনাহ"),
+  directReel("waaz-short-bangla-1", "abdalghny-abdallh-114-an-nas-228-2559", "PehliBarMakkahMadinaKabGaye-Bangla.mp4", "ওয়াজ মাহফিল", "ছোট বাংলা লেকচার"),
+  directReel("waaz-short-bangla-2", "islam_001_20190109_1937", "MadaniPhool-RozayKiHalatMainMarnayKiFazilat-Bangla.mp4", "ওয়াজ মাহফিল", "রোজার হালতে মৃত্যুর ফজিলত"),
+  directReel("waaz-qurani-qanoon", "QuraniQanoon_peace_tv_bangla", "Qurani_Qanoon_ka_Insaani_Zindagi_se_Talluq_20180908040000 পর্ব ২৪.mp4", "ওয়াজ মাহফিল", "কুরআনী কানুন — পর্ব ২৪"),
+  directReel("waaz-muslim-poribar", "baseera-video-eelm", "20.যেই ভুল অগণিত মুসলিম পরিবারে হয়ে থাকে.mp4", "ওয়াজ মাহফিল", "যেই ভুল অগণিত মুসলিম পরিবারে হয়ে থাকে"),
+  directReel("waaz-okollan", "baseera-video-eelm", "13.আমার সাথেই কেন সবসময় অকল্যাণ হয়_.mp4", "ওয়াজ মাহফিল", "আমার সাথেই কেন সবসময় অকল্যাণ হয়"),
 ];
 let directCatalogDone = false;
 // One-time swap: branded-provider rows delete (player logo problem
@@ -561,12 +554,12 @@ async function ensureDirectReelCatalog(env, { force = false } = {}) {
   if (directCatalogDone && !force) return { removed: 0, catalog: DIRECT_REELS.length, skipped: true };
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)").run();
   if (!force) {
-    const mark = await env.DB.prepare("SELECT value FROM app_meta WHERE key='reels_bangla_v112'").first();
+    const mark = await env.DB.prepare("SELECT value FROM app_meta WHERE key='reels_direct_v113'").first();
     if (mark && mark.value === "1") { directCatalogDone = true; return { removed: 0, catalog: DIRECT_REELS.length, skipped: true }; }
   }
   const admin = await env.DB.prepare("SELECT id FROM users WHERE is_admin=1 ORDER BY created_at ASC LIMIT 1").first();
   if (!admin) return { removed: 0, catalog: DIRECT_REELS.length, skipped: true };
-  const stockSql = "(id LIKE 'direct-v110-%' OR id LIKE 'direct-v111-%')";
+  const stockSql = "(id LIKE 'direct-v110-%' OR id LIKE 'direct-v111-%' OR id LIKE 'bangla-v112-%')";
   const before = await env.DB.prepare(`SELECT COUNT(*) AS n FROM reels WHERE ${REEL_BRANDED_SQL} OR ${stockSql}`).first();
   await env.DB.prepare(`DELETE FROM reels WHERE ${REEL_BRANDED_SQL} OR ${stockSql}`).run();
   const t = now();
@@ -575,7 +568,7 @@ async function ensureDirectReelCatalog(env, { force = false } = {}) {
       env.DB.prepare("INSERT OR IGNORE INTO reels(id,embed_url,provider,creator_name,creator_profile_url,caption,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)")
         .bind(r.id, r.embedUrl, r.provider || "file", r.creatorName, "https://dnjbook.pages.dev/#/reels", r.caption, admin.id, t - (i + j) * 1000)));
   }
-  await env.DB.prepare("INSERT INTO app_meta(key,value) VALUES('reels_bangla_v112','1') ON CONFLICT(key) DO UPDATE SET value=excluded.value").run();
+  await env.DB.prepare("INSERT INTO app_meta(key,value) VALUES('reels_direct_v113','1') ON CONFLICT(key) DO UPDATE SET value=excluded.value").run();
   directCatalogDone = true;
   return { removed: before ? before.n : 0, catalog: DIRECT_REELS.length, skipped: false };
 }

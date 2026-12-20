@@ -3036,3 +3036,8 @@ html{scroll-behavior:auto}
 .reel-music{margin:4px 2px 0;font-size:12.5px;line-height:1.35;
   color:rgba(255,255,255,.82);max-width:calc(100% - 84px);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* v113 reels perfect size: exact 9:16 stage, direct native video
+   cover fill — black bar/letterbox nai, branding-o nai (native). */
+.reels-screen .reel-player video{object-fit:cover}
+.feed-newsfeed .home-video-player video{object-fit:cover}

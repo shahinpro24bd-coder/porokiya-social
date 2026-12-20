@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 107;
+const APP_VERSION = 108;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -432,7 +432,7 @@ function openPhotoMenu(kind) {
       <div class="sheet-items">
         ${currentId ? `<button type="button" class="sheet-item" data-act="see"><span class="sheet-ic">${icon("eye")}</span><span>See ${noun}</span></button>` : ""}
         <button type="button" class="sheet-item" data-act="upload"><span class="sheet-ic grad">${icon("upload")}</span>
-          <span>${currentId ? "Choose another photo" : `Upload ${noun}`}<small>Drag, zoom and crop like Facebook</small></span></button>
+          <span>${currentId ? "Choose another photo" : `Upload ${noun}`}<small>Drag, zoom and crop</small></span></button>
         ${currentId ? `<button type="button" class="sheet-item danger" data-act="remove"><span class="sheet-ic">${icon("trash")}</span><span>Remove ${noun}</span></button>` : ""}
       </div>
       <input type="file" accept="image/*" hidden data-photo-file>
@@ -1352,17 +1352,6 @@ let reelsMuted = true, reelsSoundUnlocked = false;
 try { reelsMuted = localStorage.getItem("dnjbook-reels-muted") !== "0"; } catch {}
 const reelsEffectiveMuted = () => reelsMuted || !reelsSoundUnlocked;
 const reelUrl = () => location.origin + location.pathname + "#/reels";
-function creatorHandle(profileUrl) {
-  try {
-    const seg = new URL(profileUrl).pathname.split("/").filter(Boolean);
-    const at = seg.find((x) => x.startsWith("@"));
-    if (at) return at;
-    const last = seg[seg.length - 1] || "";
-    if (last && !/\.(php|html?)$/i.test(last) && !["profile", "channel", "user", "people", "pages"].includes(last.toLowerCase()))
-      return "@" + decodeURIComponent(last);
-  } catch {}
-  return "";
-}
 function creatorAvatarHtml(r) {
   if (r.creatorAvatarUrl)
     return `<span class="avatar reel-creator-ava"><img src="${esc(r.creatorAvatarUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></span>`;
@@ -1385,7 +1374,6 @@ function reelPosterUrl(embedUrl) {
   return "";
 }
 function reelCard(r) {
-  const handle = creatorHandle(r.creatorProfileUrl);
   const poster = reelPosterUrl(r.embedUrl);
   return `<article class="reel" data-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}">
     <div class="reel-stage">
@@ -1404,11 +1392,11 @@ function reelCard(r) {
             ${creatorAvatarHtml(r)}
             <span class="reel-creator-text">
               <span class="reel-creator-name">${esc(r.creatorName)}</span>
-              <span class="reel-creator-sub">Original creator${handle ? ` · ${esc(handle)}` : ""}</span>
+              <span class="reel-creator-sub">Original creator</span>
             </span>
           </span>
         </div>
-        ${r.caption ? `<p class="reel-caption">${linkify(r.caption)}</p>` : ""}
+        ${r.caption ? `<p class="reel-caption">${esc(r.caption)}</p>` : ""}
       </div>
       <div class="reel-rail">
         <button type="button" class="reel-act ${r.likedByMe ? "liked" : ""}" data-reel-like aria-label="Like reel">
@@ -1548,7 +1536,8 @@ function loadReelPlayer(card, autoplay) {
         }, 1200);
       }
     }, { once: true });
-    f.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share; fullscreen";
+    f.allow = "accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen";
+    f.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation");
     f.allowFullscreen = true;
     f.referrerPolicy = "strict-origin-when-cross-origin";
     box.appendChild(f);
@@ -1824,18 +1813,19 @@ async function openReelComments(card, reelId) {
   setTimeout(() => input.focus({ preventScroll: true }), 60);
 }
 // Parse bulk paste: one link per line (batch creator applies), or
-// "link | creator name | profile link | caption" per line (mixed creators).
+// "link | creator name | caption" per line (mixed creators). Purano
+// 4-part line ashle majher profile-link part ignore hoy — promotion na.
 function parseBulkReels(text, defaults) {
   const items = [];
   for (const raw of String(text || "").split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
     const parts = line.split("|").map((x) => x.trim());
-    const caption = [defaults.captionPrefix, parts[3] || ""].filter(Boolean).join(" ").slice(0, 500);
+    const lineCaption = parts.length >= 4 ? parts.slice(3).join(" | ") : (parts[2] || "");
+    const caption = [defaults.captionPrefix, lineCaption].filter(Boolean).join(" ").slice(0, 500);
     items.push({
       url: parts[0] || "",
       creatorName: parts[1] || defaults.creatorName || "",
-      creatorProfileUrl: parts[2] || defaults.creatorProfileUrl || "",
       caption,
     });
   }
@@ -2166,8 +2156,6 @@ function openAddReel() {
           <summary>Edit credit <span class="field-count">optional — auto-detected if empty</span></summary>
           <label class="flabel" for="reel-creator">Original creator name</label>
           <input class="field" id="reel-creator" name="creatorName" maxlength="80" placeholder="Auto-detected from link" autocomplete="off">
-          <label class="flabel" for="reel-profile">Creator profile link</label>
-          <input class="field" id="reel-profile" name="creatorProfileUrl" type="url" placeholder="Auto-detected from link" autocomplete="off">
           <label class="flabel" for="reel-caption">Caption</label>
           <textarea class="field" id="reel-caption" name="caption" maxlength="500" rows="2" placeholder="Auto-detected from link"></textarea>
         </details>
@@ -2183,11 +2171,9 @@ function openAddReel() {
         <textarea class="field bulk-links" id="bulk-links" rows="7" autocomplete="off" spellcheck="false"
           placeholder="Paste one video link per line (up to 200)&#10;https://…&#10;https://…"></textarea>
         <p class="bulk-note">Just paste links — creator and caption are auto-detected for each one.
-          Optional override per line: <code>link | creator name | profile link | caption</code></p>
+          Optional override per line: <code>link | creator name | caption</code></p>
         <label class="flabel" for="bulk-creator">Creator override <span class="field-count">optional, for all links</span></label>
         <input class="field" id="bulk-creator" maxlength="80" placeholder="Who made these videos?" autocomplete="off">
-        <label class="flabel" for="bulk-profile">Creator profile override <span class="field-count">optional</span></label>
-        <input class="field" id="bulk-profile" type="url" placeholder="Link to the creator's profile (https://…)" autocomplete="off">
         <label class="flabel" for="bulk-caption">Caption prefix <span class="field-count">optional, added to all</span></label>
         <input class="field" id="bulk-caption" maxlength="200" placeholder="e.g. Team training" autocomplete="off">
         <div id="bulk-preview" class="bulk-preview" hidden></div>
@@ -2258,7 +2244,7 @@ function openAddReel() {
         (d.caption ? `<br><span>${esc(d.caption)}</span>` : "");
       box.innerHTML = d.kind === "video"
         ? `<video src="${esc(d.embedUrl)}" controls playsinline muted preload="metadata"></video>`
-        : `<iframe src="${esc(d.embedUrl)}" title="Reel preview" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+        : `<iframe src="${esc(d.embedUrl)}" title="Reel preview" sandbox="allow-scripts allow-same-origin allow-presentation" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
     } catch (err) { showErr(err.message); }
     done();
   };
@@ -2284,7 +2270,6 @@ function openAddReel() {
   const showBulkErr = (m) => { bulkErr.textContent = m; bulkErr.hidden = !m; };
   const bulkDefaults = () => ({
     creatorName: bd.querySelector("#bulk-creator").value.trim(),
-    creatorProfileUrl: bd.querySelector("#bulk-profile").value.trim(),
     captionPrefix: bd.querySelector("#bulk-caption").value.trim(),
   });
   const refreshBulkPreview = () => {
@@ -2300,7 +2285,7 @@ function openAddReel() {
         <span class="bulk-preview-url">${esc(it.url)}</span>
         <span class="bulk-preview-creator">${esc(it.creatorName || "auto-detect")}</span></div>`).join("");
   };
-  ["#bulk-links", "#bulk-creator", "#bulk-profile", "#bulk-caption"].forEach((sel) =>
+  ["#bulk-links", "#bulk-creator", "#bulk-caption"].forEach((sel) =>
     bd.querySelector(sel).addEventListener("input", refreshBulkPreview));
   bd.querySelector("#bulk-close-btn").onclick = closeOverlay;
   bulkForm.onsubmit = async (e) => {
@@ -2385,14 +2370,13 @@ async function loadHomeReels() {
   return true;
 }
 function homeInlineCard(r) {
-  const handle = creatorHandle(r.creatorProfileUrl);
   // v100: inline video = normal feed post. Header, full-width media,
   // icon action row, likes, caption — alada section/card look nai.
   return `<article class="card post home-video-post" data-home-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}">
     <div class="post-head home-video-head">
       <span class="post-ava home-video-ava">${creatorAvatarHtml(r)}</span>
       <div class="who"><div class="name">${esc(r.creatorName)}</div>
-      <div class="meta"><span>Original creator${handle ? ` · ${esc(handle)}` : ""}</span><span aria-hidden="true">·</span><span>${timeAgo(r.createdAt)}</span></div></div>
+      <div class="meta"><span>Original creator</span><span aria-hidden="true">·</span><span>${timeAgo(r.createdAt)}</span></div></div>
       <button type="button" class="iconbtn subtle" data-open-reel="${r.id}" aria-label="Open in Reels">${icon("dots")}</button>
     </div>
     <div class="home-video-stage">
@@ -2411,7 +2395,7 @@ function homeInlineCard(r) {
       <span class="stats-left">${r.likeCount ? `${fmtCount(r.likeCount)} like${r.likeCount > 1 ? "s" : ""}` : ""}</span>
       <span class="stats-comments">${r.commentCount ? `${fmtCount(r.commentCount)} comment${r.commentCount > 1 ? "s" : ""}` : ""}</span>
     </div>
-    ${r.caption ? `<div class="home-video-caption"><b>${esc(r.creatorName)}</b> ${linkify(r.caption)}</div>` : ""}
+    ${r.caption ? `<div class="home-video-caption"><b>${esc(r.creatorName)}</b> ${esc(r.caption)}</div>` : ""}
   </article>`;
 }
 function homeMutedSrc(r) {
@@ -2465,6 +2449,7 @@ function activateHomeReel(card) {
       f.src = homeMutedSrc({ embedUrl: card.dataset.embed });
       f.title = "Reel video"; f.loading = "eager";
       f.allow = "accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen";
+      f.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation");
       f.allowFullscreen = true;
       f.referrerPolicy = "strict-origin-when-cross-origin";
       box.appendChild(f);
@@ -2650,37 +2635,61 @@ async function viewSinglePost(view, postId) {
    pick/preview ba nijer MP3 link, 24 ghonta. Viewer-e music
    baje (tap gesture), 5s por auto next, ekta sound-i ekbare.
    ============================================================ */
-let storyList = [], storyMusicList = [], storyMusicCategories = [], storyMusicNote = "", storyEffectList = [], storyAudio = null, storyTimer = null;
-// v107 music baje na fix: EKTA shared audio element reuse hoy.
-// Prottek story/preview-te new Audio() banale phone WebView/Safari
-// autoplay block kore (gesture-unlock element-e thake, notun-e na).
-// Seek-o nai — 0s theke same-origin proxy diye sathe sathe baje.
+let storyList = [], storyMusicList = [], storyMusicCategories = [], storyMusicNote = "", storyEffectList = [], storyAudio = null, storyTimer = null, storyAudioToken = 0;
+// v107/v108 music baje na fix (priority): EKTA shared audio element
+// DOM-e rakha + reuse hoy. Prottek story/preview-te new Audio()
+// banale phone WebView/Safari autoplay block kore (gesture-unlock
+// element-e thake, notun-e na). Seek nai — 0s theke same-origin
+// proxy diye baje; proxy stall/fail hole direct source fallback,
+// tao na hole cache-bust proxy retry. Play promise resolve manei
+// sound hocche na — paused/readyState check kore confirm hoy.
 function getStoryAudio() {
   if (!storyAudio) {
-    storyAudio = new Audio();
+    storyAudio = document.createElement("audio");
+    storyAudio.id = "dnj-story-audio";
     storyAudio.preload = "auto";
     storyAudio.setAttribute("playsinline", "");
+    storyAudio.setAttribute("webkit-playsinline", "");
+    storyAudio.hidden = true;
+    document.body.appendChild(storyAudio);
   }
   return storyAudio;
 }
-function playStoryMusic(music, { loop = false } = {}) {
+async function playStoryMusic(music, { loop = false } = {}) {
   const a = getStoryAudio();
   const src = music && music.url;
-  if (!src) return Promise.resolve(false);
-  a.loop = !!loop; a.muted = false; a.volume = 0.9;
-  if (a.dataset.src !== src) {
-    a.dataset.src = src; a.dataset.fallback = music.directUrl || "";
-    a.src = src;
-  } else { try { a.currentTime = 0; } catch {} }
-  const tryPlay = () => a.play().then(() => true).catch(() => false);
-  return tryPlay().then((ok) => {
-    if (ok || !a.dataset.fallback || a.dataset.src === a.dataset.fallback) return ok;
-    // proxy fail hole direct source-e ekbar fallback
-    a.dataset.src = a.dataset.fallback; a.src = a.dataset.fallback;
-    return tryPlay();
-  });
+  if (!src) return false;
+  const token = ++storyAudioToken;
+  a.loop = !!loop; a.muted = false; a.volume = 1;
+  const attempt = async (url) => {
+    if (token !== storyAudioToken) return false;
+    if (a.dataset.src !== url) {
+      a.dataset.src = url;
+      a.src = new URL(url, location.href).href;
+      try { a.load(); } catch {}
+    }
+    let timer = null;
+    const played = await Promise.race([
+      a.play().then(() => true).catch(() => false),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(false), 2200); }),
+    ]);
+    clearTimeout(timer);
+    if (!played || token !== storyAudioToken) return false;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return token === storyAudioToken && !a.paused && a.readyState >= 2;
+  };
+  if (await attempt(src)) return true;
+  if (token !== storyAudioToken) return false;
+  const direct = music.directUrl || "";
+  if (direct && direct !== src && await attempt(direct)) return true;
+  if (token !== storyAudioToken) return false;
+  // Shesh chesta: proxy cache-bust (purano cached 401/error atke thakle)
+  if (String(src).startsWith("/api/story-audio/"))
+    return attempt(src + (src.includes("?") ? "&" : "?") + "v=108");
+  return false;
 }
 function stopStoryMedia() {
+  storyAudioToken++;
   if (storyTimer) { clearTimeout(storyTimer); storyTimer = null; }
   if (storyAudio) { try { storyAudio.pause(); } catch {} } // element rakha: unlock thake
   document.querySelectorAll(".story-viewer video").forEach((v) => { try { v.pause(); } catch {} });
@@ -2959,7 +2968,9 @@ async function openCreateStory() {
       if (!id) { musicId = ""; musicUrl = ""; stopMusicPreview(); renderMusicPanel(); return; }
       const m = storyMusicList.find((x) => x.id === id);
       const wasPlaying = musicPlayingId === id;
-      musicId = id; musicUrl = ""; stopMusicPreview();
+      musicId = id; musicUrl = "";
+      if (musicPreviewTimer) { clearTimeout(musicPreviewTimer); musicPreviewTimer = null; }
+      if (wasPlaying) stopStoryMedia();
       if (m && !wasPlaying) {
         musicPlayingId = id;
         playStoryMusic(m).then((ok) => {
@@ -2990,6 +3001,7 @@ async function openCreateStory() {
     } catch {}
   }
   function openMusic() {
+    stopCam();
     showPanel(`<div class="se-panel-head"><b>♪ Music (5000+)</b><button type="button" data-done>Done</button></div>
       <input class="field se-field" data-music-search placeholder="Search gaan, Bollywood, Bangla, prem, adda, বৃষ্টি...">
       <div class="se-music-cats" data-music-cats></div>

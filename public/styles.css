@@ -2997,3 +2997,26 @@ html{scroll-behavior:auto}
 .story-music-check{color:#0095f6;font-weight:900;font-size:16px;flex:none}
 .story-music-empty{padding:18px 12px;text-align:center;color:rgba(255,255,255,.7);font-size:13px}
 .se-music-list .story-music small{color:rgba(255,255,255,.62);text-transform:none}
+
+/* v108 reels: onno site promotion na + size perfect.
+   Stage hamesha exact 9:16 — phone lomba holeo crop/stretch na,
+   desktop-eo majhkhane perfect size. Poster/player contain. */
+.reels-screen .reel{align-items:center;justify-content:center}
+.reels-screen .reel-stage{
+  flex:none;width:min(100vw,calc(100dvh * 9 / 16),480px);
+  height:min(100dvh,calc(100vw * 16 / 9),calc(480px * 16 / 9));
+  max-width:480px;aspect-ratio:9/16;margin:0 auto}
+.reels-head{width:min(100vw,calc(100dvh * 9 / 16),480px);
+  top:max(env(safe-area-inset-top),calc((100dvh - min(100dvh,calc(100vw * 16 / 9),calc(480px * 16 / 9))) / 2))}
+.reel-poster,.reels-screen .reel-player iframe,.reels-screen .reel-player video{object-fit:contain}
+.reels-screen .reel-credit{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+.reels-screen .reel-rail{bottom:calc(132px + env(safe-area-inset-bottom))}
+@media(min-width:901px){
+  .reels-screen .reel-credit{padding-bottom:28px}
+  .reels-screen .reel-rail{bottom:92px}
+}
+.feed-newsfeed .home-video-stage{
+  width:min(100%,calc(78dvh * 9 / 16),430px);aspect-ratio:9/16;
+  max-height:none;margin:0 auto}
+.home-video-poster img,.home-video-player iframe,.home-video-player video{object-fit:contain}
+.reel-preview{width:min(100%,calc(46dvh * 9 / 16));aspect-ratio:9/16;max-height:none;margin-left:auto;margin-right:auto}

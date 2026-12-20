@@ -535,3 +535,22 @@ viewer duitay reuse, autoplay block hole ♪ off dekhay tap-e baje,
 camera preview video-only (mic sudhu hold-record-e), SW audio
 request intercept kore na. Purano story-r catalog gaan-o proxy
 diye bajbe. SW/assets/version v107.
+
+## v108 — Reels onno site promotion na + size perfect
+Owner: "website er reels gulo onno kuno site thke new, but ami
+kuno site er promotion kore dibo na" + "Reels size perfect".
+Audit kore ja promotion chilo shorano hoise: platform
+dns-prefetch nai, creator profile link field/API response nai,
+creator shudhu plain name + "Original creator" (handle na),
+caption-e URL/@handle/platform name/#shorts thakle server
+clean kore dey, caption link hoy na, share/web-share nai,
+embed iframe sandbox-e (popup/top-navigation na) — official
+player intact thake, tar bhitore branding overlay/crop kore
+lukano hoy na. Size: reels stage hamesha exact **9:16**
+(width/height viewport diye hisab, max 480px), poster/player
+`object-fit:contain` — crop/stretch na; newsfeed inline video
+exact 9:16 (max 430px), profile grid 9:16, preview-o 9:16.
+SW/assets/version v108.
+Music priority fix-o v108-ei: DOM audio element, stall hole
+direct/cache-bust fallback, preview pause-race bad, music panel-e
+camera off, story-audio HEAD guest-ok.

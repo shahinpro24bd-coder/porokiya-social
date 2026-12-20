@@ -620,10 +620,24 @@ const REEL_SELECT = `
   FROM reels r
   LEFT JOIN (SELECT reel_id, COUNT(*) AS n FROM reel_likes GROUP BY reel_id) lc ON lc.reel_id = r.id
   LEFT JOIN (SELECT reel_id, COUNT(*) AS n FROM reel_comments GROUP BY reel_id) cc ON cc.reel_id = r.id`;
+// v108 owner order: reels onno site theke ashleo dnjbook UI/API-te
+// onno site-er promotion na. Creator shudhu plain name, caption-e
+// URL/@handle/platform name thakbe na; profile URL client-e jabe na.
+const cleanReelText = (value, fallback = "") => {
+  const out = String(value || "")
+    .replace(/https?:\/\/[^\s<>"']+/gi, " ")
+    .replace(/\bwww\.[^\s<>"']+/gi, " ")
+    .replace(/[@#][\p{L}\p{N}._-]+/gu, " ")
+    .replace(/\b(?:youtube|facebook|instagram|tiktok|vimeo|peertube|archive\.org|shorts)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[-–—|·:,.\s]+|[-–—|·:,.\s]+$/g, "")
+    .trim();
+  return out || fallback;
+};
 const shapeReel = (r) => ({
   id: r.id, embedUrl: r.video_parts ? `/api/vstream/${r.id}` : r.embed_url, kind: ["file","direct"].includes(r.provider) ? "video" : "embed",
-  creatorName: r.creator_name, creatorProfileUrl: r.creator_profile_url,
-  creatorAvatarUrl: r.creator_avatar_url || null, caption: r.caption || "",
+  creatorName: cleanReelText(r.creator_name, "Creator"),
+  creatorAvatarUrl: r.creator_avatar_url || null, caption: cleanReelText(r.caption),
   createdAt: r.created_at, likeCount: r.like_count, commentCount: r.comment_count,
   viewCount: r.view_count || 0,
   likedByMe: !!r.liked,
@@ -3843,7 +3857,7 @@ async function route(req, env, url, method, seg, ctx) {
     (method === "GET" && seg[0] === "users" && seg[1] && seg[2] === "reels") ||
     (method === "POST" && seg[0] === "reels" && seg[1] && seg[2] === "view") ||
     (method === "GET" && seg[0] === "vstream" && seg[1] && seg[2] === "meta") ||
-    (method === "GET" && seg[0] === "story-audio" && /^\d+\.mp3$/.test(seg[1] || ""));
+    ((method === "GET" || method === "HEAD") && seg[0] === "story-audio" && /^\d+\.mp3$/.test(seg[1] || ""));
   if (!me && !guestVideo) return err(401, "Please log in");
   if (method === "GET" && seg.join("/") === "me") {
     if (!me.last_seen_at || now() - me.last_seen_at > 300000) { // v89: heartbeat write 5min-e ekbar
@@ -3860,24 +3874,29 @@ async function route(req, env, url, method, seg, ctx) {
   }
   // ---- v107 story audio proxy: same-origin, Range passthrough,
   // edge-cached — phone-e preview/viewer music sathe sathe baje ----
-  if (method === "GET" && seg[0] === "story-audio" && /^\d+\.mp3$/.test(seg[1] || "")) {
+  if ((method === "GET" || method === "HEAD") && seg[0] === "story-audio" && /^\d+\.mp3$/.test(seg[1] || "")) {
     const no = parseInt(seg[1], 10);
     if (no < 1 || no > 16) return err(404, "Song not found");
     const fn = (env && env.__fetch) || globalThis.fetch;
-    const range = req.headers.get("range");
+    const range = method === "GET" ? req.headers.get("range") : null;
     let upstream;
     try {
+      // Kichu phone WebView/media stack age HEAD diye length check
+      // kore — HEAD-e 401 pele music bajto-i na. HEAD-o guest-ok.
       upstream = await fn(`https://www.soundhelix.com/examples/mp3/SoundHelix-Song-${no}.mp3`, {
+        method,
         headers: range ? { range } : {},
         cf: { cacheEverything: true, cacheTtl: 604800 },
       });
     } catch { return err(502, "Music load holo na"); }
     if (!upstream.ok && upstream.status !== 206) return err(502, "Music load holo na");
     const h = { "content-type": "audio/mpeg", "accept-ranges": "bytes",
+      "content-disposition": "inline",
       "cache-control": "public, max-age=604800, immutable" };
     for (const k of ["content-length", "content-range"])
       if (upstream.headers.get(k)) h[k] = upstream.headers.get(k);
-    return new Response(upstream.body, { status: upstream.status, headers: h });
+    return new Response(method === "HEAD" ? null : upstream.body,
+      { status: upstream.status, headers: h });
   }
   // ---- v106 story music: 5000 catalog, For You/Trending/category
   // chips, search (Roman + Bangla script), honest free preview ----
@@ -5125,8 +5144,8 @@ async function route(req, env, url, method, seg, ctx) {
     const v = await resolveReelItem(env, b);
     if (v.error) return err(400, v.error);
     return json({ embedUrl: v.norm.embedUrl, kind: v.norm.provider === "file" ? "video" : "embed",
-      creatorName: v.creatorName, creatorProfileUrl: v.profileUrl,
-      caption: v.caption, thumbnailUrl: v.thumbnailUrl });
+      creatorName: cleanReelText(v.creatorName, "Creator"),
+      caption: cleanReelText(v.caption), thumbnailUrl: v.thumbnailUrl });
   }
   if (method === "POST" && seg.join("/") === "reels") {
     if (!me.is_admin) return err(403, "Admin only");

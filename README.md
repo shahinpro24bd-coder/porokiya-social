@@ -647,3 +647,18 @@ v113 + direct-v110/v111 + Facebook/Instagram/TikTok/Vimeo row
 delete kore, user upload untouched. Honest: official player-er
 bhitore source branding thakte pare, lukano hoy na.
 SW/assets/version v115.
+
+## v116 — YouTube remove, Dailymotion Bangla natok/waaz/funny
+Owner: "Abar YouTube dhukay dila kn". YouTube puropuri bad: link
+add/preview/bulk-e reject, purano youtube row migration-e delete,
+list/total/detail-e ashbe na, client theke YouTube player/poster
+code shorano. Reels ekhn Dailymotion theke (owner nijei oi site-er
+link diyechilo, setao catalog-e ache): **29 clip** — 15 Bangla
+natok, 5 waaz/gojol, 9 funny, mixed order, official player intact
+(overlay/crop/logo-dhaka nai), dnjbook UI-te source naam/logo/
+link/share nai, creator plain Bangla text, nijer sound bajbe,
+zero our storage. Dailymotion link (video/embed/dai.ly) admin add
++ oEmbed auto-detect chalu. Honest: egula lomba natok/mahfil item,
+short vertical clip na; player-er bhitore source branding thakte
+pare, lukano hoy na; Bangla waaz oi site-e kom bole waaz pool
+choto (5), padding kora hoy nai. SW/assets/version v116.

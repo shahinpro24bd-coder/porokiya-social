@@ -320,34 +320,36 @@ function parseHttpsUrl(raw, max = 1000) {
 const isPrivateHost = (host) =>
   host === "localhost" || host.endsWith(".local") || host === "::1" ||
   /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.)/.test(host);
-// v115 owner order: reels normally Facebook-e chola reels-er moto
-// mal hobe — Bangla natok, waaz, funny trending short clip. Stock
-// dance/adda clip reject. Tai official vertical short player abar
-// chalu; player intact thake, overlay/crop/logo-dhaka diye kichu
-// lukano hoy na, dnjbook UI-te source naam/logo/link/share nai.
-// Autoplay/sound reliably kaj kore na bole Facebook/Instagram/
-// TikTok/Vimeo link ekhono reject.
+// v116 owner order: "Abar YouTube dhukay dila kn" — YouTube puropuri
+// bad (link reject, purano row delete, list-e ashbe na). Reels ekhn
+// Dailymotion theke Bangla natok/waaz/funny (owner nijei oi site-er
+// link diyechilo). Player intact thake, overlay/crop/logo-dhaka
+// diye kichu lukano hoy na, dnjbook UI-te source naam/logo/link/
+// share nai. Facebook/Instagram/TikTok/Vimeo link-o reject.
 const BRANDED_REEL_HOSTS = new Set([
   "vimeo.com", "player.vimeo.com", "instagram.com", "m.instagram.com",
   "facebook.com", "m.facebook.com", "web.facebook.com", "fb.watch",
   "tiktok.com", "m.tiktok.com", "vm.tiktok.com",
+  "youtube.com", "m.youtube.com", "music.youtube.com",
+  "youtube-nocookie.com", "youtu.be",
 ]);
-const REEL_VISIBLE_SQL = "provider IN ('file','direct','peertube','archive','youtube')";
-const REEL_BRANDED_SQL = "provider IN ('facebook','instagram','tiktok','vimeo')";
+const REEL_VISIBLE_SQL = "provider IN ('file','direct','peertube','archive','dailymotion')";
+const REEL_BRANDED_SQL = "provider IN ('facebook','instagram','tiktok','vimeo','youtube')";
 function normalizeReelUrl(raw) {
   const u = parseHttpsUrl(raw);
   if (!u) return null;
   const host = u.hostname.toLowerCase().replace(/^www\./, "");
   if (BRANDED_REEL_HOSTS.has(host)) return null;
   const seg = u.pathname.split("/").filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
-  if (["youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com", "youtu.be"].includes(host)) {
+  if (["dailymotion.com", "dai.ly"].includes(host)) {
     let id = "";
-    if (host === "youtu.be") id = seg[0] || "";
-    else if (["shorts", "embed", "live", "v"].includes(seg[0])) id = seg[1] || "";
-    else if (seg[0] === "watch") id = u.searchParams.get("v") || "";
-    if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return null;
-    return { provider: "youtube", sourceUrl: `https://www.youtube.com/watch?v=${id}`,
-      embedUrl: `https://www.youtube-nocookie.com/embed/${id}?rel=0&playsinline=1&enablejsapi=1` };
+    if (host === "dai.ly") id = seg[0] || "";
+    else if (seg[0] === "video") id = seg[1] || "";
+    else if (seg[0] === "embed" && seg[1] === "video") id = seg[2] || "";
+    id = id.split("_")[0].toLowerCase();
+    if (!/^x[a-z0-9]{5,10}$/.test(id)) return null;
+    return { provider: "dailymotion", sourceUrl: `https://www.dailymotion.com/video/${id}`,
+      embedUrl: `https://www.dailymotion.com/embed/video/${id}` };
   }
   // Direct video file (plays natively, zero branding, zero our storage)
   if (/\.(mp4|webm)$/i.test(u.pathname) && !isPrivateHost(host)) {
@@ -410,8 +412,8 @@ async function detectReelMeta(env, rawUrl, norm) {
   };
   try {
     let oembed = null;
-    if (norm.provider === "youtube") {
-      oembed = `https://www.youtube.com/oembed?url=${encodeURIComponent(norm.sourceUrl || u.href)}&format=json`;
+    if (norm.provider === "dailymotion") {
+      oembed = `https://www.dailymotion.com/services/oembed?url=${encodeURIComponent(norm.sourceUrl || u.href)}&format=json`;
     } else if (norm.provider === "peertube") {
       const inst = new URL(norm.embedUrl);
       oembed = `https://${inst.host}/services/oembed?url=${encodeURIComponent(norm.sourceUrl || u.href)}&format=json`;
@@ -500,13 +502,13 @@ const cleanReelText = (value, fallback = "") => {
     .replace(/https?:\/\/[^\s<>"']+/gi, " ")
     .replace(/\bwww\.[^\s<>"']+/gi, " ")
     .replace(/[@#][\p{L}\p{N}._-]+/gu, " ")
-    .replace(/\b(?:youtube|facebook|instagram|tiktok|vimeo|peertube|archive\.org|shorts)\b/gi, " ")
+    .replace(/\b(?:youtube|facebook|instagram|tiktok|vimeo|dailymotion|peertube|archive\.org|shorts)\b/gi, " ")
     .replace(/\s+/g, " ")
     .replace(/^[-–—|·:,.\s]+|[-–—|·:,.\s]+$/g, "")
     .trim();
   return out || fallback;
 };
-// v115: catalog reel-er nijer sound-i bajbe (natok/waaz/funny
+// v116: catalog reel-er nijer sound-i bajbe (natok/waaz/funny
 // dialogue), background music overlay nai — double sound hobe na.
 const reelMusic = () => null;
 const shapeReel = (r) => ({
@@ -521,82 +523,63 @@ const shapeReel = (r) => ({
 
 
 
-// v115 Facebook-e chola moto Bangla reels: owner stock trending
-// clip reject koreche ("normally Facebook e chola reels er moto mal
-// na"). Catalog ekhn 54 ready-made vertical short clip — 18 Bangla
-// natok, 18 waaz, 18 funny — prottekta search-e title shoho verify
-// kora, official player intact (overlay/crop/logo-dhaka nai),
-// creator plain Bangla text, caption-e hashtag/platform naam nai,
-// nijer sound bajbe, zero our storage. Honest: official player-er
-// bhitore source branding thakte pare, lukano hoy na.
+// v116 Dailymotion Bangla reels: owner YouTube reject koreche,
+// nije Dailymotion link diyechilo. Catalog ekhn 29 clip — 15 Bangla
+// natok, 5 waaz/gojol, 9 funny — search-e title shoho verify kora,
+// official player intact (overlay/crop/logo-dhaka nai), creator
+// plain Bangla text, caption-e hashtag/platform naam nai, nijer
+// sound bajbe, zero our storage. Honest: egula lomba natok/mahfil
+// item, short vertical clip na; player-er bhitore source branding
+// thakte pare, lukano hoy na. Waaz pool choto, karon oi site-e
+// Bangla waaz kom pawa geche — padding kora hoy nai.
 const banglaReel = (videoId, creatorName, caption) => ({
-  id: `bangla-v115-${videoId}`,
-  embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}?rel=0&playsinline=1&enablejsapi=1`,
-  provider: "youtube", creatorName, caption,
+  id: `bangla-v116-${videoId}`,
+  embedUrl: `https://www.dailymotion.com/embed/video/${videoId}`,
+  provider: "dailymotion", creatorName, caption,
 });
 const NATOK_REELS = [
-  ["AYytSY-fcnQ", "হাড়কিপ্টে শ্বশুরকে শায়েস্তা করলো 😆"],
-  ["mUPT1Bk7JMg", "এমন পাত্র আগে দেখেনি কেউ 😂"],
-  ["NfkIO3vMCfM", "অদ্ভুত চাকরির ইন্টারভিউ 😂"],
-  ["5yGsCnHSKck", "সুন্দরী বউ নিয়ে মহা ঝামেলা 😂"],
-  ["DgS5jvuhAeE", "দ্রব্যমূল্য বাড়ায় বেসামাল 😂"],
-  ["8zgh7bsXM9o", "প্রতিদিন তাস খেলায় হারা বন্ধু"],
-  ["hLJPa1tSkpo", "কাউন্সিলরকে কেন নেশাখোর বলল?"],
-  ["PXkwfRmOGQM", "দেড় লক্ষ টাকার শপিং দুলাভাই থেকে"],
-  ["Nfey5tsv1LI", "ফেরিওয়ালাকে স্বামী দাবি করলো 😂"],
-  ["hma4oHwHZro", "ভুড়িওয়ালা জামাই"],
-  ["RHEWz8TYKCs", "বড়লোক ছেলের গরিবের অভিনয় 😂"],
-  ["66K0vaAkfFo", "টাকা ধার দিয়ে পাওনাদার মাথায় হাত"],
-  ["-0jrajpBSIM", "গোপনে দুই বিয়ে করে মহাবিপদ 😂"],
-  ["ukhO3_qKtrE", "টাকা কে চুরি করলো? শ্বশুরবাড়িতে তুলকালাম 😂"],
-  ["hEElbUQ4KvE", "চাপাবাজ কাকে বলে?"],
-  ["ypjOsIKK7N0", "প্রাক্তন প্রেমিকা নিয়ে মজার কাণ্ড"],
-  ["1g_dFcSggF8", "আমরা দুইজনি ডানা ভাঙা পাখি 🥺"],
-  ["jvRlY8GdlHE", "গার্লফ্রেন্ড যখন অফিসের বস 😍"],
+  ["x5er5vn", "খানদানী ফকির 😂"],
+  ["x28m48p", "ভণ্ড বাবা 😂"],
+  ["x5ke7r3", "কমিটমেন্ট নাটক"],
+  ["x5afg2t", "জামাই পাগল 😂"],
+  ["x2h49he", "এলবিডব্লিউ নাটক"],
+  ["x52x6v0", "আরমান ভাই ফেঁসে গেছে 😂"],
+  ["x5vaa7h", "আমি কে নাটক"],
+  ["x612q52", "বড় ছেলে টেলিফিল্ম 🥺"],
+  ["x629ku9", "বডিগার্ড হোসেন 😂"],
+  ["x941jhk", "ব্রেক-আপ করতে চাই"],
+  ["x7zpb53", "লাভার্স ফুড ভ্যান"],
+  ["x2127nt", "বর্ষার দুই দিন"],
+  ["xc6rmi2", "মায়ের হাতের শেষ রান্না 🥺"],
+  ["x62lg9a", "বড় ছেলে ২ 🥺"],
+  ["x50mqkr", "এখনো এখানে প্রিয় রোদের গ্রহণ"],
 ].map(([id, caption]) => banglaReel(id, "বাংলা নাটক", caption));
 const WAAZ_REELS = [
-  ["H697i81Ay_Q", "আগুন, পানি, বাতাসের চেয়েও শক্তিশালী বনি আদম"],
-  ["qmwDGVBQDUI", "সূরা আল-ইনশিরাহ পাঠের উপকারিতা"],
-  ["ZX5ftmqjydA", "যে জুলুম করছে, ওই বিচার আল্লাহ করবে"],
-  ["NkZ7D2JA_e8", "তামাম দুনিয়া লাগবে না"],
-  ["UyJ1_w7amwY", "সমুদ্রের পানির মতো গুনাহও মাফ হবে 🤲"],
-  ["EGSiPwak0dw", "৮০ বছরের গুনাহ মাফের আমল"],
-  ["a834FdZXcgE", "মুক্তিযোদ্ধা ভাইদের জন্য দোয়া 🇧🇩"],
-  ["Vx6JuETU3oY", "যে নারী জান্নাতের কারণ হবে ❤️"],
-  ["dQVygKaFTUI", "কান্না থামবে না, উর্দু শের 😭"],
-  ["x7sbmpaAQD8", "চেহারার নূর কেন নষ্ট হয়?"],
-  ["j0P-oRqjo4c", "কোরআনের গুরুত্ব ও মর্যাদা"],
-  ["V4sysrV4VuE", "বাবার টাকা চুরি করলে কি হয়?"],
-  ["p688oX-8tpg", "২১বার আস্তাগফিরুল্লাহ ও দরুদ শরীফ"],
-  ["Rnfa9eGiR7A", "সত্তরটি কঠিন বিপদ থেকে বাঁচার আমল 🤲"],
-  ["Sm3imRwn4to", "নামাজ পরে, আগে ওয়াজ 🔥"],
-  ["wgVddwSdKY8", "কেয়ামতের দিন সবচেয়ে বেশি শাস্তি পাবে কারা? 😢"],
-  ["ScHJB8JTckQ", "চার মাসের বেশি স্ত্রী থেকে আলাদা থাকা যাবে না"],
-  ["29KCx_7h0Bw", "৪ শ্রেণীর মানুষের কবরের শাস্তি হবে না"],
+  ["xby4x1a", "ওয়াজ মাহফিল 🤲"],
+  ["x7uwpe2", "খাজা এনায়েতপুরের প্রেম, ওয়াজ মাহফিল 🤲"],
+  ["x8jos8p", "সুন্দর বয়ান 🤲"],
+  ["x6v66jf", "হাসবি রাব্বি গজল 🤲"],
+  ["x2ccueu", "লা ইলাহা ইল্লাল্লাহ নাশিদ 🤲"],
 ].map(([id, caption]) => banglaReel(id, "ওয়াজ মাহফিল", caption));
 const FUNNY_REELS = [
-  ["srhPuafCZd0", "ঠান্ডায় গোসল কর 😂"],
-  ["J_hmheW2MUM", "অসম্ভব পরীক্ষায় শিক্ষকের আজব কাণ্ড 😂"],
-  ["tDvDwn5_IRA", "স্বাধীন দেশের স্বাধীন ফকির 🚴💸"],
-  ["mAVFi0iqOxk", "মাঝরাতে ছেলের কথা শুনে বাবার মুখ 😂"],
-  ["QnnvabQRMqc", "পরীক্ষার আগে 'কিচ্ছু পড়ি নাই!' 😭📝"],
-  ["W0h29Y2w8jo", "বউ সোনার হার চাইল, তারপর... 😱🤣"],
-  ["22nWW_3tX2c", "বউ শপিংয়ে যাবে বলে ওষুধ নিয়ে হাজির 😱🤣"],
-  ["lr8KGBmhsIo", "বাবার টাকা শেষ, মায়ের ATM Card! 🤣"],
-  ["x55HRqKAjdg", "বাঘ তাড়াতে গিয়ে বিপদ! 😂🐅"],
-  ["XZOlKxZBzAY", "ভণ্ড বাবার কাছে গিয়ে এ কি হলো! 😱😂"],
-  ["7UUELJ5uDUQ", "Red Bull-এর দাম ৩০০ টাকা! 🤣😂"],
-  ["__7rWxYbIVw", "ফাহিমের নাম শুনে স্বামীর মাথায় হাত 😱"],
-  ["U61K15FIbwo", "কেল্টির মাছ ধরা! 😂"],
-  ["uywjL855g-0", "দোকানদারকে বোকা বানানোর টেকনিক! 🤓"],
-  ["k7j1pcqm-iY", "গাজরের বউ মূলা 😂"],
-  ["-pKf7E5vtlk", "কষ্টের নাটকের মজার মুহূর্ত 😭😂"],
-  ["-PABuhxyZDg", "বাংলা কমেডি ভিডিও 😂"],
-  ["IBNoTIq9gp0", "দুষ্ট শ্বশুর মিষ্টি জামাই ফানি মুহূর্ত! 😂"],
+  ["x50crgt", "বেয়াদব জামাই 😂"],
+  ["x3t8nzx", "মোশাররফ করিমের ফানি ভিডিও 😂"],
+  ["x7y73ps", "ফজার কৌতুক 😂"],
+  ["x4tzp7x", "চিটাগংয়ের মাইয়া 😂"],
+  ["x8j4r0d", "কুত্তা চোর 😂"],
+  ["x3si8ge", "জান কোরবান 😂"],
+  ["x47og6i", "নিউ হাতেম আলী 😂"],
+  ["x212ro3", "দাঁত নাটক 😂"],
+  ["x9tb07i", "বউ জামাই বয়রা 😂"],
 ].map(([id, caption]) => banglaReel(id, "বাংলা ফানি", caption));
 // Natok / waaz / funny ghuriye sajano, jeno prothom screen-ei
 // Facebook feed-er moto mixed mal ashe.
-const DIRECT_REELS = NATOK_REELS.flatMap((r, i) => [r, WAAZ_REELS[i], FUNNY_REELS[i]]);
+const DIRECT_REELS = [];
+for (let i = 0; i < Math.max(NATOK_REELS.length, WAAZ_REELS.length, FUNNY_REELS.length); i++) {
+  if (NATOK_REELS[i]) DIRECT_REELS.push(NATOK_REELS[i]);
+  if (WAAZ_REELS[i]) DIRECT_REELS.push(WAAZ_REELS[i]);
+  if (FUNNY_REELS[i]) DIRECT_REELS.push(FUNNY_REELS[i]);
+}
 let directCatalogDone = false;
 // One-time swap: branded-provider rows delete (player logo problem
 // shesh), direct catalog insert-or-ignore deterministic ID diye.
@@ -606,12 +589,12 @@ async function ensureDirectReelCatalog(env, { force = false } = {}) {
   if (directCatalogDone && !force) return { removed: 0, catalog: DIRECT_REELS.length, skipped: true };
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)").run();
   if (!force) {
-    const mark = await env.DB.prepare("SELECT value FROM app_meta WHERE key='reels_bangla_v115'").first();
+    const mark = await env.DB.prepare("SELECT value FROM app_meta WHERE key='reels_dailymotion_v116'").first();
     if (mark && mark.value === "1") { directCatalogDone = true; return { removed: 0, catalog: DIRECT_REELS.length, skipped: true }; }
   }
   const admin = await env.DB.prepare("SELECT id FROM users WHERE is_admin=1 ORDER BY created_at ASC LIMIT 1").first();
   if (!admin) return { removed: 0, catalog: DIRECT_REELS.length, skipped: true };
-  const stockSql = "(id LIKE 'direct-v110-%' OR id LIKE 'direct-v111-%' OR id LIKE 'bangla-v112-%' OR id LIKE 'bangla-v113-%' OR id LIKE 'trending-v114-%')";
+  const stockSql = "(id LIKE 'direct-v110-%' OR id LIKE 'direct-v111-%' OR id LIKE 'bangla-v112-%' OR id LIKE 'bangla-v113-%' OR id LIKE 'trending-v114-%' OR id LIKE 'bangla-v115-%')";
   const before = await env.DB.prepare(`SELECT COUNT(*) AS n FROM reels WHERE ${REEL_BRANDED_SQL} OR ${stockSql}`).first();
   await env.DB.prepare(`DELETE FROM reels WHERE ${REEL_BRANDED_SQL} OR ${stockSql}`).run();
   const t = now();
@@ -620,7 +603,7 @@ async function ensureDirectReelCatalog(env, { force = false } = {}) {
       env.DB.prepare("INSERT OR IGNORE INTO reels(id,embed_url,provider,creator_name,creator_profile_url,caption,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)")
         .bind(r.id, r.embedUrl, r.provider || "file", r.creatorName, "https://dnjbook.pages.dev/#/reels", r.caption, admin.id, t - (i + j) * 1000)));
   }
-  await env.DB.prepare("INSERT INTO app_meta(key,value) VALUES('reels_bangla_v115','1') ON CONFLICT(key) DO UPDATE SET value=excluded.value").run();
+  await env.DB.prepare("INSERT INTO app_meta(key,value) VALUES('reels_dailymotion_v116','1') ON CONFLICT(key) DO UPDATE SET value=excluded.value").run();
   directCatalogDone = true;
   return { removed: before ? before.n : 0, catalog: DIRECT_REELS.length, skipped: false };
 }
@@ -5077,7 +5060,7 @@ async function route(req, env, url, method, seg, ctx) {
   if (method === "POST" && seg.join("/") === "reels/repair") {
     if (!me.is_admin) return err(403, "Admin only");
     if (!(await rateLimit(env, `reelrepair:${me.id}`, 100, 3600, { memory: true }))) return err(429, "Refreshing too often, try later");
-    // v115 refresh: purano stock/branded row delete, Bangla catalog
+    // v116 refresh: purano stock/branded/YouTube row delete, catalog
     // missing thakle abar insert. Idempotent; user upload untouched.
     const out = await ensureDirectReelCatalog(env, { force: true });
     const totalRow = await db.prepare(`SELECT COUNT(*) AS n FROM reels WHERE ${REEL_VISIBLE_SQL}`).first();
@@ -5107,7 +5090,7 @@ async function route(req, env, url, method, seg, ctx) {
   if (seg[0] === "reels" && seg[1]) {
     const reel = await db.prepare("SELECT * FROM reels WHERE id=?").bind(seg[1]).first();
     if (!reel) return err(404, "Reel not found");
-    if (!["file", "direct", "peertube", "archive", "youtube"].includes(reel.provider) &&
+    if (!["file", "direct", "peertube", "archive", "dailymotion"].includes(reel.provider) &&
         !(method === "DELETE" && seg.length === 2 && me && me.is_admin))
       return err(404, "Reel not found");
     if (method === "DELETE" && seg.length === 2) {

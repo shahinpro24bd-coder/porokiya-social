@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 115;
+const APP_VERSION = 116;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -1351,7 +1351,7 @@ const fmtCount = (n) => n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M
 let reelsMuted = true, reelsSoundUnlocked = false;
 try { reelsMuted = localStorage.getItem("dnjbook-reels-muted") !== "0"; } catch {}
 const reelsEffectiveMuted = () => reelsMuted || !reelsSoundUnlocked;
-// v115 reels: catalog clip-er nijer sound-i bajbe; background music
+// v116 reels: catalog clip-er nijer sound-i bajbe; background music
 // EKTA shared DOM audio element-e baje (story music-er moto unlock
 // thake). Sound on + active catalog reel holei baje; mute/scroll/
 // hidden/route-leave-e sathe sathe bondho — ekbare ekta sound.
@@ -1398,7 +1398,7 @@ async function startReelMusic(card) {
   if (token !== reelMusicToken) return false;
   if (card.dataset.musicDirect && await attempt(card.dataset.musicDirect)) return true;
   if (token !== reelMusicToken) return false;
-  return attempt(card.dataset.music + "?v=115");
+  return attempt(card.dataset.music + "?v=116");
 }
 const reelUrl = () => location.origin + location.pathname + "#/reels";
 function creatorAvatarHtml(r) {
@@ -1415,10 +1415,10 @@ function reelPosterUrl(embedUrl) {
       const id = u.pathname.split("/").filter(Boolean).pop();
       if (id) return `https://archive.org/services/img/${encodeURIComponent(id)}`;
     }
-    if (u.hostname.includes("youtube")) {
+    if (u.hostname.includes("dailymotion")) {
       const id = u.pathname.split("/").filter(Boolean).pop();
-      if (/^[A-Za-z0-9_-]{11}$/.test(id || ""))
-        return `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+      if (/^x[a-z0-9]{5,10}$/.test(id || ""))
+        return `https://www.dailymotion.com/thumbnail/video/${id}`;
     }
   } catch {}
   return "";
@@ -1469,7 +1469,7 @@ function reelPlayerKind(embedUrl) {
   try {
     const u = new URL(embedUrl);
     const h = u.hostname;
-    if (h.includes("youtube")) return "yt";
+    if (h.includes("dailymotion")) return "dm";
     if (h === "archive.org" || h.endsWith(".archive.org")) return "arc";
     if (/^\/videos\/embed\//.test(u.pathname)) return "pt"; // federated instance player
   } catch {}
@@ -1479,18 +1479,11 @@ function reelAutoplaySrc(r) {
   const url = new URL(r.embedUrl);
   const kind = reelPlayerKind(r.embedUrl);
   const muted = reelsEffectiveMuted();
-  if (kind === "yt") {
-    const id = url.pathname.split("/").filter(Boolean).pop();
+  if (kind === "dm") {
     url.searchParams.set("autoplay", "1");
     url.searchParams.set("mute", muted ? "1" : "0");
-    url.searchParams.set("playsinline", "1");
-    url.searchParams.set("rel", "0");
-    url.searchParams.set("controls", "0");
-    url.searchParams.set("iv_load_policy", "3");
-    url.searchParams.set("fs", "0");
-    url.searchParams.set("disablekb", "1");
-    url.searchParams.set("loop", "1");
-    if (id) url.searchParams.set("playlist", id);
+    url.searchParams.set("queue-enable", "false");
+    url.searchParams.set("sharing-enable", "false");
   } else if (kind === "pt" || kind === "arc") {
     url.searchParams.set("autoplay", "1");
     url.searchParams.set("muted", muted ? "1" : "0");
@@ -1517,11 +1510,10 @@ function reelPreloadSrc(embedUrl) {
   const url = new URL(embedUrl);
   url.searchParams.set("autoplay", "0");
   url.searchParams.set("muted", "1");
-  if (reelPlayerKind(embedUrl) === "yt") {
+  if (reelPlayerKind(embedUrl) === "dm") {
     url.searchParams.set("mute", "1");
-    url.searchParams.set("controls", "0");
-    url.searchParams.set("playsinline", "1");
-    url.searchParams.set("rel", "0");
+    url.searchParams.set("queue-enable", "false");
+    url.searchParams.set("sharing-enable", "false");
   }
   return url.href;
 }
@@ -1533,7 +1525,7 @@ function loadReelPlayer(card, autoplay) {
       const f = box.querySelector("iframe");
       // Embeds only autoplay from their URL params, so a preloaded
       // (paused) embed must reload with autoplay params on activation.
-      if (f && ["yt", "pt", "arc"].includes(kind) && !/autoplay=1/.test(f.src)) reloadReelIframe(card);
+      if (f && ["dm", "pt", "arc"].includes(kind) && !/autoplay=1/.test(f.src)) reloadReelIframe(card);
       else playReel(card);
     }
     return;
@@ -1541,7 +1533,7 @@ function loadReelPlayer(card, autoplay) {
   const embedUrl = card.dataset.embed;
   // Unknown embeds are never preloaded: they cannot be reliably paused/muted.
   if (!autoplay && card.dataset.kind !== "video" &&
-      !["yt", "pt", "arc"].includes(reelPlayerKind(embedUrl))) return;
+      !["dm", "pt", "arc"].includes(reelPlayerKind(embedUrl))) return;
   const spinner = card.querySelector(".reel-spinner");
   if (spinner && autoplay) spinner.hidden = false;
   const ready = () => { card.classList.add("ready"); if (spinner) spinner.hidden = true; };
@@ -1574,7 +1566,7 @@ function loadReelPlayer(card, autoplay) {
       // Sound-on autoplay blocked (paused poster): reload muted so it
       // still auto-plays, and show the Sound pill. Never click-to-play
       // when muted autoplay is possible.
-      if (!reelsEffectiveMuted() && ["yt", "pt", "arc"].includes(reelPlayerKind(embedUrl))) {
+      if (!reelsEffectiveMuted() && ["dm", "pt", "arc"].includes(reelPlayerKind(embedUrl))) {
         delete card.dataset.playing;
         setTimeout(() => {
           if (card.classList.contains("active") && !document.hidden && !card.dataset.playing) {
@@ -1634,12 +1626,9 @@ window.addEventListener("message", (e) => {
   if (d.event === "volumechange" && d.data && d.data.volume > 0) active.dataset.soundConfirmed = "1";
 });
 function sendPlayCommands(card) {
-  // Direct files are controlled natively in playReel(). Official
-  // short player: JS API diye play + mute/unmute, player intact.
-  if (reelPlayerKind(card.dataset.embed) !== "yt") return;
-  const cmd = (func) => postToPlayer(card, JSON.stringify({ event: "command", func, args: [] }));
-  cmd(reelsEffectiveMuted() ? "mute" : "unMute");
-  cmd("playVideo");
+  // Direct files are controlled natively in playReel(). Embed
+  // autoplay/mute URL param diyei chole; sound toggle-e player
+  // reload hoy (applyReelSound), player intact thake.
 }
 function playReel(card) {
   if (!card.classList.contains("active") || document.hidden) return;
@@ -1679,7 +1668,7 @@ function syncReelSoundUI() {
     // can reload with sound-on params). Unknown embeds stay uncovered
     // so a tap reaches their player directly.
     const controllable = card.dataset.kind === "video" ||
-      ["yt", "pt", "arc"].includes(reelPlayerKind(card.dataset.embed));
+      ["dm", "pt", "arc"].includes(reelPlayerKind(card.dataset.embed));
     if (tap) tap.hidden = !(controllable && card.classList.contains("active") &&
       (reelsEffectiveMuted() || card.classList.contains("blocked")));
   });
@@ -1688,7 +1677,7 @@ function applyReelSound(card) {
   const v = card.querySelector("video");
   if (v) { playReel(card); return; }
   const kind = reelPlayerKind(card.dataset.embed);
-  if (["yt", "pt", "arc"].includes(kind) && card.querySelector("iframe")) {
+  if (["dm", "pt", "arc"].includes(kind) && card.querySelector("iframe")) {
     // No sound API: reload the player with the new muted param so the
     // sound tap actually unmutes (restarts that reel).
     reloadReelIframe(card);
@@ -2433,16 +2422,11 @@ function homeInlineCard(r) {
 function homeMutedSrc(r) {
   const url = new URL(r.embedUrl);
   const kind = reelPlayerKind(r.embedUrl);
-  if (kind === "yt") {
-    const id = url.pathname.split("/").filter(Boolean).pop();
+  if (kind === "dm") {
     url.searchParams.set("autoplay", "1");
     url.searchParams.set("mute", "1");
-    url.searchParams.set("playsinline", "1");
-    url.searchParams.set("rel", "0");
-    url.searchParams.set("controls", "0");
-    url.searchParams.set("iv_load_policy", "3");
-    url.searchParams.set("loop", "1");
-    if (id) url.searchParams.set("playlist", id);
+    url.searchParams.set("queue-enable", "false");
+    url.searchParams.set("sharing-enable", "false");
   } else if (kind === "pt" || kind === "arc") {
     url.searchParams.set("autoplay", "1");
     url.searchParams.set("muted", "1");
@@ -2468,7 +2452,7 @@ function activateHomeReel(card) {
   const kind = reelPlayerKind(card.dataset.embed);
   // Only players we can guarantee muted autoplay inline; others keep the
   // poster + tap-to-open-Reels (their tap plays with sound there).
-  if (card.dataset.kind !== "video" && !["yt", "pt", "arc"].includes(kind)) return;
+  if (card.dataset.kind !== "video" && !["dm", "pt", "arc"].includes(kind)) return;
   stopHomeReels(card);
   const box = card.querySelector(".home-video-player");
   if (!box.firstElementChild) {

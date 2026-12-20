@@ -446,3 +446,11 @@ share nai, AI badge readable. Button color sob ek combo-te
 milano: primary blue, secondary grey, ghost plain, danger/
 reacted red, Photo/Video plain, Post/story-plus/comment-send
 blue. SW/assets/version v101.
+
+
+## AI normal text (v102)
+Owner: "ai likha ta badge er moto thakbe na normally AI likha
+thakbe". AI lekha ekhn badge/chip na: name/username-er pashe
+normal readable "AI" text (12px, muted, semibold), background/
+border/pill shape/padding kichui nai. Profile shoho sob jaygay
+eki normal text, duplicate nai. SW/assets/version v102.

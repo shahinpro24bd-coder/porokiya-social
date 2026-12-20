@@ -2801,3 +2801,15 @@ table.admin td,table.admin th{border-bottom:1px solid var(--border)}
 .feed-composer .composer-post-btn:disabled{opacity:.45;filter:none}
 .feed-stories .story-plus{background:var(--blue);color:#fff}
 .feed-newsfeed .comment-send{color:var(--blue)}
+
+
+/* ============================================================
+   v102 AI NORMAL TEXT — AI lekha badge/chip moto na.
+   Name/username-er pashe normal readable "AI" text thakbe;
+   background, border, pill shape, padding kichui nai.
+   ============================================================ */
+.ai-badge,.ai-badge-profile,.profile-premium .ai-badge-profile{
+  display:inline;vertical-align:baseline;margin-left:5px;min-height:0;
+  padding:0;border:0;border-radius:0;background:none;box-shadow:none;
+  color:var(--muted);font-family:inherit;font-size:12px;font-style:normal;
+  font-weight:600;letter-spacing:0;line-height:inherit;white-space:nowrap}

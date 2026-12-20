@@ -1983,3 +1983,82 @@ img{max-width:100%}
 .chatbox.messenger .chat-delete-btn{width:44px;height:44px;color:var(--red,#e41e3f);
   background:var(--red-bg,rgba(228,30,63,.08))}
 .msg-act-btn{min-width:36px;min-height:36px;opacity:1}
+
+/* v98 personal profile premium: shudhu profile page, baki UI ager motoi */
+.profile-premium{position:relative;margin-bottom:22px}
+.profile-premium .cover{height:296px;border-radius:34px;
+  box-shadow:0 28px 64px rgba(11,31,58,.26),inset 0 1px 0 rgba(255,255,255,.35)}
+.profile-premium .cover-shade{background:
+  radial-gradient(560px 260px at 12% -10%,rgba(255,255,255,.28),transparent 62%),
+  radial-gradient(520px 300px at 96% 116%,rgba(249,115,22,.34),transparent 64%),
+  linear-gradient(180deg,rgba(4,18,38,.02) 38%,rgba(4,18,38,.46))}
+.profile-premium .profile-card{margin:-74px 22px 0;padding:28px;border-radius:32px;
+  background:linear-gradient(160deg,var(--surface-glass),var(--surface) 58%);
+  border:1px solid var(--border);
+  box-shadow:0 30px 70px rgba(11,31,58,.20),0 4px 18px rgba(11,31,58,.08),inset 0 1px 0 var(--hairline);
+  backdrop-filter:blur(20px) saturate(1.55);-webkit-backdrop-filter:blur(20px) saturate(1.55)}
+.profile-premium .profile-head{gap:24px;align-items:center}
+.profile-premium .profile-ava-wrap{padding:4px;
+  background:conic-gradient(from 210deg,var(--blue),var(--sky),var(--orange),#ec4899,var(--blue));
+  box-shadow:0 24px 48px rgba(11,31,58,.30),0 0 0 6px rgba(24,119,242,.10)}
+.profile-premium .profile-ava-wrap .avatar.lg{width:132px;height:132px;font-size:52px;border:5px solid var(--surface)}
+.profile-premium .profile-head h1{font-size:38px;font-weight:850;letter-spacing:-.035em;line-height:1.06}
+.profile-premium .ai-badge-profile{font-size:10px;font-weight:800;vertical-align:middle;
+  display:inline-flex;align-items:center;margin-left:9px;padding:3px 8px;border-radius:999px;
+  color:var(--blue);background:rgba(24,119,242,.12);border:1px solid rgba(24,119,242,.24)}
+.profile-premium .profile-handle{font-size:15.5px;margin-top:7px}
+.profile-premium .profile-bio{font-size:16.5px;line-height:1.6;margin-top:13px}
+.profile-premium .meta-chips{margin-top:16px}
+.profile-premium .meta-chip{padding:8px 13px;background:var(--surface-glass);
+  box-shadow:inset 0 1px 0 var(--hairline),0 4px 12px rgba(11,31,58,.05)}
+.profile-premium .stat-row{grid-template-columns:repeat(5,1fr);gap:10px;margin-top:24px}
+.profile-premium .stat{padding:16px 6px;border-radius:20px;border:1px solid var(--border);
+  background:linear-gradient(165deg,var(--surface),var(--surface-2));
+  box-shadow:inset 0 1px 0 var(--hairline),0 8px 20px rgba(11,31,58,.06)}
+.profile-premium .stat:hover{transform:translateY(-3px);border-color:rgba(24,119,242,.35);
+  box-shadow:0 14px 28px rgba(24,119,242,.16),inset 0 1px 0 var(--hairline)}
+.profile-premium .stat b{font-size:23px;font-weight:850;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.profile-premium .stat span{font-size:12.5px;font-weight:700}
+.profile-premium .friends-strip{margin-top:14px;padding:14px 16px;border-radius:20px;
+  background:linear-gradient(120deg,rgba(24,119,242,.08),rgba(249,115,22,.07));
+  box-shadow:inset 0 1px 0 var(--hairline)}
+.profile-premium .profile-actions{gap:12px;margin-top:20px}
+.profile-premium .profile-actions .btn{min-height:54px;border-radius:18px;font-size:15.5px}
+.profile-premium .profile-actions .btn.gray{border:1px solid var(--border);
+  box-shadow:inset 0 1px 0 var(--hairline),0 6px 16px rgba(11,31,58,.06)}
+.profile-premium-seg{margin-top:4px;padding:6px;background:var(--surface-glass);
+  box-shadow:var(--shadow-sm),inset 0 1px 0 var(--hairline);
+  backdrop-filter:blur(16px) saturate(1.45);-webkit-backdrop-filter:blur(16px) saturate(1.45)}
+.profile-premium-seg::before{top:6px;bottom:6px;left:6px;width:calc((100% - 12px)/var(--seg-n,3));
+  background:var(--grad);box-shadow:0 10px 24px rgba(24,119,242,.34),inset 0 1px 0 rgba(255,255,255,.32)}
+.profile-premium-seg button{min-height:50px;font-size:15px}
+.profile-premium-seg button.active{color:#fff}
+#profile-sub .photo-grid-card,#profile-sub .profile-videos-card,#profile-sub .about-card{
+  border-radius:28px;box-shadow:var(--shadow),inset 0 1px 0 var(--hairline)}
+#profile-sub .photo-grid{gap:9px;border-radius:20px}
+#profile-sub .photo-cell{border-radius:14px}
+#profile-sub .about-ic{border-radius:17px;box-shadow:inset 0 1px 0 var(--hairline)}
+@media(max-width:900px){
+  .profile-premium .cover{height:232px;border-radius:28px}
+  .profile-premium .profile-card{margin:-58px 10px 0;padding:22px 18px;border-radius:27px}
+  .profile-premium .profile-ava-wrap .avatar.lg{width:108px;height:108px;font-size:42px}
+  .profile-premium .profile-head{gap:17px}
+  .profile-premium .profile-head h1{font-size:30px}
+  .profile-premium .stat{gap:6px;padding:13px 2px;border-radius:16px}
+  .profile-premium .stat-row{gap:6px}
+  .profile-premium .stat b{font-size:18px}
+  .profile-premium .stat span{font-size:11px}
+  .profile-premium .profile-actions .btn{min-width:104px;min-height:52px}
+}
+@media(max-width:430px){
+  .profile-premium .cover{height:208px}
+  .profile-premium .profile-card{margin:-50px 6px 0;padding:20px 16px}
+  .profile-premium .profile-head{flex-direction:column;align-items:flex-start;gap:14px}
+  .profile-premium .profile-head h1{font-size:29px}
+  .profile-premium .profile-actions .btn{flex:1 1 42%}
+  .profile-premium .profile-actions .profile-main-btn{flex:1 1 100%}
+  .profile-premium-seg button{padding:10px 4px;font-size:14px}
+}
+@media(prefers-reduced-motion:reduce){
+  .profile-premium,.profile-premium .stat,.profile-premium-seg::before{animation:none;transition:none}
+}

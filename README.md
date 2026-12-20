@@ -385,3 +385,13 @@ queue auto-retry (message screen-e thake), poll-e is_read sudhu
 sotti unread thakle, chat route-e background seed bondho, schema
 heal sob route-e 3s fail-open, inbox list 100. Gali/emotion/rag/
 seen/block/prem/attitude training ager motoi. SW/assets v97.
+
+## Personal profile premium (v98)
+Owner: "personal profile Ui ta premium kro". Shudhu profile page
+premium polish, baki UI ager motoi: boro cover (296px) rich shade,
+glass profile card overlap, avatar gradient ring boro, name 38px,
+AI badge profile-e readable 10px chip, meta chip glass, 5-stat
+glass row (Friends/Followers/Following/Posts/Videos ek line-e),
+friends strip tint, action button 54px, profile tab gradient pill
+active, photo/about/videos card radius polish. Mobile-eo compact
+premium (cover 208-232, avatar 108, stat 5-col). SW/assets v98.

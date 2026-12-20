@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 97;
+const APP_VERSION = 98;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -2846,7 +2846,7 @@ async function viewProfile(view, username) {
     </div>` : "";
   const subTabs = rel.isMe ? ["posts", "videos", "about", "settings"] : ["posts", "videos", "about"];
   const subLabel = { posts: "Posts", videos: "Videos", about: "About", settings: "Settings" };
-  view.innerHTML = `<div class="profile-hero">
+  view.innerHTML = `<div class="profile-hero profile-premium">
       <div class="cover${u.coverPhotoId || u.coverUrl ? " has-photo" : ""}"${coverStyle} ${u.coverPhotoId ? `data-cover-view role="button" aria-label="See cover photo"` : ""}><span class="cover-shade"></span>
         ${rel.isMe ? `<button type="button" class="edit-cover-btn" data-edit-cover aria-label="Edit cover photo">${icon("camera")}<span>Edit cover photo</span></button>` : ""}
       </div>
@@ -2880,7 +2880,7 @@ async function viewProfile(view, username) {
         <div class="row profile-actions">${actions}</div>
       </div>
     </div>
-    <div class="seg profile-seg" role="tablist" aria-label="Profile sections">
+    <div class="seg profile-seg profile-premium-seg" role="tablist" aria-label="Profile sections">
       ${subTabs.map((t, i) => `<button role="tab" data-sub="${t}" class="${i === 0 ? "active" : ""}" aria-selected="${i === 0}">${subLabel[t]}</button>`).join("")}
     </div>
     <div id="profile-sub"></div>`;

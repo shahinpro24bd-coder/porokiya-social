@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 100;
+const APP_VERSION = 101;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -215,11 +215,6 @@ function paintSeg(scope) {
 const hueOf = (u) => { let h = 0; for (const c of (u.username || u.displayName || "?")) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
 
 /* ---------- post presentation helpers ---------- */
-const GRAD_POSTS = ["grad-blue", "grad-purple", "grad-orange", "grad-teal", "grad-pink"];
-function gradVariant(id) {
-  let h = 0; for (const c of String(id || "")) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return GRAD_POSTS[h % GRAD_POSTS.length];
-}
 function linkify(text) {
   return esc(text).replace(/https?:\/\/[^\s<]+/g, (m) => {
     const trail = m.match(/[).,!?;:]+$/)?.[0] || "";
@@ -858,13 +853,15 @@ function postCard(p) {
   const total = p.reactionCount ?? p.likeCount ?? 0;
   const my = p.myReaction || (p.likedByMe ? "like" : null);
   const body = (p.body || "").trim();
-  const gradPost = body && !p.photoId && !p.photoUrl && body.length <= 120;
-  const gradSize = body.length <= 42 ? "grad-xl" : body.length <= 80 ? "grad-lg" : "grad-md";
+  // v101 status post: text-only hole boro rongin box na — clean plain
+  // status text (chhoto status ektu boro, lomba status normal size).
+  const textPost = !!(body && !p.photoId && !p.photoUrl);
+  const statusSize = body.length <= 80 ? " status-short" : "";
   const menuItems = (mine || me.isAdmin)
     ? `<button type="button" role="menuitem" data-act="copy-link">${icon("link")}<span>Copy link</span></button>
        <button type="button" role="menuitem" class="danger-item" data-act="delete-post">${icon("trash")}<span>Delete post</span></button>`
     : `<button type="button" role="menuitem" data-act="copy-link">${icon("link")}<span>Copy link</span></button>`;
-  return `<article class="card post" data-post="${p.id}" data-my-reaction="${my || ""}" data-reactions='${JSON.stringify(counts)}'>
+  return `<article class="card post${textPost ? " text-post" : ""}" data-post="${p.id}" data-my-reaction="${my || ""}" data-reactions='${JSON.stringify(counts)}'>
     <div class="post-head">
       <span class="post-ava" onclick="location.hash='${profileLink(p.author)}'">${avatarHtml(p.author)}</span>
       <div class="who"><div class="name" onclick="location.hash='${profileLink(p.author)}'">${esc(p.author.displayName)}${aiBadge(p.author)}</div>
@@ -874,9 +871,7 @@ function postCard(p) {
         <div class="post-menu" role="menu" aria-label="Post options" hidden>${menuItems}</div>
       </div>
     </div>
-    ${body ? (gradPost
-      ? `<div class="post-grad ${gradVariant(p.id)} ${gradSize}"><p>${linkify(body)}</p></div>`
-      : `<div class="post-body">${linkify(body)}</div>`) : ""}
+    ${body ? `<div class="post-body${textPost ? " post-status" + statusSize : ""}">${linkify(body)}</div>` : ""}
     ${p.photoId ? postPhotoHtml(p) : p.photoUrl ? `<div class="post-photo-wrap square ai-post-photo"><img class="post-photo loaded" src="${esc(p.photoUrl)}" alt="Post photo" loading="lazy" decoding="async" fetchpriority="low" onerror="this.closest('.ai-post-photo').remove()"></div>` : ""}
     <div class="post-stats">
       <span class="stats-left" data-reactstats>${reactionStatsHtml(counts, total)}</span>
@@ -2632,7 +2627,7 @@ async function viewFeed(view) {
     const row = document.getElementById("stories");
     if (!row) return;
     row.insertAdjacentHTML("beforeend",
-      users.slice(0, 12).map((u) => `
+      users.slice(0, 6).map((u) => `
       <div class="story" onclick="location.hash='${profileLink(u)}'" title="${esc(u.displayName)}"
         style="--sh:${hueOf(u)}">
         <span class="story-media">${u.avatarPhotoId ? `<img src="${photoUrl(u.avatarPhotoId)}" alt="" loading="lazy" decoding="async">` : u.avatarUrl ? `<img src="${esc(u.avatarUrl)}" alt="" loading="lazy">` : `<span class="story-initial">${esc(u.displayName.trim()[0] || "?").toUpperCase()}</span>`}</span>

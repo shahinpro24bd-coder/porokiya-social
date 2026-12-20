@@ -786,8 +786,8 @@ check("cache: shell no-cache, versioned code immutable + SW v89/assets v89",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v100") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=100"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v101") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=101"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -2193,7 +2193,7 @@ check("v86 boot splash in index: logo/spinner/watchdog reload, never blank", (()
   const idx = readFileSync(root + "public/index.html", "utf8");
   return idx.includes('id="boot-splash"') && idx.includes("boot-spin") &&
     idx.includes("__dnjBootTimer") && idx.includes('id="boot-reload"') &&
-    idx.includes("styles.css?v=100") && idx.includes("config.js?v=100");
+    idx.includes("styles.css?v=101") && idx.includes("config.js?v=101");
 })());
 check("v86 api timeout + me retry + booted flag on first paint", (() => {
   return appJs.includes("AbortController") && appJs.includes("timeoutMs = 15000") &&
@@ -2207,8 +2207,8 @@ check("v86 guest reels: retry, error+Retry, No videos only on true empty", (() =
 })());
 check("v86 SW resilient install + navigation falls back to cached shell", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
-  return sw.includes("dnjbook-shell-v100") && sw.includes("Promise.allSettled") &&
-    sw.includes('caches.match("/index.html")') && sw.includes("/app.js?v=100");
+  return sw.includes("dnjbook-shell-v101") && sw.includes("Promise.allSettled") &&
+    sw.includes('caches.match("/index.html")') && sw.includes("/app.js?v=101");
 })());
 check("v86 server cold-start: parallel PRAGMA, marker stays 85 (no full reseed)", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
@@ -2224,11 +2224,11 @@ check("v87 slow-net adapt: connection detect, poll/limit scale down", (() => {
     appJs.includes("pollMs(10000, 25000)") && appJs.includes("pollMs(2500, 5000)") &&
     appJs.includes("pageLimit(20, 8)") && appJs.includes("pageLimit(12, 6)");
 })());
-check("v87 SW photo+image runtime cache, shell v100", (() => {
+check("v87 SW photo+image runtime cache, shell v101", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
   return sw.includes("dnjbook-img-v90") && sw.includes('url.pathname.startsWith("/api/photo/")') &&
     sw.includes('e.request.destination === "image"') && sw.includes("trimImgCache") &&
-    sw.includes("/app.js?v=100") && sw.includes("/styles.css?v=100");
+    sw.includes("/app.js?v=101") && sw.includes("/styles.css?v=101");
 })());
 check("v87 cached feed instant paint + save", (() =>
   appJs.includes("dnjbook-feed-cache") && appJs.includes("cached.userId === me.id"))());
@@ -2243,7 +2243,7 @@ check("v87 lazy images + smaller avatar/photo on slow net", (() =>
 check("v87 preload + headers long-cache static", (() => {
   const idx = readFileSync(root + "public/index.html", "utf8");
   const hdrs = readFileSync(root + "public/_headers", "utf8");
-  return idx.includes('rel="preload" href="/app.js?v=100"') &&
+  return idx.includes('rel="preload" href="/app.js?v=101"') &&
     hdrs.includes("/icons/*") && hdrs.includes("max-age=604800");
 })());
 r = await call("GET", "/api/me?lite=1", { cookie: shahinCookie });
@@ -2295,9 +2295,9 @@ check("v88 daily posts: mundane FB style, motivational poster na",
   !v88daily.some((b) => /পরিশ্রম কখনো|ছোট ছোট খুশি|নিজের যত্ন নাও|ধৈর্য ধরো|তোমরা কী বলো\?$/.test(b)) &&
   new Set(v88daily).size >= 15,
   JSON.stringify(v88daily.slice(0, 5)));
-check("v89 guards: SW/assets v100 + comment version v88 (no replace flood) + audit rule",
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v100") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=100") &&
+check("v89 guards: SW/assets v101 + comment version v88 (no replace flood) + audit rule",
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v101") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=101") &&
   readFileSync(root + "functions/_lib/app.js", "utf8").includes('AI_COMMENT_VERSION = "v88"') &&
   readFileSync(root + "README.md", "utf8").includes("Human audit (v88)"));
 
@@ -2346,21 +2346,21 @@ check("v89 budget reported in activity response",
 check("v91 force update: SW skipWaiting/claim/postMessage + version.json", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
   const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
-  return sw.includes("const VERSION = 100") && sw.includes("self.skipWaiting()") &&
+  return sw.includes("const VERSION = 101") && sw.includes("self.skipWaiting()") &&
     sw.includes("self.clients.claim()") && sw.includes('"dnjbook-update"') &&
     sw.includes('e.data.type === "SKIP_WAITING"') &&
-    sw.includes('cache: "reload"') && ver.version === 100;
+    sw.includes('cache: "reload"') && ver.version === 101;
 })());
 check("v91 force update: inline version check + cache-bust reload guard", (() => {
   const idx = readFileSync(root + "public/index.html", "utf8");
-  return idx.includes("window.__dnjVersion=100") &&
+  return idx.includes("window.__dnjVersion=101") &&
     idx.includes('fetch("/version.json?ts="') && idx.includes('cache:"no-store"') &&
     idx.includes("dnjbook-force-") && idx.includes('location.replace("/?v="') &&
     idx.includes('updateViaCache:"none"') &&
-    idx.indexOf("__dnjVersion") < idx.indexOf('<script src="/app.js?v=100">');
+    idx.indexOf("__dnjVersion") < idx.indexOf('<script src="/app.js?v=101">');
 })());
 check("v91 force update: app.js updateViaCache none + periodic version check", (() =>
-  appJs.includes("const APP_VERSION = 100") &&
+  appJs.includes("const APP_VERSION = 101") &&
   appJs.includes('register("/sw.js", { updateViaCache: "none" })') &&
   appJs.includes("updatefound") && appJs.includes('postMessage({ type: "SKIP_WAITING" })') &&
   appJs.includes("Number(d.version) > APP_VERSION"))());
@@ -2404,14 +2404,14 @@ check("v92 guards: fail-open rate limit + stateless session + auth retry x3", ((
 }
 
 // --- v93: standard UI, cartoon na (reference image match) ---
-check("v98 guards: SW/assets/version 100", (() => {
+check("v98 guards: SW/assets/version 101", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
   const idx = readFileSync(root + "public/index.html", "utf8");
   const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
-  return sw.includes("const VERSION = 100") && sw.includes("dnjbook-shell-v100") &&
-    sw.includes("/styles.css?v=100") && sw.includes("/app.js?v=100") &&
-    idx.includes("window.__dnjVersion=100") && idx.includes("styles.css?v=100") &&
-    appJs.includes("const APP_VERSION = 100") && ver.version === 100;
+  return sw.includes("const VERSION = 101") && sw.includes("dnjbook-shell-v101") &&
+    sw.includes("/styles.css?v=101") && sw.includes("/app.js?v=101") &&
+    idx.includes("window.__dnjVersion=101") && idx.includes("styles.css?v=101") &&
+    appJs.includes("const APP_VERSION = 101") && ver.version === 101;
 })());
 
 // --- v95: ager UI back (owner: "Ager Ui back an") ---
@@ -2509,23 +2509,23 @@ check("v97 guards: ek batch write + idempotent retry + poll write churn nai", ((
     JSON.stringify([photo97.status, photo97.data.error, photo97.data.aiReply?.body]));
 }
 // --- v98: personal profile premium, baki UI same ---
-check("v98 profile premium scoped + SW/assets/version 100", (() => {
+check("v98 profile premium scoped + SW/assets/version 101", (() => {
   const css = readFileSync(root + "public/styles.css", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
   const idx = readFileSync(root + "public/index.html", "utf8");
   const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
   return appJs.includes("profile-hero profile-premium") &&
-    appJs.includes("profile-premium-seg") && appJs.includes("const APP_VERSION = 100") &&
+    appJs.includes("profile-premium-seg") && appJs.includes("const APP_VERSION = 101") &&
     css.includes(".profile-premium .cover{height:296px") &&
     css.includes(".profile-premium .stat-row{grid-template-columns:repeat(5,1fr)") &&
     css.includes(".profile-premium .ai-badge-profile{font-size:10px") &&
     css.includes(".profile-premium-seg button.active{color:#fff}") &&
-    sw.includes("const VERSION = 100") && sw.includes("dnjbook-shell-v100") &&
-    sw.includes("/styles.css?v=100") && idx.includes("/app.js?v=100") &&
-    idx.includes("window.__dnjVersion=100") && ver.version === 100;
+    sw.includes("const VERSION = 101") && sw.includes("dnjbook-shell-v101") &&
+    sw.includes("/styles.css?v=101") && idx.includes("/app.js?v=101") &&
+    idx.includes("window.__dnjVersion=101") && ver.version === 101;
 })());
 // --- v99: whole UI decent photo-first (inspired style, no brand) ---
-check("v99 whole UI decent + readable AI badge + no share + SW/assets/version 100", (() => {
+check("v99 whole UI decent + readable AI badge + no share + SW/assets/version 101", (() => {
   const css = readFileSync(root + "public/styles.css", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
   const idx = readFileSync(root + "public/index.html", "utf8");
@@ -2555,14 +2555,14 @@ check("v99 whole UI decent + readable AI badge + no share + SW/assets/version 10
     !layer.includes("Instagram") && !appJs.includes(">Instagram<") &&
     !appJs.includes("data-share") && !appJs.includes('data-act="share"') &&
     !appJs.includes("navigator.share") && !appJs.includes('icon("share")') &&
-    appJs.includes("const APP_VERSION = 100") &&
-    sw.includes("const VERSION = 100") && sw.includes("dnjbook-shell-v100") &&
-    sw.includes("/styles.css?v=100") && sw.includes("/app.js?v=100") &&
-    idx.includes("window.__dnjVersion=100") && idx.includes("styles.css?v=100") &&
-    idx.includes("app.js?v=100") && ver.version === 100;
+    appJs.includes("const APP_VERSION = 101") &&
+    sw.includes("const VERSION = 101") && sw.includes("dnjbook-shell-v101") &&
+    sw.includes("/styles.css?v=101") && sw.includes("/app.js?v=101") &&
+    idx.includes("window.__dnjVersion=101") && idx.includes("styles.css?v=101") &&
+    idx.includes("app.js?v=101") && ver.version === 101;
 })());
 // --- v100: newsfeed photo-first, no reels shelf, inline video post ---
-check("v100 newsfeed: stories circle + full-width post + no shelf + inline video + SW/assets/version 100", (() => {
+check("v100 newsfeed: stories circle + full-width post + no shelf + inline video + SW/assets/version 101", (() => {
   const css = readFileSync(root + "public/styles.css", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
   const idx = readFileSync(root + "public/index.html", "utf8");
@@ -2587,11 +2587,47 @@ check("v100 newsfeed: stories circle + full-width post + no shelf + inline video
     appJs.includes('class="card post home-video-post"') &&
     appJs.includes("(homeInlineIdx + 1) * 4") &&
     !appJs.includes("data-share") && !appJs.includes('icon("share")') &&
-    appJs.includes("const APP_VERSION = 100") &&
-    sw.includes("const VERSION = 100") && sw.includes("dnjbook-shell-v100") &&
-    sw.includes("/styles.css?v=100") && sw.includes("/app.js?v=100") &&
-    idx.includes("window.__dnjVersion=100") && idx.includes("styles.css?v=100") &&
-    idx.includes("app.js?v=100") && ver.version === 100;
+    appJs.includes("const APP_VERSION = 101") &&
+    sw.includes("const VERSION = 101") && sw.includes("dnjbook-shell-v101") &&
+    sw.includes("/styles.css?v=101") && sw.includes("/app.js?v=101") &&
+    idx.includes("window.__dnjVersion=101") && idx.includes("styles.css?v=101") &&
+    idx.includes("app.js?v=101") && ver.version === 101;
+})());
+
+// --- v101: stories kom + status post clean, color combo same ---
+check("v101 newsfeed: stories 6ta chhoto + status plain text + label action + SW/assets/version 101", (() => {
+  const css = readFileSync(root + "public/styles.css", "utf8");
+  const sw = readFileSync(root + "public/sw.js", "utf8");
+  const idx = readFileSync(root + "public/index.html", "utf8");
+  const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
+  const layer = css.slice(css.indexOf("v101 NEWSFEED STATUS"));
+  return appJs.includes("users.slice(0, 6)") && !appJs.includes("users.slice(0, 12)") &&
+    layer.includes(".feed-stories .story{width:62px;height:86px}") &&
+    layer.includes(".feed-stories .story-media{width:54px;height:54px") &&
+    layer.includes(".feed-stories .sname{margin-top:5px;font-size:11px}") &&
+    appJs.includes("const textPost = !!(body && !p.photoId && !p.photoUrl)") &&
+    appJs.includes('" post-status" + statusSize') &&
+    appJs.includes('textPost ? " text-post" : ""') &&
+    !appJs.includes("post-grad") && !appJs.includes("gradVariant") &&
+    layer.includes(".post.text-post .post-status{") &&
+    layer.includes("background:none") && layer.includes("font-size:15px") &&
+    layer.includes(".post.text-post .post-status.status-short{font-size:19px") &&
+    layer.includes(".feed-newsfeed .post.text-post .post-actions{") &&
+    layer.includes("border-top:1px solid var(--hairline)") &&
+    layer.includes(".feed-newsfeed .post.text-post .react-btn>span:not(.react-emoji){display:inline}") &&
+    css.includes("--grad:linear-gradient(45deg,#feda75,#fa7e1e,#d62976,#962fbf,#4f5bd5)") &&
+    layer.includes(".btn{background:var(--blue);color:#fff") &&
+    layer.includes(".btn.gray{background:var(--surface-2);color:var(--text)}") &&
+    layer.includes(".btn.danger{background:var(--red);color:#fff}") &&
+    layer.includes(".feed-composer .composer-post-btn{background:var(--blue);color:#fff}") &&
+    layer.includes(".feed-composer .composer-photo-btn svg") &&
+    layer.includes(".feed-stories .story-plus{background:var(--blue);color:#fff}") &&
+    !layer.includes("Instagram") && !appJs.includes("data-share") &&
+    appJs.includes("const APP_VERSION = 101") &&
+    sw.includes("const VERSION = 101") && sw.includes("dnjbook-shell-v101") &&
+    sw.includes("/styles.css?v=101") && sw.includes("/app.js?v=101") &&
+    idx.includes("window.__dnjVersion=101") && idx.includes("styles.css?v=101") &&
+    idx.includes("app.js?v=101") && ver.version === 101;
 })());
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

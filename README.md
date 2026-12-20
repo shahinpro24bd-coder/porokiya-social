@@ -428,3 +428,21 @@ tai: white/black surface, #0095f6 blue, gradient ring
 #feda75>#fa7e1e>#d62976>#962fbf>#4f5bd5, #ff3040 red. Interface-e
 onno platform-er name/icon nai, share nai, AI badge readable.
 SW/assets/version v100.
+
+## Newsfeed status kom + clean status post (v101)
+Owner: "newsfeed e status komay dew, R status dilew twitter /
+facebook style e post hobe" + "Color combo Instagram same".
+Stories row komano hoise: age Create story + 12ta 66px circle,
+ekhn Create story + 6ta 54px circle (name 11px, plus chhoto) —
+newsfeed-e post age chokhe pore. Status (text-only) post-e boro
+rongin gradient box puropuri bad: clean plain text, chhoto
+status (80 character porjonto) 19px medium, lomba status 15px
+normal, background/box nai. Feed-e status post-er action row
+Like/Comment label shoho soman vag kora, hairline diye alada.
+Photo/video post ager motoi full-width. Color combo v99/v100-er
+tai same: white/black surface, #0095f6 blue, gradient story
+ring, #ff3040 red. Interface-e onno platform-er name/icon nai,
+share nai, AI badge readable. Button color sob ek combo-te
+milano: primary blue, secondary grey, ghost plain, danger/
+reacted red, Photo/Video plain, Post/story-plus/comment-send
+blue. SW/assets/version v101.

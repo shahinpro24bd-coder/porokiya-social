@@ -2733,3 +2733,71 @@ table.admin td,table.admin th{border-bottom:1px solid var(--border)}
   .feed-newsfeed .home-video-caption{padding:4px 12px 0}
   .feed-newsfeed .post-comments{padding:6px 12px 0}
 }
+
+/* ============================================================
+   v101 NEWSFEED STATUS — stories kom + status post clean.
+   Color combo v99/v100-er tai same: white/black surface,
+   #0095f6 blue, gradient story ring, #ff3040 red.
+   Stories: age 12ta + 66px circle, ekhn 6ta + 54px — newsfeed-e
+   status row chhoto, post age chokhe pore.
+   Status (text-only) post: boro rongin box/gradient nai — clean
+   plain text, chhoto status ektu boro, Like/Comment label shoho
+   soman vag kora action row.
+   ============================================================ */
+.feed-stories{gap:12px;padding:2px 2px 10px;margin-bottom:2px}
+.feed-stories .story{width:62px;height:86px}
+.feed-stories .story-media{width:54px;height:54px;padding:2.5px}
+.feed-stories .story.create .story-ava{width:54px;height:54px;font-size:20px}
+.feed-stories .story-plus{left:calc(50% + 8px);top:34px;width:20px;height:20px}
+.feed-stories .story-plus svg{width:12px;height:12px}
+.feed-stories .sname{margin-top:5px;font-size:11px}
+
+/* status text: box/background nai, plain clean lekha */
+.post.text-post .post-status{margin:8px 2px 0;padding:0;border:0;border-radius:0;
+  background:none;box-shadow:none;color:var(--text);font-size:15px;font-weight:400;
+  line-height:1.5;letter-spacing:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.post.text-post .post-status.status-short{font-size:19px;font-weight:500;line-height:1.4}
+.post.text-post .post-status .post-link{color:var(--blue-dark);font-weight:500}
+
+/* status post-e Like/Comment label shoho, soman vag action row */
+.feed-newsfeed .post.text-post .post-actions{gap:4px;margin:8px 0 0;
+  padding:4px 0 0;border-top:1px solid var(--hairline)}
+.feed-newsfeed .post.text-post .react-wrap{flex:1;display:flex}
+.feed-newsfeed .post.text-post .post-actions>button,
+.feed-newsfeed .post.text-post .react-btn{flex:1;width:100%;justify-content:center;
+  min-height:42px;padding:8px 6px;border-radius:8px;color:var(--muted);
+  font-size:14px;font-weight:600}
+.feed-newsfeed .post.text-post .post-actions>button>span,
+.feed-newsfeed .post.text-post .react-btn>span:not(.react-emoji){display:inline}
+.feed-newsfeed .post.text-post .post-actions>button svg,
+.feed-newsfeed .post.text-post .react-btn svg{width:20px;height:20px}
+.feed-newsfeed .post.text-post .post-actions>button:hover,
+.feed-newsfeed .post.text-post .react-btn:hover{background:var(--surface-2);color:var(--muted)}
+.feed-newsfeed .post.text-post .react-btn.reacted{color:var(--red)}
+
+@media(max-width:900px){
+  .feed-stories{padding:2px 12px 10px}
+  .feed-newsfeed .post.text-post .post-status{margin:8px 12px 0}
+  .feed-newsfeed .post.text-post .post-actions{padding:4px 8px 0}
+}
+
+/* v101 button color: sob button ek combo-te — primary blue,
+   secondary grey, ghost plain, danger/reacted red. */
+.btn{background:var(--blue);color:#fff;box-shadow:none}
+.btn:hover{background:var(--blue-dark);color:#fff}
+.btn.gray{background:var(--surface-2);color:var(--text)}
+.btn.gray:hover{background:var(--surface-3);color:var(--text)}
+.btn.ghost{background:transparent;color:var(--text)}
+.btn.ghost:hover{background:var(--surface-2);color:var(--text)}
+.btn.danger{background:var(--red);color:#fff}
+.btn:disabled{opacity:.45;filter:none}
+.feed-composer .composer-photo-btn,.feed-composer .composer-video-btn{
+  background:transparent;color:var(--text)}
+.feed-composer .composer-photo-btn svg,.feed-composer .composer-video-btn svg{color:var(--text)}
+.feed-composer .composer-photo-btn:hover,.feed-composer .composer-video-btn:hover{
+  background:var(--surface-2);color:var(--text)}
+.feed-composer .composer-post-btn{background:var(--blue);color:#fff}
+.feed-composer .composer-post-btn:hover{background:var(--blue-dark);color:#fff}
+.feed-composer .composer-post-btn:disabled{opacity:.45;filter:none}
+.feed-stories .story-plus{background:var(--blue);color:#fff}
+.feed-newsfeed .comment-send{color:var(--blue)}

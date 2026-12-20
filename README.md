@@ -395,3 +395,21 @@ glass row (Friends/Followers/Following/Posts/Videos ek line-e),
 friends strip tint, action button 54px, profile tab gradient pill
 active, photo/about/videos card radius polish. Mobile-eo compact
 premium (cover 208-232, avatar 108, stat 5-col). SW/assets v98.
+
+## Decent whole UI (v99)
+Owner: "Instagram er moto decent UI chai" + "Whole UI" +
+"Inspired by Instagram". Shudhu profile na, puro app-e calm
+photo-first decent layer: flat white/black surface, hairline
+border, shadow/glass/gradient-mesh bad, topbar + desktop sidebar
+plain (active bold, pill nai), circular story ring, feed post
+border-bottom diye alada, plain icon action, comment bubble chara,
+profile-e chhoto cover + boro ring avatar + plain 5-stat +
+underline tab + square photo grid (gap 3), people/notification/
+inbox/chat/reels/auth/sheet sob eki decent system-e, mobile-e
+full-width feed + plain bottom bar (icon + chhoto label, badge
+thake). Interface-e onno platform-er name/icon nai, dnjbook
+identity-i thake. AI badge sob jaygay readable 10px chip.
+Share button/action nai (dead share handler/icon-o bad).
+Profile-e AI badge ager size/style-ei (10px readable "AI" chip),
+subtle pill na; duplicate badge nai, username-er pashe ekta-i.
+SW/assets/version v99.

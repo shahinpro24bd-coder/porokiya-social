@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 98;
+const APP_VERSION = 99;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -45,7 +45,6 @@ const ICONS = {
   image: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10" r="1.8"/><path d="m4 18 5-5 3.5 3.5L16 13l4 4"/>',
   like: '<path d="M7 21v-9H4v9ZM7 12l4.2-8.2c1.6 0 2.6 1.1 2.4 2.7L13 10h6.4a2 2 0 0 1 2 2.4l-1.1 6A2 2 0 0 1 18.3 20H7"/>',
   comment: '<path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12Z"/>',
-  share: '<path d="M13 5.5 20 12l-7 6.5v-4C7 14.5 4.5 17 3 20c0-6 3.5-10.5 10-11Z"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/>',
   back: '<path d="M19 12H5m6-7-7 7 7 7"/>',
   send: '<path d="M21 3 10.5 13.5M21 3l-6.8 18-3.7-7.5L3 9.8Z"/>',
@@ -1168,10 +1167,6 @@ document.addEventListener("click", async (e) => {
     } else if (act === "copy-link") {
       try { await navigator.clipboard.writeText(postUrl(postId)); toast("Post link copied"); }
       catch { toast(postUrl(postId)); }
-    } else if (act === "share") {
-      const url = postUrl(postId);
-      if (navigator.share) { try { await navigator.share({ title: APP_NAME, url }); } catch {} }
-      else { await navigator.clipboard.writeText(url); toast("Post link copied"); }
     } else if (act === "photo-view") {
       openPhotoViewer(btn.dataset.photoId, "Post photo");
     } else if (act === "comments") {
@@ -2858,14 +2853,13 @@ async function viewProfile(view, username) {
             ${rel.isMe ? `<button type="button" class="ava-camera" data-ava-camera aria-label="Change profile picture">${icon("camera")}</button>` : ""}
           </span>
           <div class="grow">
-            <h1>${esc(u.displayName)}${aiBadge(u, "ai-badge-profile")}</h1>
-            <div class="profile-handle">@${esc(u.username)}${u.online ? ` <span class="online-pill"><span class="online-pulse"></span>Online</span>` : ""}</div>
+            <h1>${esc(u.displayName)}</h1>
+            <div class="profile-handle">@${esc(u.username)}${aiBadge(u, "ai-badge-profile")}${u.online ? ` <span class="online-pill"><span class="online-pulse"></span>Online</span>` : ""}</div>
             ${u.bio ? `<p class="profile-bio">${linkify(u.bio)}</p>` : ""}
             <div class="meta-chips">
               ${joined ? `<span class="meta-chip">${icon("calendar")} Joined ${joined}</span>` : ""}
               <span class="meta-chip">${icon("globe")} Public profile</span>
               ${u.isAdmin ? `<span class="meta-chip admin-chip">${icon("shield")} Admin</span>` : ""}
-              ${u.isAi ? `<span class="ai-badge ai-badge-profile">AI</span>` : ""}
             </div>
           </div>
         </div>

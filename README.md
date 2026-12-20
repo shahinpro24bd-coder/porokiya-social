@@ -554,3 +554,10 @@ SW/assets/version v108.
 Music priority fix-o v108-ei: DOM audio element, stall hole
 direct/cache-bust fallback, preview pause-race bad, music panel-e
 camera off, story-audio HEAD guest-ok.
+
+## v109 — AI lekha choto, readable
+Owner: "Ai likha ta 50% choto kore dew". AI lekha normal text-i
+thake (badge/chip/background na), 12px theke **9px** — minimum
+readable rekhe, weight 700 + halka letter-spacing jeno choto-teo
+pora jay. Post/comment/profile/chat/notification/story sob
+jaygay eki size. SW/assets/version v109.

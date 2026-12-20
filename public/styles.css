@@ -3020,3 +3020,14 @@ html{scroll-behavior:auto}
   max-height:none;margin:0 auto}
 .home-video-poster img,.home-video-player iframe,.home-video-player video{object-fit:contain}
 .reel-preview{width:min(100%,calc(46dvh * 9 / 16));aspect-ratio:9/16;max-height:none;margin-left:auto;margin-right:auto}
+
+/* ============================================================
+   v109 AI LEKHA CHOTO — owner 50% choto chaise, kintu readable
+   thaktei hobe: 12px theke 9px (minimum readable), weight
+   bariye 700 + halka letter-spacing jeno choto-teo pora jay.
+   Normal text-i thake (badge/chip/background na), sob jaygay
+   (post/comment/profile/chat/notification/story) eki size.
+   ============================================================ */
+.ai-badge,.ai-badge-profile,.profile-premium .ai-badge-profile{
+  font-size:9px;font-weight:700;letter-spacing:.02em;margin-left:4px}
+.story-author .ai-badge{color:#fff}

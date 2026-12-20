@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 108;
+const APP_VERSION = 109;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -2685,7 +2685,7 @@ async function playStoryMusic(music, { loop = false } = {}) {
   if (token !== storyAudioToken) return false;
   // Shesh chesta: proxy cache-bust (purano cached 401/error atke thakle)
   if (String(src).startsWith("/api/story-audio/"))
-    return attempt(src + (src.includes("?") ? "&" : "?") + "v=108");
+    return attempt(src + (src.includes("?") ? "&" : "?") + "v=109");
   return false;
 }
 function stopStoryMedia() {

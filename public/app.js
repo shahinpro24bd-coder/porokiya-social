@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 104;
+const APP_VERSION = 105;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -2700,6 +2700,7 @@ function openStoryViewer(startIdx) {
         : `<img class="story-full fx-${esc((st.effect || {}).id || "none")}" src="${esc(storyImg(st))}" alt="">`}
       ${st.music ? `<div class="story-song">♪ ${esc(st.music.title)}${st.music.category ? " · " + esc(st.music.category) : ""}</div>` : ""}
       ${st.caption ? `<div class="story-caption pos-${style.pos}" style="color:${esc(style.color)};font-size:${Number(style.size) || 26}px">${esc(st.caption)}</div>` : ""}
+      ${storyOverlaysHtml(st.overlays)}
       <button class="story-nav prev" data-prev aria-label="Previous story"></button>
       <button class="story-nav next" data-next aria-label="Next story"></button></div>`;
     wrap.querySelector("[data-close]").onclick = close;
@@ -2726,117 +2727,393 @@ function openStoryViewer(startIdx) {
   };
   show();
 }
+/* v105 story editor: full-screen camera/editor, inspired-style
+   system (interface-e onno platform-er name/icon nai). Camera live
+   preview + flip + flash + tap photo / hold video, gallery, text
+   mode gradient, right tool rail: text / sticker / music / effect /
+   draw / link. Overlay drag kore bosano jay, viewer-e same render. */
+const SE_GRADIENTS = [
+  "linear-gradient(160deg,#feda75,#fa7e1e 35%,#d62976 65%,#962fbf)",
+  "linear-gradient(160deg,#0095f6,#962fbf)", "linear-gradient(160deg,#0f1d38,#0095f6)",
+  "linear-gradient(160deg,#ff3040,#ff7a1a)", "linear-gradient(160deg,#11998e,#38ef7d)",
+  "linear-gradient(160deg,#232526,#414345)", "linear-gradient(160deg,#fc4a1a,#f7b733)",
+  "linear-gradient(160deg,#8e2de2,#ff6a00)",
+];
+const SE_COLORS = ["#ffffff", "#000000", "#ff3040", "#ff7a1a", "#feda75", "#38ef7d", "#0095f6", "#962fbf", "#ff6ab5"];
+const SE_FONTS = [["classic", "Classic"], ["modern", "Modern"], ["neon", "Neon"], ["typewriter", "Type"], ["hand", "Hand"]];
+const SE_STICKERS = ["😍", "🔥", "❤️", "😂", "🥰", "✨", "🎉", "😎", "🥳", "💯", "🌸", "☕", "🎵", "📍 Dhaka", "🕐 " , "📅 ", "❓ Question", "📊 Poll", "@mention", "#hashtag", "💬 Add yours", "⭐", "🌙", "☀️"];
+function storyOverlaysHtml(list) {
+  return (list || []).map((o) => {
+    if (o.type === "draw") return `<svg class="story-draw-view" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="${o.points.map((q) => q[0] + "," + q[1]).join(" ")}" fill="none" stroke="${esc(o.color)}" stroke-width="${Number(o.width) / 3}" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
+    return `<div class="story-ov font-${esc(o.font || "classic")}${o.bg ? " has-bg" : ""}${o.type === "sticker" ? " is-sticker" : ""}" style="left:${Number(o.x)}%;top:${Number(o.y)}%;color:${esc(o.color)};font-size:${Number(o.size)}px;transform:translate(-50%,-50%) rotate(${Number(o.rot) || 0}deg)">${esc(o.text)}</div>`;
+  }).join("");
+}
 async function openCreateStory() {
   stopStoryMedia();
-  if (!storyMusicList.length) {
-    try { const d = await api("/api/stories"); storyMusicList = d.music || []; storyList = d.stories || storyList; } catch {}
+  if (!storyMusicList.length || !storyEffectList.length) {
+    try { const d = await api("/api/stories"); storyMusicList = d.music || storyMusicList;
+      storyEffectList = d.effects || storyEffectList; storyList = d.stories || storyList; } catch {}
   }
-  const wrap = document.createElement("div"); wrap.className = "fb-backdrop";
-  wrap.innerHTML = `<div class="fb-sheet story-create-sheet" role="dialog" aria-label="Create story">
-    <div class="sheet-head"><h3>Create story</h3><p>Photo/video + song + effect, 24 hours</p></div>
-    <label class="story-pick" data-pick>
-      <input type="file" accept="image/*" hidden data-file>
-      <span data-pick-label>${icon("image")} Choose image</span>
-      <img data-preview alt="" hidden>
-    </label>
-    <input class="field" data-caption maxlength="140" placeholder="Caption (optional)">
-    <input class="field" data-video-url placeholder="Or video link (https://...mp4)">
-    <div class="story-music-head">✨ Effects</div>
-    <div class="story-effects" data-effects></div>
-    <div class="story-music-head">♪ Songs (1000+)</div>
-    <input class="field" data-music-search placeholder="Search Bollywood / Bangla / romantic...">
-    <div class="story-music-list" data-music-list>
-      ${storyMusicList.map((m) => `<button type="button" class="story-music" data-music="${esc(m.id)}">
-        <span class="grow">${esc(m.title)}<small>${esc(m.category || m.mood || "")}</small></span>
-        <span class="story-music-play" data-play="${esc(m.id)}" aria-label="Preview">▶</span></button>`).join("")}
-      <button type="button" class="story-music" data-music=""><span class="grow">No music</span></button>
+  const wrap = document.createElement("div");
+  wrap.className = "story-editor";
+  wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-label", "Create story");
+  wrap.innerHTML = `<div class="se-stage">
+    <div class="se-bg" data-bg></div>
+    <video class="se-media" data-cam autoplay muted playsinline hidden></video>
+    <img class="se-media" data-img alt="" hidden>
+    <video class="se-media" data-vid autoplay muted loop playsinline hidden></video>
+    <canvas class="se-draw" data-draw></canvas>
+    <div class="se-overlays" data-overlays></div>
+    <div class="se-top">
+      <button type="button" class="se-icon" data-close aria-label="Close">✕</button>
+      <span class="se-top-mid" data-top-mid></span>
+      <span class="se-top-right">
+        <button type="button" class="se-icon" data-flash aria-label="Flash">⚡</button>
+        <button type="button" class="se-icon" data-bg-cycle aria-label="Background" hidden>◐</button>
+      </span>
     </div>
-    <button type="button" class="btn ghost" data-music-more>More songs</button>
-    <input class="field" data-music-url placeholder="Or paste your MP3 link (https://...mp3)">
-    <button type="button" class="btn" data-post disabled>Post story</button>
-    <button type="button" class="btn ghost" data-close>Close</button></div>`;
+    <div class="se-rail" data-rail hidden>
+      <button type="button" data-tool="text" aria-label="Text"><b>Aa</b></button>
+      <button type="button" data-tool="sticker" aria-label="Stickers">☺</button>
+      <button type="button" data-tool="music" aria-label="Music">♪</button>
+      <button type="button" data-tool="effect" aria-label="Effects">✨</button>
+      <button type="button" data-tool="draw" aria-label="Draw">✎</button>
+      <button type="button" data-tool="link" aria-label="Links">🔗</button>
+    </div>
+    <div class="se-cam-msg" data-cam-msg hidden></div>
+    <div class="se-panel" data-panel hidden></div>
+    <div class="se-bottom" data-cam-bottom>
+      <label class="se-gallery" aria-label="Gallery">${icon("image")}
+        <input type="file" accept="image/*,video/mp4,video/webm" hidden data-file></label>
+      <button type="button" class="se-shutter" data-shutter aria-label="Capture photo, hold for video"><span></span></button>
+      <button type="button" class="se-icon se-flip" data-flip aria-label="Flip camera">⟳</button>
+    </div>
+    <div class="se-modes" data-modes>
+      <button type="button" data-mode="text">CREATE</button>
+      <button type="button" data-mode="camera" class="on">STORY</button>
+      <label data-mode-gallery>GALLERY<input type="file" accept="image/*,video/mp4,video/webm" hidden data-file2></label>
+    </div>
+    <div class="se-postbar" data-postbar hidden>
+      <button type="button" class="se-your" data-post>${avatarHtml(me, "sm")}<span>Your story</span></button>
+      <button type="button" class="se-send" data-post2 aria-label="Post story">➤</button>
+    </div>
+  </div>`;
   document.body.appendChild(wrap);
   document.body.classList.add("overlay-open");
-  let file = null, musicId = storyMusicList[0] ? storyMusicList[0].id : "";
-  const close = () => { stopStoryMedia(); wrap.remove(); document.body.classList.remove("overlay-open"); };
-  wrap.querySelector("[data-close]").onclick = close;
-  wrap.onclick = (e) => { if (e.target === wrap) close(); };
-  const postBtn = wrap.querySelector("[data-post]");
-  const syncMusic = () => wrap.querySelectorAll("[data-music]").forEach((b) =>
-    b.classList.toggle("selected", b.dataset.music === musicId));
-  syncMusic();
-  wrap.querySelector("[data-file]").onchange = (e) => {
-    file = e.target.files[0] || null;
-    const img = wrap.querySelector("[data-preview]");
-    if (file) { img.src = URL.createObjectURL(file); img.hidden = false;
-      wrap.querySelector("[data-pick-label]").hidden = true; postBtn.disabled = false; }
+  const $ = (s) => wrap.querySelector(s);
+  const stage = $(".se-stage"), bgEl = $("[data-bg]"), camEl = $("[data-cam]"),
+    imgEl = $("[data-img]"), vidEl = $("[data-vid]"), drawEl = $("[data-draw]"),
+    ovEl = $("[data-overlays]"), panel = $("[data-panel]"), rail = $("[data-rail]");
+  let stream = null, facing = "user", flashOn = false, recorder = null, recTimer = null;
+  let media = null; // {kind:'image'|'video'|'text', file, url, videoUrl}
+  let overlays = [], selected = -1, effectId = "none";
+  let musicId = "", musicUrl = "", bgIdx = 0, drawing = false, drawColor = "#ffffff", drawWidth = 5;
+  let musicOffset = storyMusicList.length, musicQuery = "";
+  const close = () => { stopStoryMedia(); stopCam(); wrap.remove(); document.body.classList.remove("overlay-open"); };
+  function stopCam() { if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
+  $("[data-close]").onclick = close;
+  const setStageMedia = () => {
+    bgEl.hidden = !(media && media.kind === "text");
+    bgEl.style.background = SE_GRADIENTS[bgIdx % SE_GRADIENTS.length];
+    imgEl.hidden = !(media && media.kind === "image");
+    vidEl.hidden = !(media && media.kind === "video");
+    camEl.hidden = !!media;
+    if (media && media.kind === "image") imgEl.src = media.url;
+    if (media && media.kind === "video") { vidEl.src = media.url; vidEl.play().catch(() => {}); }
+    imgEl.className = "se-media fx-" + effectId;
+    vidEl.className = "se-media fx-" + effectId;
+    rail.hidden = !media;
+    $("[data-postbar]").hidden = !media;
+    $("[data-cam-bottom]").hidden = !!media;
+    $("[data-modes]").hidden = !!media;
+    $("[data-flash]").hidden = !!media;
+    $("[data-bg-cycle]").hidden = !(media && media.kind === "text");
+    $("[data-top-mid]").textContent = media ? "" : "";
+    if (media) stopCam();
+    renderOverlays();
   };
-  wrap.querySelectorAll("[data-music]").forEach((b) => b.onclick = (e) => {
-    musicId = b.dataset.music; syncMusic();
-    const playId = e.target.dataset && e.target.dataset.play;
-    if (playId) {
-      const m = storyMusicList.find((x) => x.id === playId);
-      const was = storyAudio && !storyAudio.paused && storyAudio.src === (m && m.url);
-      stopStoryMedia();
-      if (m && !was) { storyAudio = new Audio(m.url); storyAudio.play().catch(() => {}); }
-    }
-  });
-  let effectId = "none", musicOffset = storyMusicList.length, musicQuery = "";
-  const fxBox = wrap.querySelector("[data-effects]");
-  const renderFx = (list) => { fxBox.innerHTML = (list || []).map((e) =>
-    `<button type="button" class="story-fx${e.id === effectId ? " selected" : ""}" data-fx="${esc(e.id)}">${esc(e.name)}</button>`).join("");
-    fxBox.querySelectorAll("[data-fx]").forEach((b) => b.onclick = () => { effectId = b.dataset.fx;
-      fxBox.querySelectorAll("[data-fx]").forEach((x) => x.classList.toggle("selected", x.dataset.fx === effectId));
-      const img = wrap.querySelector("[data-preview]"); if (img) img.className = "fx-" + effectId; }); };
-  renderFx(storyEffectList);
-  const renderMusic = () => {
-    const box = wrap.querySelector("[data-music-list]");
-    box.innerHTML = storyMusicList.map((m) => `<button type="button" class="story-music${m.id === musicId ? " selected" : ""}" data-music="${esc(m.id)}">
-      <span class="grow">${esc(m.title)}<small>${esc(m.category || m.mood || "")}</small></span>
-      <span class="story-music-play" data-play="${esc(m.id)}" aria-label="Preview">▶</span></button>`).join("") +
+  function renderOverlays() {
+    ovEl.innerHTML = overlays.map((o, i) => {
+      if (o.type === "draw") return `<svg class="story-draw-view" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="${o.points.map((q) => q[0] + "," + q[1]).join(" ")}" fill="none" stroke="${esc(o.color)}" stroke-width="${o.width / 3}" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
+      return `<div class="story-ov se-ov font-${esc(o.font)}${o.bg ? " has-bg" : ""}${o.type === "sticker" ? " is-sticker" : ""}${i === selected ? " sel" : ""}" data-ov="${i}" style="left:${o.x}%;top:${o.y}%;color:${esc(o.color)};font-size:${o.size}px;transform:translate(-50%,-50%) rotate(${o.rot || 0}deg)">${esc(o.text)}${i === selected ? '<button type="button" class="se-ov-del" data-ov-del aria-label="Delete">✕</button>' : ""}</div>`;
+    }).join("");
+    ovEl.querySelectorAll("[data-ov]").forEach((el) => {
+      el.addEventListener("pointerdown", (e) => {
+        if (e.target.dataset.ovDel !== undefined && e.target.hasAttribute("data-ov-del")) return;
+        const i = Number(el.dataset.ov); selected = i; renderOverlays();
+        const r = stage.getBoundingClientRect(), o = overlays[i];
+        const move = (ev) => { o.x = Math.max(4, Math.min(96, (ev.clientX - r.left) / r.width * 100));
+          o.y = Math.max(4, Math.min(96, (ev.clientY - r.top) / r.height * 100));
+          const n = ovEl.querySelector(`[data-ov="${i}"]`);
+          if (n) { n.style.left = o.x + "%"; n.style.top = o.y + "%"; } };
+        const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); };
+        addEventListener("pointermove", move); addEventListener("pointerup", up);
+      });
+    });
+    const del = ovEl.querySelector("[data-ov-del]");
+    if (del) del.onclick = (e) => { e.stopPropagation(); overlays.splice(selected, 1); selected = -1; renderOverlays(); };
+  }
+  const hidePanel = () => { panel.hidden = true; panel.innerHTML = ""; drawing = false; drawEl.classList.remove("active"); };
+  const showPanel = (html) => { panel.innerHTML = html; panel.hidden = false; };
+  const colorRow = (cur) => `<div class="se-colors">${SE_COLORS.map((c) =>
+    `<button type="button" data-color="${c}" class="${c === cur ? "on" : ""}" style="background:${c}" aria-label="Color"></button>`).join("")}</div>`;
+  function openText(editIdx) {
+    const o = editIdx >= 0 ? overlays[editIdx]
+      : { type: "text", text: "", x: 50, y: 42, size: 34, color: "#ffffff", font: "classic", bg: false, rot: 0 };
+    showPanel(`<div class="se-panel-head"><b>Text</b><button type="button" data-done>Done</button></div>
+      <textarea class="se-text-input" data-text rows="2" maxlength="90" placeholder="Type something...">${esc(o.text)}</textarea>
+      <div class="se-fonts">${SE_FONTS.map(([id, n]) => `<button type="button" data-font="${id}" class="font-${id}${o.font === id ? " on" : ""}">${n}</button>`).join("")}</div>
+      ${colorRow(o.color)}
+      <label class="se-slider">Size <input type="range" min="16" max="72" value="${o.size}" data-size></label>
+      <button type="button" class="se-chip${o.bg ? " on" : ""}" data-bg-toggle>Highlight</button>`);
+    const sync = () => { o.text = panel.querySelector("[data-text]").value.trim();
+      if (editIdx < 0 && o.text && !overlays.includes(o)) { overlays.push(o); selected = overlays.length - 1; }
+      if (!o.text && overlays.includes(o)) { overlays.splice(overlays.indexOf(o), 1); selected = -1; }
+      renderOverlays(); };
+    panel.querySelector("[data-text]").oninput = sync;
+    panel.querySelector("[data-size]").oninput = (e) => { o.size = Number(e.target.value); sync(); };
+    panel.querySelectorAll("[data-font]").forEach((b) => b.onclick = () => { o.font = b.dataset.font;
+      panel.querySelectorAll("[data-font]").forEach((x) => x.classList.toggle("on", x === b)); sync(); });
+    panel.querySelectorAll("[data-color]").forEach((b) => b.onclick = () => { o.color = b.dataset.color;
+      panel.querySelectorAll("[data-color]").forEach((x) => x.classList.toggle("on", x === b)); sync(); });
+    panel.querySelector("[data-bg-toggle]").onclick = (e) => { o.bg = !o.bg; e.target.classList.toggle("on", o.bg); sync(); };
+    panel.querySelector("[data-done]").onclick = hidePanel;
+    setTimeout(() => panel.querySelector("[data-text]").focus(), 50);
+  }
+  function openStickers() {
+    const nowD = new Date();
+    const labels = SE_STICKERS.map((s) => s === "🕐 " ? "🕐 " + nowD.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+      : s === "📅 " ? "📅 " + nowD.toLocaleDateString([], { day: "numeric", month: "short" }) : s);
+    showPanel(`<div class="se-panel-head"><b>Stickers</b><button type="button" data-done>Done</button></div>
+      <div class="se-stickers">${labels.map((s) => `<button type="button" data-sticker="${esc(s)}">${esc(s)}</button>`).join("")}</div>`);
+    panel.querySelector("[data-done]").onclick = hidePanel;
+    panel.querySelectorAll("[data-sticker]").forEach((b) => b.onclick = () => {
+      overlays.push({ type: "sticker", text: b.dataset.sticker, x: 50, y: 38, size: 34,
+        color: "#ffffff", font: "modern", bg: true, rot: 0, kind: "sticker" });
+      selected = overlays.length - 1; renderOverlays(); hidePanel();
+    });
+  }
+  function renderMusicPanel() {
+    const list = panel.querySelector("[data-music-list]"); if (!list) return;
+    list.innerHTML = storyMusicList.map((m) => `<button type="button" class="story-music${m.id === musicId ? " selected" : ""}" data-music="${esc(m.id)}">
+      <span class="grow">♪ ${esc(m.title)}<small>${esc(m.category || "")}</small></span>
+      <span class="story-music-play" data-play="${esc(m.id)}">▶</span></button>`).join("") +
       `<button type="button" class="story-music${musicId ? "" : " selected"}" data-music=""><span class="grow">No music</span></button>`;
-    box.querySelectorAll("[data-music]").forEach((b) => b.onclick = (e) => {
-      musicId = b.dataset.music; renderMusic();
+    list.querySelectorAll("[data-music]").forEach((b) => b.onclick = (e) => {
+      musicId = b.dataset.music; musicUrl = ""; renderMusicPanel();
       const playId = e.target.dataset && e.target.dataset.play;
       if (playId) { const m = storyMusicList.find((x) => x.id === playId);
         const was = storyAudio && !storyAudio.paused && storyAudio.src === (m && m.url);
         stopStoryMedia();
         if (m && !was) { storyAudio = new Audio(m.url); storyAudio.play().catch(() => {}); } }
     });
-  };
-  const loadMusic = async (reset) => {
-    try { const d = await api("/api/stories/music?offset=" + (reset ? 0 : musicOffset) +
-        "&q=" + encodeURIComponent(musicQuery));
+  }
+  async function loadMusic(reset) {
+    try { const d = await api("/api/stories/music?offset=" + (reset ? 0 : musicOffset) + "&q=" + encodeURIComponent(musicQuery));
       storyMusicList = reset ? (d.music || []) : storyMusicList.concat(d.music || []);
       musicOffset = storyMusicList.length;
-      if (d.effects) { storyEffectList = d.effects; renderFx(storyEffectList); }
-      renderMusic();
+      if (d.effects) storyEffectList = d.effects;
+      renderMusicPanel();
     } catch {}
-  };
-  let searchTimer = null;
-  wrap.querySelector("[data-music-search]").oninput = (e) => {
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => { musicQuery = e.target.value.trim(); loadMusic(true); }, 350);
-  };
-  wrap.querySelector("[data-music-more]").onclick = () => loadMusic(false);
-  loadMusic(true);
-  wrap.querySelector("[data-video-url]").oninput = (e) => {
-    postBtn.disabled = !(file || e.target.value.trim());
-  };
-  postBtn.onclick = async () => {
-    const videoUrl = wrap.querySelector("[data-video-url]").value.trim();
-    if (!file && !videoUrl) return toast("Age image ba video link dao");
-    const done = setBusy(postBtn, "Posting");
+  }
+  function openMusic() {
+    showPanel(`<div class="se-panel-head"><b>♪ Music (1000+)</b><button type="button" data-done>Done</button></div>
+      <input class="field se-field" data-music-search placeholder="Search Bollywood / Bangla / romantic...">
+      <div class="story-music-list se-music-list" data-music-list></div>
+      <button type="button" class="btn ghost" data-music-more>More songs</button>`);
+    panel.querySelector("[data-done]").onclick = hidePanel;
+    let t = null;
+    panel.querySelector("[data-music-search]").oninput = (e) => { clearTimeout(t);
+      t = setTimeout(() => { musicQuery = e.target.value.trim(); loadMusic(true); }, 350); };
+    panel.querySelector("[data-music-more]").onclick = () => loadMusic(false);
+    renderMusicPanel(); loadMusic(true);
+  }
+  function openEffects() {
+    showPanel(`<div class="se-panel-head"><b>✨ Effects</b><button type="button" data-done>Done</button></div>
+      <div class="se-fx-row">${storyEffectList.map((e) => `<button type="button" data-fx="${esc(e.id)}" class="${e.id === effectId ? "on" : ""}">
+        <span class="se-fx-thumb fx-${esc(e.id)}" ${media && media.kind === "image" ? `style="background-image:url(${esc(media.url)})"` : `style="background:${SE_GRADIENTS[bgIdx % SE_GRADIENTS.length]}"`}></span>${esc(e.name)}</button>`).join("")}</div>`);
+    panel.querySelector("[data-done]").onclick = hidePanel;
+    panel.querySelectorAll("[data-fx]").forEach((b) => b.onclick = () => { effectId = b.dataset.fx;
+      panel.querySelectorAll("[data-fx]").forEach((x) => x.classList.toggle("on", x === b)); setStageMedia(); });
+  }
+  function openDraw() {
+    drawing = true; drawEl.classList.add("active");
+    showPanel(`<div class="se-panel-head"><b>✎ Draw</b><button type="button" data-done>Done</button></div>
+      ${colorRow(drawColor)}
+      <label class="se-slider">Brush <input type="range" min="2" max="14" value="${drawWidth}" data-brush></label>
+      <button type="button" class="se-chip" data-undo>Undo</button>`);
+    panel.querySelector("[data-done]").onclick = hidePanel;
+    panel.querySelector("[data-brush]").oninput = (e) => drawWidth = Number(e.target.value);
+    panel.querySelectorAll("[data-color]").forEach((b) => b.onclick = () => { drawColor = b.dataset.color;
+      panel.querySelectorAll("[data-color]").forEach((x) => x.classList.toggle("on", x === b)); });
+    panel.querySelector("[data-undo]").onclick = () => {
+      for (let i = overlays.length - 1; i >= 0; i--) if (overlays[i].type === "draw") { overlays.splice(i, 1); break; }
+      renderOverlays();
+    };
+  }
+  function openLink() {
+    showPanel(`<div class="se-panel-head"><b>🔗 Links</b><button type="button" data-done>Done</button></div>
+      <input class="field se-field" data-video-url placeholder="Video link (https://...mp4)">
+      <input class="field se-field" data-music-url placeholder="Your MP3 link (https://...mp3)" value="${esc(musicUrl)}">
+      <button type="button" class="btn" data-link-apply>Use link</button>`);
+    panel.querySelector("[data-done]").onclick = hidePanel;
+    panel.querySelector("[data-link-apply]").onclick = () => {
+      const v = panel.querySelector("[data-video-url]").value.trim();
+      musicUrl = panel.querySelector("[data-music-url]").value.trim();
+      if (musicUrl) musicId = "";
+      if (v) { media = { kind: "video", url: v, videoUrl: v }; setStageMedia(); }
+      hidePanel();
+    };
+  }
+  rail.querySelectorAll("[data-tool]").forEach((b) => b.onclick = () => {
+    const t = b.dataset.tool;
+    if (t === "text") openText(selected >= 0 && overlays[selected] && overlays[selected].type === "text" ? selected : -1);
+    else if (t === "sticker") openStickers();
+    else if (t === "music") openMusic();
+    else if (t === "effect") openEffects();
+    else if (t === "draw") openDraw();
+    else if (t === "link") openLink();
+  });
+  // Draw strokes on stage
+  let curStroke = null;
+  drawEl.addEventListener("pointerdown", (e) => {
+    if (!drawing) return;
+    const r = stage.getBoundingClientRect();
+    curStroke = { type: "draw", color: drawColor, width: drawWidth,
+      points: [[(e.clientX - r.left) / r.width * 100, (e.clientY - r.top) / r.height * 100]] };
+    overlays.push(curStroke); renderOverlays();
+  });
+  drawEl.addEventListener("pointermove", (e) => {
+    if (!drawing || !curStroke) return;
+    const r = stage.getBoundingClientRect();
+    curStroke.points.push([(e.clientX - r.left) / r.width * 100, (e.clientY - r.top) / r.height * 100]);
+    if (curStroke.points.length > 240) curStroke.points.shift();
+    renderOverlays();
+  });
+  addEventListener("pointerup", () => { curStroke = null; });
+  // Camera
+  async function startCam() {
+    const msg = $("[data-cam-msg]");
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      msg.hidden = false; msg.textContent = "Camera ei browser-e nai — Gallery ba CREATE use koro";
+      bgEl.hidden = false; bgEl.style.background = SE_GRADIENTS[0]; return;
+    }
     try {
-      const up = file ? await uploadPhoto(file, 1080) : { id: null };
-      const musicUrl = wrap.querySelector("[data-music-url]").value.trim();
-      await postJson("/api/stories", { photoId: up.id, videoUrl, effectId,
-        caption: wrap.querySelector("[data-caption]").value.trim(),
-        musicId: musicUrl ? "" : musicId, musicUrl });
-      toast("Story posted ✓");
-      close(); loadStoriesRow();
-    } catch (e) { toast(e.message); done && done(); }
+      stopCam();
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: facing, width: { ideal: 720 }, height: { ideal: 1280 } }, audio: true });
+      camEl.srcObject = stream; camEl.hidden = false; bgEl.hidden = true; msg.hidden = true;
+      camEl.classList.toggle("mirror", facing === "user");
+    } catch {
+      msg.hidden = false; msg.textContent = "Camera permission dao, ba Gallery / CREATE theke story dao";
+      bgEl.hidden = false; bgEl.style.background = SE_GRADIENTS[0];
+    }
+  }
+  $("[data-flip]").onclick = () => { facing = facing === "user" ? "environment" : "user"; startCam(); };
+  $("[data-flash]").onclick = async (e) => {
+    flashOn = !flashOn; e.currentTarget.classList.toggle("on", flashOn);
+    try { const tr = stream && stream.getVideoTracks()[0];
+      if (tr) await tr.applyConstraints({ advanced: [{ torch: flashOn }] }); } catch {}
   };
+  $("[data-bg-cycle]").onclick = () => { bgIdx++; setStageMedia(); };
+  const capturePhoto = () => {
+    if (!stream || !camEl.videoWidth) return toast("Camera ready na — Gallery use koro");
+    const c = document.createElement("canvas"); c.width = 720; c.height = 1280;
+    const ctx = c.getContext("2d");
+    const vw = camEl.videoWidth, vh = camEl.videoHeight, target = 9 / 16;
+    let sw = vw, sh = vw / target;
+    if (sh > vh) { sh = vh; sw = vh * target; }
+    if (facing === "user") { ctx.translate(720, 0); ctx.scale(-1, 1); }
+    ctx.drawImage(camEl, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, 720, 1280);
+    if (flashOn) { stage.classList.add("se-flashfx"); setTimeout(() => stage.classList.remove("se-flashfx"), 180); }
+    c.toBlob((blob) => { if (!blob) return;
+      const file = new File([blob], "story.jpg", { type: "image/jpeg" });
+      media = { kind: "image", file, url: URL.createObjectURL(blob) }; setStageMedia();
+    }, "image/jpeg", 0.92);
+  };
+  const shutter = $("[data-shutter]");
+  let pressAt = 0, holdTimer = null;
+  shutter.addEventListener("pointerdown", () => {
+    pressAt = Date.now();
+    holdTimer = setTimeout(() => { // hold = video record (max 15s)
+      if (!stream || typeof MediaRecorder === "undefined") return;
+      const chunks = [];
+      try { recorder = new MediaRecorder(stream); } catch { return; }
+      recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      recorder.onstop = () => { clearTimeout(recTimer); shutter.classList.remove("rec");
+        const blob = new Blob(chunks, { type: recorder.mimeType || "video/webm" });
+        const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+        media = { kind: "video", file: new File([blob], "story." + ext, { type: blob.type }),
+          url: URL.createObjectURL(blob) };
+        setStageMedia();
+      };
+      recorder.start(); shutter.classList.add("rec");
+      recTimer = setTimeout(() => recorder && recorder.state !== "inactive" && recorder.stop(), 15000);
+    }, 380);
+  });
+  shutter.addEventListener("pointerup", () => {
+    clearTimeout(holdTimer);
+    if (recorder && recorder.state !== "inactive") { recorder.stop(); recorder = null; return; }
+    if (Date.now() - pressAt < 380) capturePhoto();
+  });
+  const pickFile = (f) => {
+    if (!f) return;
+    if (f.type.startsWith("image/")) media = { kind: "image", file: f, url: URL.createObjectURL(f) };
+    else if (/\.(mp4|webm)$/i.test(f.name) || /video\/(mp4|webm)/.test(f.type))
+      media = { kind: "video", file: f, url: URL.createObjectURL(f) };
+    else return toast("Image ba MP4/WebM video dao");
+    hidePanel(); setStageMedia();
+  };
+  wrap.querySelectorAll("[data-file],[data-file2]").forEach((i) => i.onchange = () => pickFile(i.files[0]));
+  wrap.querySelectorAll("[data-mode]").forEach((b) => b.onclick = () => {
+    if (b.dataset.mode === "text") { media = { kind: "text" }; setStageMedia(); openText(-1); }
+    else { media = null; setStageMedia(); startCam(); }
+  });
+  async function uploadStoryVideo(file) {
+    // Zero-storage host route (part endpoint returns host URL, reel hoy na)
+    for (const host of ["pone", "lain", "catbox"]) {
+      try {
+        const r = await fetch("/api/reels/upload/part", { method: "POST", body: file, credentials: "same-origin",
+          headers: { "content-type": file.type || "video/mp4",
+            "x-file-name": encodeURIComponent(file.name), "x-part-index": "0",
+            "x-upload-host": host, "x-upload-id": "story-" + Date.now() } });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d.url) return d.url;
+      } catch {}
+    }
+    throw new Error("Video upload holo na — abar try koro");
+  }
+  async function textBgFile() {
+    const c = document.createElement("canvas"); c.width = 720; c.height = 1280;
+    const ctx = c.getContext("2d");
+    const cols = [["#feda75", "#d62976", "#962fbf"], ["#0095f6", "#962fbf"], ["#0f1d38", "#0095f6"],
+      ["#ff3040", "#ff7a1a"], ["#11998e", "#38ef7d"], ["#232526", "#414345"],
+      ["#fc4a1a", "#f7b733"], ["#8e2de2", "#ff6a00"]][bgIdx % SE_GRADIENTS.length];
+    const g = ctx.createLinearGradient(0, 0, 720, 1280);
+    cols.forEach((col, i) => g.addColorStop(i / (cols.length - 1), col));
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 720, 1280);
+    const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.92));
+    return new File([blob], "story-text.jpg", { type: "image/jpeg" });
+  }
+  let posting = false;
+  const doPost = async (btn) => {
+    if (!media || posting) return;
+    posting = true;
+    const done = setBusy(btn, "");
+    try {
+      let photoId = null, videoUrl = "";
+      if (media.kind === "image") photoId = (await uploadPhoto(media.file, 1080)).id;
+      else if (media.kind === "text") photoId = (await uploadPhoto(await textBgFile(), 1080)).id;
+      else if (media.videoUrl) videoUrl = media.videoUrl;
+      else videoUrl = await uploadStoryVideo(media.file);
+      await postJson("/api/stories", { photoId, videoUrl, effectId, caption: "",
+        overlays, musicId: musicUrl ? "" : musicId, musicUrl });
+      toast("Story posted ✓"); close(); loadStoriesRow();
+    } catch (e) { toast(e.message); posting = false; done && done(); }
+  };
+  $("[data-post]").onclick = (e) => doPost(e.currentTarget);
+  $("[data-post2]").onclick = (e) => doPost(e.currentTarget);
+  setStageMedia(); startCam();
 }
 
 async function viewFeed(view) {

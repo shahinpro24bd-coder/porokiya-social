@@ -3612,11 +3612,40 @@ function aiStoriesFor(meId, t = now(), count = 18) {
       author: { id: a.id, username: a.username, displayName: a.name, avatarUrl: a.avatar, isAi: true },
       mediaType: c.mediaType, videoUrl: c.videoUrl, imageUrl: c.imageUrl, photoId: null,
       caption: c.caption, theme: c.theme, concept: c.concept, style: c.style,
-      music: c.music, effect: c.effect,
+      music: c.music, effect: c.effect, overlays: [],
       createdAt: t - (seedHash(a.username + dayNo) % 20) * 3600000,
       expiresAt: t + 12 * 3600000, mine: false });
   }
   return out;
+}
+// v105 story editor overlays: text/sticker/draw, server-sanitized.
+const STORY_FONTS = ["classic", "modern", "neon", "typewriter", "hand"];
+function storyOverlays(input) {
+  if (!Array.isArray(input)) return [];
+  const clamp = (v, lo, hi, d) => { const n = Number(v); return isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
+  const color = (v) => /^#[0-9a-f]{6}$/i.test(String(v || "")) ? String(v).toLowerCase() : "#ffffff";
+  const out = [];
+  for (const o of input.slice(0, 16)) {
+    if (!o || typeof o !== "object") continue;
+    if (o.type === "draw" && Array.isArray(o.points)) {
+      const pts = o.points.slice(0, 240).map((q) => Array.isArray(q)
+        ? [Math.round(clamp(q[0], 0, 100, 50) * 10) / 10, Math.round(clamp(q[1], 0, 100, 50) * 10) / 10] : null).filter(Boolean);
+      if (pts.length > 1) out.push({ type: "draw", points: pts, color: color(o.color), width: clamp(o.width, 2, 14, 5) });
+      continue;
+    }
+    if (o.type !== "text" && o.type !== "sticker") continue;
+    const text = clean(o.text, o.type === "text" ? 90 : 48);
+    if (!text) continue;
+    out.push({ type: o.type, text, x: clamp(o.x, 4, 96, 50), y: clamp(o.y, 4, 96, 50),
+      size: clamp(o.size, 14, 76, 30), color: color(o.color),
+      font: STORY_FONTS.includes(o.font) ? o.font : "classic",
+      bg: !!o.bg, rot: clamp(o.rot, -35, 35, 0), kind: clean(o.kind, 20) || o.type });
+  }
+  while (JSON.stringify(out).length > 14000 && out.length) out.pop();
+  return out;
+}
+function parseStoryOverlays(raw) {
+  try { return storyOverlays(JSON.parse(raw || "[]")); } catch { return []; }
 }
 let storiesTableReady = false;
 async function ensureStoriesTable(env) {
@@ -3625,7 +3654,7 @@ async function ensureStoriesTable(env) {
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL, photo_id TEXT,
     caption TEXT NOT NULL DEFAULT '', music_id TEXT, music_title TEXT,
     music_url TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)`).run();
-  for (const col of ["media_type TEXT", "video_url TEXT", "effect TEXT"]) {
+  for (const col of ["media_type TEXT", "video_url TEXT", "effect TEXT", "overlays TEXT"]) {
     try { await env.DB.prepare(`ALTER TABLE stories ADD COLUMN ${col}`).run(); } catch {}
   }
   storiesTableReady = true;
@@ -3730,7 +3759,7 @@ async function route(req, env, url, method, seg, ctx) {
         avatarPhotoId: r.avatar_photo_id, isAi: !!r.author_ai },
       mediaType: r.media_type || "photo", videoUrl: r.video_url || null,
       photoId: r.photo_id, imageUrl: null, caption: r.caption, theme: null, concept: null,
-      style: STORY_STYLES[0], effect: storyEffect(r.effect),
+      style: STORY_STYLES[0], effect: storyEffect(r.effect), overlays: parseStoryOverlays(r.overlays),
       music: r.music_url ? { id: r.music_id, title: r.music_title || "Music", url: r.music_url } : null,
       createdAt: r.created_at, expiresAt: r.expires_at, mine: r.user_id === me.id }));
     return json({ stories: [...real, ...aiStoriesFor(me.id)], music: Array.from({length:24},(_,i)=>storySongAt(i*41)), musicTotal: 1000, effects: STORY_EFFECTS, concepts: 1000 });
@@ -3742,12 +3771,13 @@ async function route(req, env, url, method, seg, ctx) {
     const b = await bodyJson(req);
     const photoId = clean(b.photoId, 64) || null;
     const videoUrl = clean(b.videoUrl, 400) || null;
-    if (videoUrl && !/^https:\/\/[^\s]+\.mp4(\?[^\s]*)?$/i.test(videoUrl))
-      return err(400, "Video link https MP4 hote hobe");
+    if (videoUrl && !/^https:\/\/[^\s]+\.(mp4|webm)(\?[^\s]*)?$/i.test(videoUrl))
+      return err(400, "Video link https MP4/WebM hote hobe");
     if (!videoUrl && (!photoId || !(await env.PHOTOS.get(`photo:${photoId}`))))
       return err(400, "Story image ba video lagbe");
     if (photoId && !(await env.PHOTOS.get(`photo:${photoId}`))) return err(400, "Story image lagbe");
     const effect = storyEffect(clean(b.effectId, 32));
+    const overlays = storyOverlays(b.overlays);
     const caption = clean(b.caption, 140);
     const songNo = parseInt((clean(b.musicId, 32).match(/^song-(\d+)$/) || [])[1] || "0", 10);
     let music = songNo >= 1 && songNo <= 1000 ? storySongAt(songNo - 1) : null;
@@ -3759,18 +3789,18 @@ async function route(req, env, url, method, seg, ctx) {
     }
     await ensureStoriesTable(env);
     const story = { id: uid(), user_id: me.id, photo_id: photoId, caption,
-      media_type: videoUrl ? "video" : "photo", video_url: videoUrl, effect: effect.id,
+      media_type: videoUrl ? "video" : "photo", video_url: videoUrl, effect: effect.id, overlays: JSON.stringify(overlays),
       music_id: music && music.id, music_title: music && music.title,
       music_url: music && music.url, created_at: now(), expires_at: now() + 24 * 3600000 };
-    await db.prepare("INSERT INTO stories(id,user_id,photo_id,caption,music_id,music_title,music_url,created_at,expires_at,media_type,video_url,effect) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
+    await db.prepare("INSERT INTO stories(id,user_id,photo_id,caption,music_id,music_title,music_url,created_at,expires_at,media_type,video_url,effect,overlays) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
       .bind(story.id, story.user_id, story.photo_id, story.caption, story.music_id,
         story.music_title, story.music_url, story.created_at, story.expires_at,
-        story.media_type, story.video_url, story.effect).run();
+        story.media_type, story.video_url, story.effect, story.overlays).run();
     return json({ story: { id: story.id, isAi: false,
       author: { id: me.id, username: me.username, displayName: me.display_name,
         avatarPhotoId: me.avatar_photo_id, isAi: false },
       mediaType: story.media_type, videoUrl, photoId, imageUrl: null, caption,
-      style: STORY_STYLES[0], music, effect,
+      style: STORY_STYLES[0], music, effect, overlays,
       createdAt: story.created_at, expiresAt: story.expires_at, mine: true } }, 201);
   }
   if (method === "DELETE" && seg[0] === "stories" && seg[1]) {

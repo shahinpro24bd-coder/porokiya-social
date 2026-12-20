@@ -486,3 +486,18 @@ rounded), video story 15s, photo 6s progress. SW/assets v104.
   (harami/beyadop/shala/abal/chagol/gadha), "ja vag / chat e hero
   giri bad de / mukhta samla" tail. Heavy sexual gali back na.
   Meye seen/warning/block rule ager motoi.
+
+## v105 — Story post system full-screen camera/editor
+Owner: "story post er system ui instagram er moto koro".
+Create story ekhn sheet na — full-screen 9:16 camera/editor
+(interface-e onno platform-er name/icon nai): live camera preview,
+flip, flash/torch, tap-e photo, hold-e video record (15s), gallery
+image/MP4/WebM, CREATE text mode gradient background cycle. Media
+nile right tool rail: Aa text (font/color/size/highlight), sticker
+(emoji/location/time/date/question/poll/mention/hashtag), music
+(1000+ search/preview), effects thumbnail strip, draw pen
+(color/brush/undo), link (video/MP3). Text/sticker drag kore
+bosano jay, select kore delete. Bottom-e "Your story" + send arrow.
+Overlay (text/sticker/draw) server-e sanitize kore save hoy, viewer-e
+same position-e render hoy. Video file zero-storage host route diye
+upload hoy (reel hoy na). SW/assets/version v105.

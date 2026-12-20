@@ -203,6 +203,7 @@ CREATE TABLE IF NOT EXISTS stories (
   music_id TEXT,
   music_title TEXT,
   music_url TEXT,
+  overlays TEXT,
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,
   media_type TEXT,

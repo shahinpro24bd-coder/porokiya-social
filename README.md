@@ -521,3 +521,17 @@ instrumental track (SoundHelix) theke baje; panel-ei lekha ache
 "Free instrumental preview — original gan na". User nijer MP3
 link dile setai original bajbe. Ager 1000 song id/title/category
 same rakha hoise jeno purano story mile. SW/assets/version v106.
+
+## v107 — Story music baje na fix
+Owner: "music baje na". Karon: preview/viewer cross-origin direct
+MP3-te 150s porjonto seek kore bajto — slow net/phone WebView-te
+audio start hotei story (6s) shesh, ar prottek story-te new
+Audio() bole autoplay unlock-o thakto na; editor-e camera mic
+stream music-ke communication/earpiece mode-e niye jeto. Fix:
+same-origin proxy `/api/story-audio/N.mp3` (Range passthrough,
+edge cache, guest-ok), seek bad (0s theke baje, directUrl
+fallback), ekta shared gesture-unlocked audio element preview +
+viewer duitay reuse, autoplay block hole ♪ off dekhay tap-e baje,
+camera preview video-only (mic sudhu hold-record-e), SW audio
+request intercept kore na. Purano story-r catalog gaan-o proxy
+diye bajbe. SW/assets/version v107.

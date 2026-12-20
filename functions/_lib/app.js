@@ -3582,9 +3582,14 @@ function storySongMeta(n, cat, title) {
     tags: (cat + " " + title).toLowerCase(),
     trending: trendKey < 250, trendRank: trendKey < 250 ? trendKey + 1 : null,
     trendScore: STORY_SONG_TOTAL - trendKey,
-    coverHue: (n * 47) % 360, startAt: (n * 17) % 150, previewSeconds: 30,
+    coverHue: (n * 47) % 360, startAt: 0, previewSeconds: 30,
     previewType: "free-instrumental", isOriginal: false, note: STORY_SONG_NOTE,
-    url: `https://www.soundhelix.com/examples/mp3/SoundHelix-Song-${(n % 16) + 1}.mp3`,
+    // v107 music baje na fix: cross-origin direct MP3 + 150s seek-e
+    // phone-e (slow net/WebView) audio start-i hoto na, story 6s-e
+    // shesh. Ekhn same-origin proxy (/api/story-audio/N.mp3, edge
+    // cache + Range) theke 0s thekei baje; directUrl fallback.
+    url: `/api/story-audio/${(n % 16) + 1}.mp3`,
+    directUrl: `https://www.soundhelix.com/examples/mp3/SoundHelix-Song-${(n % 16) + 1}.mp3`,
   };
 }
 function storySongAt(i) {
@@ -3837,7 +3842,8 @@ async function route(req, env, url, method, seg, ctx) {
   const guestVideo = (method === "GET" && seg.join("/") === "reels") ||
     (method === "GET" && seg[0] === "users" && seg[1] && seg[2] === "reels") ||
     (method === "POST" && seg[0] === "reels" && seg[1] && seg[2] === "view") ||
-    (method === "GET" && seg[0] === "vstream" && seg[1] && seg[2] === "meta");
+    (method === "GET" && seg[0] === "vstream" && seg[1] && seg[2] === "meta") ||
+    (method === "GET" && seg[0] === "story-audio" && /^\d+\.mp3$/.test(seg[1] || ""));
   if (!me && !guestVideo) return err(401, "Please log in");
   if (method === "GET" && seg.join("/") === "me") {
     if (!me.last_seen_at || now() - me.last_seen_at > 300000) { // v89: heartbeat write 5min-e ekbar
@@ -3851,6 +3857,27 @@ async function route(req, env, url, method, seg, ctx) {
     if (url.searchParams.get("lite") === "1")
       return json({ unreadNotifications: unread.n, unreadMessages: unreadMsg.n });
     return json({ user: { ...publicUser(me), email: me.email }, unreadNotifications: unread.n, unreadMessages: unreadMsg.n });
+  }
+  // ---- v107 story audio proxy: same-origin, Range passthrough,
+  // edge-cached — phone-e preview/viewer music sathe sathe baje ----
+  if (method === "GET" && seg[0] === "story-audio" && /^\d+\.mp3$/.test(seg[1] || "")) {
+    const no = parseInt(seg[1], 10);
+    if (no < 1 || no > 16) return err(404, "Song not found");
+    const fn = (env && env.__fetch) || globalThis.fetch;
+    const range = req.headers.get("range");
+    let upstream;
+    try {
+      upstream = await fn(`https://www.soundhelix.com/examples/mp3/SoundHelix-Song-${no}.mp3`, {
+        headers: range ? { range } : {},
+        cf: { cacheEverything: true, cacheTtl: 604800 },
+      });
+    } catch { return err(502, "Music load holo na"); }
+    if (!upstream.ok && upstream.status !== 206) return err(502, "Music load holo na");
+    const h = { "content-type": "audio/mpeg", "accept-ranges": "bytes",
+      "cache-control": "public, max-age=604800, immutable" };
+    for (const k of ["content-length", "content-range"])
+      if (upstream.headers.get(k)) h[k] = upstream.headers.get(k);
+    return new Response(upstream.body, { status: upstream.status, headers: h });
   }
   // ---- v106 story music: 5000 catalog, For You/Trending/category
   // chips, search (Roman + Bangla script), honest free preview ----
@@ -3882,7 +3909,8 @@ async function route(req, env, url, method, seg, ctx) {
         const base = no >= 1 && no <= STORY_SONG_TOTAL ? storySongAt(no - 1) : {};
         return { ...base, id: r.music_id, title: r.music_title || base.title || "Music",
           category: r.music_category || base.category || null,
-          artist: r.music_artist || base.artist || null, url: r.music_url }; })() : null,
+          artist: r.music_artist || base.artist || null,
+          url: base.url || r.music_url }; })() : null,
       createdAt: r.created_at, expiresAt: r.expires_at, mine: r.user_id === me.id }));
     return json({ stories: [...real, ...aiStoriesFor(me.id)],
       music: storySongSearch("", "foryou").slice(0, 24), musicTotal: STORY_SONG_TOTAL,

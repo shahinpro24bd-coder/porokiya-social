@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 106;
+const APP_VERSION = 107;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -2651,9 +2651,38 @@ async function viewSinglePost(view, postId) {
    baje (tap gesture), 5s por auto next, ekta sound-i ekbare.
    ============================================================ */
 let storyList = [], storyMusicList = [], storyMusicCategories = [], storyMusicNote = "", storyEffectList = [], storyAudio = null, storyTimer = null;
+// v107 music baje na fix: EKTA shared audio element reuse hoy.
+// Prottek story/preview-te new Audio() banale phone WebView/Safari
+// autoplay block kore (gesture-unlock element-e thake, notun-e na).
+// Seek-o nai — 0s theke same-origin proxy diye sathe sathe baje.
+function getStoryAudio() {
+  if (!storyAudio) {
+    storyAudio = new Audio();
+    storyAudio.preload = "auto";
+    storyAudio.setAttribute("playsinline", "");
+  }
+  return storyAudio;
+}
+function playStoryMusic(music, { loop = false } = {}) {
+  const a = getStoryAudio();
+  const src = music && music.url;
+  if (!src) return Promise.resolve(false);
+  a.loop = !!loop; a.muted = false; a.volume = 0.9;
+  if (a.dataset.src !== src) {
+    a.dataset.src = src; a.dataset.fallback = music.directUrl || "";
+    a.src = src;
+  } else { try { a.currentTime = 0; } catch {} }
+  const tryPlay = () => a.play().then(() => true).catch(() => false);
+  return tryPlay().then((ok) => {
+    if (ok || !a.dataset.fallback || a.dataset.src === a.dataset.fallback) return ok;
+    // proxy fail hole direct source-e ekbar fallback
+    a.dataset.src = a.dataset.fallback; a.src = a.dataset.fallback;
+    return tryPlay();
+  });
+}
 function stopStoryMedia() {
   if (storyTimer) { clearTimeout(storyTimer); storyTimer = null; }
-  if (storyAudio) { try { storyAudio.pause(); } catch {} storyAudio = null; }
+  if (storyAudio) { try { storyAudio.pause(); } catch {} } // element rakha: unlock thake
   document.querySelectorAll(".story-viewer video").forEach((v) => { try { v.pause(); } catch {} });
 }
 function storyImg(st) { return st.photoId ? photoUrl(st.photoId) : st.imageUrl; }
@@ -2713,17 +2742,16 @@ function openStoryViewer(startIdx) {
       } catch (e) { toast(e.message); }
     };
     if (st.music && st.music.url) {
-      storyAudio = new Audio(st.music.url);
-      storyAudio.loop = true; storyAudio.volume = 0.85;
-      const seekAt = Number(st.music.startAt) || 0;
-      if (seekAt) storyAudio.addEventListener("loadedmetadata", () => {
-        try { storyAudio.currentTime = Math.min(seekAt, Math.max(0, (storyAudio.duration || seekAt + 10) - 10)); } catch {} }, { once: true });
-      storyAudio.play().catch(() => {});
       const mute = wrap.querySelector("[data-mute]");
+      // autoplay block hole ♪ off dekhabe — tap korlei (gesture) bajbe
+      playStoryMusic(st.music, { loop: true }).then((ok) => {
+        if (mute && storyList[idx] === st) mute.classList.toggle("off", !ok);
+      });
       if (mute) mute.onclick = () => {
-        if (!storyAudio) return;
-        if (storyAudio.paused) storyAudio.play().catch(() => {}); else storyAudio.pause();
-        mute.classList.toggle("off", storyAudio.paused);
+        const a = getStoryAudio();
+        if (a.paused) playStoryMusic(st.music, { loop: true })
+          .then((ok) => mute.classList.toggle("off", !ok));
+        else { a.pause(); mute.classList.add("off"); }
       };
     }
     storyTimer = setTimeout(() => { idx++; show(); }, dur * 1000);
@@ -2934,11 +2962,12 @@ async function openCreateStory() {
       musicId = id; musicUrl = ""; stopMusicPreview();
       if (m && !wasPlaying) {
         musicPlayingId = id;
-        storyAudio = new Audio(m.url); storyAudio.volume = 0.9;
-        const seekAt = Number(m.startAt) || 0;
-        if (seekAt) storyAudio.addEventListener("loadedmetadata", () => {
-          try { storyAudio.currentTime = Math.min(seekAt, Math.max(0, (storyAudio.duration || seekAt + 10) - 10)); } catch {} }, { once: true });
-        storyAudio.play().catch(() => {});
+        playStoryMusic(m).then((ok) => {
+          if (!ok && musicPlayingId === id) {
+            musicPlayingId = ""; renderMusicPanel();
+            toast("Music bajlo na — abar tap koro");
+          }
+        });
         musicPreviewTimer = setTimeout(() => { stopMusicPreview(); renderMusicPanel(); },
           (Number(m.previewSeconds) || 30) * 1000);
       }
@@ -3047,8 +3076,11 @@ async function openCreateStory() {
     }
     try {
       stopCam();
+      // v107: preview-te mic na — mic stream thakle phone audio
+      // session communication mode-e giye music preview earpiece-e
+      // chole jeto / shona jeto na. Mic sudhu record-er somoy.
       stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: facing, width: { ideal: 720 }, height: { ideal: 1280 } }, audio: true });
+        video: { facingMode: facing, width: { ideal: 720 }, height: { ideal: 1280 } }, audio: false });
       camEl.srcObject = stream; camEl.hidden = false; bgEl.hidden = true; msg.hidden = true;
       camEl.classList.toggle("mirror", facing === "user");
     } catch {
@@ -3082,12 +3114,19 @@ async function openCreateStory() {
   let pressAt = 0, holdTimer = null;
   shutter.addEventListener("pointerdown", () => {
     pressAt = Date.now();
-    holdTimer = setTimeout(() => { // hold = video record (max 15s)
+    holdTimer = setTimeout(async () => { // hold = video record (max 15s)
       if (!stream || typeof MediaRecorder === "undefined") return;
       const chunks = [];
-      try { recorder = new MediaRecorder(stream); } catch { return; }
+      let micStream = null, recStream = stream;
+      try { // voice-er jonno mic sudhu record-e, pore bondho
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        recStream = new MediaStream([...stream.getVideoTracks(), ...micStream.getAudioTracks()]);
+      } catch {}
+      try { recorder = new MediaRecorder(recStream); } catch {
+        if (micStream) micStream.getTracks().forEach((t) => t.stop()); return; }
       recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       recorder.onstop = () => { clearTimeout(recTimer); shutter.classList.remove("rec");
+        if (micStream) micStream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(chunks, { type: recorder.mimeType || "video/webm" });
         const ext = blob.type.includes("mp4") ? "mp4" : "webm";
         media = { kind: "video", file: new File([blob], "story." + ext, { type: blob.type }),

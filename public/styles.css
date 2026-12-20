@@ -2980,3 +2980,20 @@ html{scroll-behavior:auto}
 .se-flashfx::after{content:"";position:absolute;inset:0;background:#fff;z-index:20;animation:seFlash .18s ease both}
 @keyframes seFlash{from{opacity:.95}to{opacity:0}}
 @media(prefers-reduced-motion:reduce){.se-flashfx::after{animation:none}}
+
+/* v106 story music library: chips, cover tile, trending, preview */
+.se-music-cats{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.se-music-cats::-webkit-scrollbar{display:none}
+.se-music-cats button{flex:none;border:1px solid rgba(255,255,255,.35);background:none;color:#fff;
+  border-radius:99px;padding:7px 13px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
+.se-music-cats button small{opacity:.65;font-weight:600}
+.se-music-cats button.on{background:#fff;color:#000;border-color:#fff}
+.se-music-note{font-size:11.5px;line-height:1.4;color:rgba(255,255,255,.68)}
+.se-music-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12px;color:rgba(255,255,255,.7)}
+.story-music-cover{width:44px;height:44px;border-radius:10px;flex:none;color:#fff;font-size:20px;
+  display:flex;align-items:center;justify-content:center;text-shadow:0 1px 6px rgba(0,0,0,.4)}
+.story-music-title{display:block;font-weight:600}
+.story-trend{font-style:normal;font-size:11px;font-weight:800;color:#ff7a1a;white-space:nowrap}
+.story-music-check{color:#0095f6;font-weight:900;font-size:16px;flex:none}
+.story-music-empty{padding:18px 12px;text-align:center;color:rgba(255,255,255,.7);font-size:13px}
+.se-music-list .story-music small{color:rgba(255,255,255,.62);text-transform:none}

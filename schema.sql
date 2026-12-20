@@ -194,7 +194,7 @@ CREATE TABLE IF NOT EXISTS ai_friend_requests (
   PRIMARY KEY (user_id, ai_id)
 );
 
--- v104 stories: user photo/video+song+effect (24h). AI stories virtual real photo/video.
+-- v104/v106 stories: user photo/video+song+effect (24h). AI stories virtual real photo/video.
 CREATE TABLE IF NOT EXISTS stories (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
@@ -208,5 +208,7 @@ CREATE TABLE IF NOT EXISTS stories (
   expires_at INTEGER NOT NULL,
   media_type TEXT,
   video_url TEXT,
-  effect TEXT
+  effect TEXT,
+  music_category TEXT,
+  music_artist TEXT
 );

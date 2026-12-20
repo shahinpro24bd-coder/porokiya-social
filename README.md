@@ -501,3 +501,23 @@ bosano jay, select kore delete. Bottom-e "Your story" + send arrow.
 Overlay (text/sticker/draw) server-e sanitize kore save hoy, viewer-e
 same position-e render hoy. Video file zero-storage host route diye
 upload hoy (reel hoy na). SW/assets/version v105.
+
+## v106 — Story music library (5000 songs, categories, trending)
+Owner: "Instagram story option e joto gaan available ase,
+jeivabe ase shob dew". Story music ekhn boro library system:
+catalog 1000 theke **5000**, music panel-e **For You / Trending /
+Bollywood / Bangla / Hindi Romantic / Bangla Romantic / Sad /
+Party / Travel / Friend-Adda / Motivational / Chill / Retro /
+Wedding / Rain / Night Drive / Cafe / Gym / Festival / Cricket /
+Family** shoho category chips (count shoho), search English +
+Roman Bangla (prem, adda, bristi, biye) + Bangla script
+(বৃষ্টি, বাংলা, বলিউড) diye kaj kore, prottek row-te cover tile,
+title, artist line, category, trending hole 🔥 rank, selected
+check, tap-e 30 second preview play/pause (prottek gaan alada
+jayga theke shuru hoy), More songs page kore load, count dekhay.
+**Honest limit:** copyrighted Bollywood/Bangla ORIGINAL gaan
+host kora hoy na — title gula vibe/style name, preview free
+instrumental track (SoundHelix) theke baje; panel-ei lekha ache
+"Free instrumental preview — original gan na". User nijer MP3
+link dile setai original bajbe. Ager 1000 song id/title/category
+same rakha hoise jeno purano story mile. SW/assets/version v106.

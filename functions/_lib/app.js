@@ -3512,7 +3512,7 @@ export async function handleRequest(req, env, ctx) {
    ghura, beach, adda, travel, nijer selfie (author-er real
    photo boro kore). Photo/video Pexels free hotlink (HEAD
    verify 200), zero storage, VIRTUAL (DB write nai).
-   Music: 1000 song catalog (Bollywood vibe / Bangla vibe /
+   Music: v106 5000 song catalog (For You/Trending/Bollywood/Bangla/
    romantic / sad / party / travel...) — copyrighted original
    gan host kora hoy na, free instrumental vibe track baje;
    user nijer MP3 link dile setai bajbe. Effects 24ta.
@@ -3531,12 +3531,124 @@ const STORY_SONG_CATS = [
   ["Retro", ["Purono Din", "Radio Gaan", "Cassette Yug", "Sada Kalo Mon", "Nostalgia", "Agertom Din", "Chithi Gaan", "Bioscope", "Gramophone", "Shriti Kotha"]],
 ];
 const STORY_SONG_SUFFIX = ["", " (Feel)", " (Night Mix)", " (Acoustic)", " (Slow)", " (Beat)", " (Reprise)", " (Live Feel)", " (Piano)", " (Remix)"];
+// v106: Instagram story music-er moto boro library feel —
+// For You / Trending, category chips, search (English + Roman
+// Bangla + Bangla script), artist line, trending rank, cover
+// tile, 30s preview. Catalog 5000. HONEST: egula copyrighted
+// Bollywood/Bangla ORIGINAL gan na — title gula vibe/style name,
+// preview free instrumental track (SoundHelix) theke baje, prottek
+// entry-te previewType/isOriginal/note diye clear bola ache.
+// User nijer MP3 link dile setai original bajbe.
+const STORY_SONG_TOTAL = 5000;
+const STORY_SONG_NOTE = "Free instrumental preview — original gan na. Nijer MP3 link dile original bajbe.";
+const STORY_SONG_MORE_CATS = [
+  ["Trending Now", "trending viral reel popular top chart ট্রেন্ডিং ভাইরাল", "Mixed", ["Viral Reel Beat", "Trending Hook", "Top Chart Mood", "Reel Star Feeling", "Viral Dance Step", "Trending Love Tune", "Popular Hook Line", "Chart Topper Vibe", "Reel Transition Beat", "Viral Night Mood"]],
+  ["Bollywood", "bollywood hindi film mumbai desi বলিউড হিন্দি", "Hindi", ["Dil Dhadakne Do Feeling", "Ishq Wala Mausam", "Nach Baliye Beat", "Tere Bina Shaam", "Mohabbat Ka Rang", "Dhadkan Wali Raat", "Sajna Ve Mood", "Filmy Entry Song", "Barsaat Ki Boondein", "Pyar Bhara Pal"]],
+  ["Bangla", "bangla bengali dhaka gaan বাংলা গান ঢাকা", "Bangla", ["Moner Ghore Tumi", "Bristi Bheja Shondhya", "Nodi Ar Nouka", "Gram Banglar Shur", "Bhalobashar Chithi", "Ekla Poth Chola", "Shondhya Belar Gaan", "Bondhur Adda Shur", "Hridoyer Kotha", "Chena Pother Gaan"]],
+  ["Hindi Romantic", "hindi romantic prem pyar ishq mohabbat রোমান্টিক প্রেম", "Hindi", ["Tumse Hi Subah", "Dil Ka Rishta", "Chand Se Baatein", "Teri Muskurahat", "Ishq Ka Safar", "Haathon Mein Haath", "Nazron Se Nazrein", "Pyar Ki Kahani", "Dil Ne Kaha", "Saathiya Mood"]],
+  ["Bangla Romantic", "bangla romantic prem bhalobasha ভালোবাসা প্রেম", "Bangla", ["Tumi Ele Mon-e", "Chokhe Chokhe Kotha", "Haat Dhore Hanta", "Swapne Dekha Tumi", "Mon Bole Bhalobashi", "Kache Ele Tumi", "Duijoner Golpo", "Prem Mane Tumi", "Hridoy Chhuye Gelo", "Bhalobashar Din"]],
+  ["Sad / Mon Kharap", "sad mon kharap dukho kanna biday দুঃখ মন খারাপ কান্না", "Mixed", ["Mon Kharap-er Raat", "Chokher Jole Bhasha", "Biday-er Shondhya", "Harano Manush", "Nirob Betha", "Purono Kotha Mone Pore", "Bhanga Swapno", "Eka Raat-er Gaan", "Shesh Dekha", "Opekkhar Din"]],
+  ["Party / Dance", "party dance dj nacho beat club পার্টি নাচ", "Mixed", ["Dance Floor-e Aagun", "DJ Bajao Jore", "Nacho Nacho Sobai", "Party Night Fever", "Beat-e Beat-e Moja", "Weekend Dance Mood", "Club Light Jholmol", "Energy Full Charge", "Masti-r Raat", "Nach-er Taan"]],
+  ["Travel / Ghura", "travel ghura trip pahar somudro road ভ্রমণ ঘোরা পাহাড় সমুদ্র", "Mixed", ["Paharer Kole Ghura", "Somudro Hawa Gaye", "Road Trip-er Gaan", "Ghurte Jai Bondhura", "Bus-er Janala Diye", "Notun Shohor Dekha", "Sunset Point-e Boshe", "Megher Upor Diye", "Nodi Poth-e Bhraman", "Adventure Shuru"]],
+  ["Friend / Adda", "friend bondhu adda cha gang বন্ধু আড্ডা চা", "Bangla", ["Bondhu Mane Hashi", "Adda-r Table-e", "Cha-er Cup-e Golpo", "Purono Bondhur Kotha", "Hashi Thattar Din", "School Life-er Sriti", "Gang Niye Ghura", "Modhur Sriti Gula", "Bondhutto Chirodin", "Eksathe Poth Chola"]],
+  ["Motivational", "motivational inspiration shahosh swapno success অনুপ্রেরণা সাহস স্বপ্ন", "Mixed", ["Har Manbo Na", "Uthe Darao Abar", "Swapno Puron Hobei", "Lokkho Thik Rakho", "Ami Parbo-i", "Shahosh Niye Ego", "Notun Shuru Ajke", "Joy Ashbei Ekdin", "Porisrom Kokhono Britha Na", "Asha Chharo Na"]],
+  ["Chill / Lo-fi", "chill lofi relax shanto coffee বিকেল শান্ত কফি", "Mixed", ["Slow Bikel-er Hawa", "Coffee Ar Nirobota", "Bikel Belar Alo", "Halka Hawa Mon-e", "Mon Shanto Kore", "Janalar Pase Boshe", "Lo-fi Raat-er Shur", "Shanto Shondhya Name", "Meghla Akash Dekhe", "Nirob Bikel Katai"]],
+  ["Retro / Old", "retro old purono classic radio cassette পুরনো ক্লাসিক", "Mixed", ["Purono Diner Gaan", "Radio-te Bajto", "Cassette-er Jug", "Sada Kalo Chhobi", "Nostalgia-r Shondhya", "Agertom Diner Kotha", "Chithir Pata Khule", "Bioscope Dekhar Din", "Gramophone-er Shur", "Sriti-r Album Khule"]],
+  ["Wedding / Biye", "wedding biye shadi holud গায়ে হলুদ বিয়ে शादी", "Mixed", ["Biye Barir Dhol", "Holud Shondhyar Gaan", "Shadi Mubarak Mood", "Konya Sajlo Ajke", "Bor Jatri Elo", "Mehndi Raat-er Nach", "Sangeet-er Dhamaka", "Duijoner Notun Jibon", "Biye-r Hashi Khushi", "Shubho Bibaho"]],
+  ["Rain / Bristi", "rain bristi monsoon borsha বৃষ্টি বর্ষা", "Bangla", ["Bristi Porche Jhiri Jhiri", "Megh Boleche Ashbo", "Bheja Poth-e Hanta", "Borshar Prothom Din", "Janala Diye Bristi", "Cha Ar Bristir Adda", "Meghla Din-er Gaan", "Bristi Bheja Bikel", "Nodi Uthleche Ajke", "Borsha Elo Re"]],
+  ["Night Drive", "night drive raat long drive গাড়ি রাত ড্রাইভ", "Mixed", ["Raat-er Highway", "Long Drive-e Tumi Ami", "Shohorer Alo Pichhone", "Midnight Road Mood", "Gari Cholche Dure", "Raat Jaga Shohor", "Neon Light-er Poth", "Chand Utheche Akashe", "Drive Ar Purono Gaan", "Raat-er Hawa Gaye"]],
+  ["Cafe / Cha", "cafe cha coffee adda bikel ক্যাফে চা কফি", "Bangla", ["Cha-er Dokane Adda", "Coffee Cup-e Bikel", "Cafe-r Janala Pase", "Adda Ar Cha Shesh Na", "Bikel-er Cha Biskut", "Bondhuder Cha Chakra", "Gorom Cha-e Chumuk", "Cafe Music Bajche", "Cha Adda Golpo", "Shondhyar Cha-er Asor"]],
+  ["Gym / Energy", "gym workout energy fitness run জিম শক্তি", "Mixed", ["Gym-e Aagun Lagao", "Workout Beast Mode", "Energy Charge Full", "Run Run Run", "Fitness-er Jonno Lorai", "Sokal-er Exercise", "Power Full Body-te", "No Pain No Gain", "Champion-er Mon", "Strong Hote Hobe"]],
+  ["Festival / Utsab", "festival eid puja utsab উৎসব ঈদ পূজা", "Mixed", ["Eid-er Chand Utheche", "Utsab-er Hashi Khushi", "Puja-r Dhol Bajche", "Notun Jama Pore", "Mela-te Ghura Ghuri", "Anondo-r Din Ajke", "Shubho Utsab Sobai-ke", "Rong-er Khela Ajke", "Parbon-er Gaan Bajao", "Khushir Jowar Elo"]],
+  ["Cricket / Sports", "cricket sports khela match bangladesh ক্রিকেট খেলা ম্যাচ", "Bangla", ["Cricket Math-e Jowar", "Bangladesh Jitbei", "Chhakka Maro Jore", "Match-er Uttejona", "Gallery-te Chillachilli", "Wicket Porlo Re", "Khela Hobe Ajke", "Champion Team Amader", "Run-er Bonna Boye", "Shesh Over-er Thrill"]],
+  ["Family / Poribar", "family poribar ma baba basha পরিবার মা বাবা বাসা", "Bangla", ["Ma-er Hater Ranna", "Babar Shashon Bhalobasha", "Bashay Fera-r Shanti", "Poribar Manei Sukh", "Bhai Bon-er Hashi", "Gramer Bashar Uthan", "Ma Boleche Kheye Ja", "Babar Chhaya Mathay", "Shongshar-er Golpo", "Bashar Manush Gula"]],
+];
+const STORY_SONG_VARIANTS = ["", " (Acoustic)", " (Piano)", " (Slow)", " (Beat)", " (Night Mix)", " (Reprise)", " (Live Feel)", " (Remix)", " (Instrumental)", " (Lo-fi)", " (Strings)", " (Flute)", " (Guitar)", " (Chill Mix)", " (Dance Mix)", " (Rain Mix)", " (Sunset Mix)", " (Morning Mix)", " (Extended)"];
+const STORY_SONG_ARTISTS = {
+  "Bollywood": ["Bollywood Vibe Artists", "Hindi Film Vibe", "Mumbai Melody Vibe", "Desi Beat Vibe"],
+  "Bollywood Vibe": ["Bollywood Vibe Artists", "Hindi Film Vibe", "Mumbai Melody Vibe", "Desi Beat Vibe"],
+  "Bangla": ["Bangla Vibe Artists", "Dhaka Melody Vibe", "Nodi Parer Shur", "Bangla Adda Vibe"],
+  "Bangla Vibe": ["Bangla Vibe Artists", "Dhaka Melody Vibe", "Nodi Parer Shur", "Bangla Adda Vibe"],
+};
+function storySongMeta(n, cat, title) {
+  const trendKey = (n * 2654435761) % STORY_SONG_TOTAL;
+  const artists = STORY_SONG_ARTISTS[cat] ||
+    [cat.split(" /")[0] + " Vibe Artists", "dnjbook Vibe Artists", "Story Mood Vibe", "Free Preview Artists"];
+  return {
+    id: "song-" + (n + 1), title, category: cat, mood: cat,
+    artist: artists[n % artists.length],
+    language: /Bangla|Friend|Rain|Cafe|Cricket|Family/.test(cat) ? "Bangla"
+      : /Bollywood|Hindi/.test(cat) ? "Hindi" : "Mixed",
+    tags: (cat + " " + title).toLowerCase(),
+    trending: trendKey < 250, trendRank: trendKey < 250 ? trendKey + 1 : null,
+    trendScore: STORY_SONG_TOTAL - trendKey,
+    coverHue: (n * 47) % 360, startAt: (n * 17) % 150, previewSeconds: 30,
+    previewType: "free-instrumental", isOriginal: false, note: STORY_SONG_NOTE,
+    url: `https://www.soundhelix.com/examples/mp3/SoundHelix-Song-${(n % 16) + 1}.mp3`,
+  };
+}
 function storySongAt(i) {
-  const n = ((i % 1000) + 1000) % 1000;
-  const [cat, titles] = STORY_SONG_CATS[Math.floor(n / 100) % 10];
-  const title = titles[Math.floor(n / 10) % 10] + STORY_SONG_SUFFIX[n % 10];
-  return { id: "song-" + (n + 1), title, category: cat, mood: cat,
-    url: `https://www.soundhelix.com/examples/mp3/SoundHelix-Song-${(n % 16) + 1}.mp3` };
+  const n = ((i % STORY_SONG_TOTAL) + STORY_SONG_TOTAL) % STORY_SONG_TOTAL;
+  if (n < 1000) { // ager 1000 id/title/category same (purano story mile)
+    const [cat, titles] = STORY_SONG_CATS[Math.floor(n / 100) % 10];
+    const title = titles[Math.floor(n / 10) % 10] + STORY_SONG_SUFFIX[n % 10];
+    const m = storySongMeta(n, cat, title);
+    m.tags += " " + (cat === "Bollywood Vibe" ? "bollywood hindi film বলিউড হিন্দি"
+      : cat === "Bangla Vibe" ? "bangla bengali বাংলা গান" : "");
+    return m;
+  }
+  const k = n - 1000; // 4000 new: 20 category x 200
+  const [cat, keywords, lang, titles] = STORY_SONG_MORE_CATS[Math.floor(k / 200) % 20];
+  const within = k % 200;
+  const title = titles[Math.floor(within / 20) % 10] + STORY_SONG_VARIANTS[within % 20];
+  const m = storySongMeta(n, cat, title);
+  m.language = lang; m.tags += " " + keywords;
+  return m;
+}
+function storySongCategories() {
+  const counts = {};
+  for (let i = 0; i < STORY_SONG_TOTAL; i++) {
+    const c = storySongAt(i).category; counts[c] = (counts[c] || 0) + 1;
+  }
+  const order = ["Trending Now", "Bollywood", "Bangla", "Hindi Romantic", "Bangla Romantic",
+    "Bollywood Vibe", "Bangla Vibe", "Romantic", "Sad / Mon Kharap", "Sad", "Party / Dance", "Party",
+    "Travel / Ghura", "Travel", "Friend / Adda", "Friend", "Motivational", "Chill / Lo-fi", "Chill",
+    "Retro / Old", "Retro", "Wedding / Biye", "Rain / Bristi", "Night Drive", "Cafe / Cha",
+    "Gym / Energy", "Festival / Utsab", "Cricket / Sports", "Family / Poribar"];
+  return [{ id: "foryou", label: "For You", count: STORY_SONG_TOTAL },
+    { id: "trending", label: "Trending", count: 250 },
+    ...order.filter((c) => counts[c]).map((c) => ({ id: c, label: c, count: counts[c] }))];
+}
+const STORY_SONG_ALIASES = {
+  hindi: "bollywood", film: "bollywood", bengali: "bangla", prem: "romantic",
+  bhalobasha: "romantic", valobasha: "romantic", dukho: "sad", kanna: "sad",
+  nach: "party dance", ghura: "travel", bondhu: "friend adda", bristi: "rain",
+  borsha: "rain", biye: "wedding", shadi: "wedding", cha: "cafe", khela: "cricket",
+  poribar: "family", "বলিউড": "bollywood", "হিন্দি": "bollywood", "বাংলা": "bangla",
+  "গান": "bangla bollywood", "রোমান্টিক": "romantic", "প্রেম": "romantic",
+  "ভালোবাসা": "romantic", "দুঃখ": "sad", "বন্ধু": "friend", "আড্ডা": "adda",
+  "বৃষ্টি": "rain", "বিয়ে": "wedding", "ক্রিকেট": "cricket", "ট্রেন্ডিং": "trending",
+};
+function storySongSearch(q, category) {
+  let all = Array.from({ length: STORY_SONG_TOTAL }, (_, i) => storySongAt(i));
+  if (category === "trending") all = all.filter((m) => m.trending);
+  else if (category && category !== "foryou")
+    all = all.filter((m) => m.category.toLowerCase() === category.toLowerCase());
+  const raw = String(q || "").toLowerCase().trim();
+  if (!raw) return all.sort((a, b) => b.trendScore - a.trendScore);
+  const termGroups = raw.split(/\s+/).map((t) => [t, ...(STORY_SONG_ALIASES[t] || "").split(" ")].filter(Boolean));
+  const scored = [];
+  for (const m of all) {
+    const hay = (m.title + " " + m.artist + " " + m.category + " " + m.language + " " + m.tags).toLowerCase();
+    if (!termGroups.every((g) => g.some((t) => hay.includes(t)))) continue;
+    let score = m.trendScore / STORY_SONG_TOTAL;
+    if (m.title.toLowerCase().startsWith(raw)) score += 100;
+    else if (m.title.toLowerCase().includes(raw)) score += 60;
+    if (m.category.toLowerCase().includes(raw)) score += 30;
+    if (m.artist.toLowerCase().includes(raw)) score += 20;
+    scored.push([score, m]);
+  }
+  return scored.sort((a, b) => b[0] - a[0]).map((x) => x[1]);
 }
 const STORY_EFFECTS = [
   ["none", "Normal"], ["vivid", "Vivid"], ["warm", "Warm"], ["cool", "Cool"],
@@ -3594,7 +3706,7 @@ function storyConcept(idx, author) {
   }
   return { concept: c, theme: scene, mediaType, videoUrl, imageUrl,
     caption: STORY_CAPTIONS[c % STORY_CAPTIONS.length],
-    music: storySongAt(c * 37 + 11), effect: STORY_EFFECTS[c % STORY_EFFECTS.length],
+    music: storySongAt(c * 37 + 11 + (c % 5) * 1000), effect: STORY_EFFECTS[c % STORY_EFFECTS.length],
     style: STORY_STYLES[c % STORY_STYLES.length] };
 }
 function aiStoriesFor(meId, t = now(), count = 18) {
@@ -3654,7 +3766,7 @@ async function ensureStoriesTable(env) {
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL, photo_id TEXT,
     caption TEXT NOT NULL DEFAULT '', music_id TEXT, music_title TEXT,
     music_url TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)`).run();
-  for (const col of ["media_type TEXT", "video_url TEXT", "effect TEXT", "overlays TEXT"]) {
+  for (const col of ["media_type TEXT", "video_url TEXT", "effect TEXT", "overlays TEXT", "music_category TEXT", "music_artist TEXT"]) {
     try { await env.DB.prepare(`ALTER TABLE stories ADD COLUMN ${col}`).run(); } catch {}
   }
   storiesTableReady = true;
@@ -3740,13 +3852,19 @@ async function route(req, env, url, method, seg, ctx) {
       return json({ unreadNotifications: unread.n, unreadMessages: unreadMsg.n });
     return json({ user: { ...publicUser(me), email: me.email }, unreadNotifications: unread.n, unreadMessages: unreadMsg.n });
   }
-  // ---- v104 stories: real photo/video + 1000 song + effects ----
+  // ---- v106 story music: 5000 catalog, For You/Trending/category
+  // chips, search (Roman + Bangla script), honest free preview ----
   if (method === "GET" && seg.join("/") === "stories/music") {
-    const q = clean(url.searchParams.get("q") || "", 60).toLowerCase();
-    const offset = Math.max(0, Math.min(950, parseInt(url.searchParams.get("offset") || "0", 10) || 0));
-    const all = Array.from({ length: 1000 }, (_, i) => storySongAt(i))
-      .filter((m) => !q || (m.title + " " + m.category).toLowerCase().includes(q));
-    return json({ music: all.slice(offset, offset + 50), total: all.length, catalog: 1000, effects: STORY_EFFECTS });
+    const q = clean(url.searchParams.get("q") || "", 60);
+    const category = clean(url.searchParams.get("category") || "foryou", 40);
+    const limit = Math.max(10, Math.min(100, parseInt(url.searchParams.get("limit") || "50", 10) || 50));
+    const offset = Math.max(0, Math.min(STORY_SONG_TOTAL, parseInt(url.searchParams.get("offset") || "0", 10) || 0));
+    const all = storySongSearch(q, category);
+    const page = all.slice(offset, offset + limit);
+    return json({ music: page, total: all.length, catalog: STORY_SONG_TOTAL,
+      categories: storySongCategories(), category, q,
+      hasMore: offset + page.length < all.length, nextOffset: offset + page.length,
+      note: STORY_SONG_NOTE, effects: STORY_EFFECTS });
   }
   if (method === "GET" && seg.join("/") === "stories") {
     await ensureStoriesTable(env);
@@ -3760,9 +3878,16 @@ async function route(req, env, url, method, seg, ctx) {
       mediaType: r.media_type || "photo", videoUrl: r.video_url || null,
       photoId: r.photo_id, imageUrl: null, caption: r.caption, theme: null, concept: null,
       style: STORY_STYLES[0], effect: storyEffect(r.effect), overlays: parseStoryOverlays(r.overlays),
-      music: r.music_url ? { id: r.music_id, title: r.music_title || "Music", url: r.music_url } : null,
+      music: r.music_url ? (() => { const no = parseInt((String(r.music_id || "").match(/^song-(\d+)$/) || [])[1] || "0", 10);
+        const base = no >= 1 && no <= STORY_SONG_TOTAL ? storySongAt(no - 1) : {};
+        return { ...base, id: r.music_id, title: r.music_title || base.title || "Music",
+          category: r.music_category || base.category || null,
+          artist: r.music_artist || base.artist || null, url: r.music_url }; })() : null,
       createdAt: r.created_at, expiresAt: r.expires_at, mine: r.user_id === me.id }));
-    return json({ stories: [...real, ...aiStoriesFor(me.id)], music: Array.from({length:24},(_,i)=>storySongAt(i*41)), musicTotal: 1000, effects: STORY_EFFECTS, concepts: 1000 });
+    return json({ stories: [...real, ...aiStoriesFor(me.id)],
+      music: storySongSearch("", "foryou").slice(0, 24), musicTotal: STORY_SONG_TOTAL,
+      musicCategories: storySongCategories(), musicNote: STORY_SONG_NOTE,
+      effects: STORY_EFFECTS, concepts: 1000 });
   }
   if (method === "POST" && seg.join("/") === "stories") {
     if (me.is_ai) return err(403, "AI profile story post korte parbe na");
@@ -3780,7 +3905,7 @@ async function route(req, env, url, method, seg, ctx) {
     const overlays = storyOverlays(b.overlays);
     const caption = clean(b.caption, 140);
     const songNo = parseInt((clean(b.musicId, 32).match(/^song-(\d+)$/) || [])[1] || "0", 10);
-    let music = songNo >= 1 && songNo <= 1000 ? storySongAt(songNo - 1) : null;
+    let music = songNo >= 1 && songNo <= STORY_SONG_TOTAL ? storySongAt(songNo - 1) : null;
     const musicUrlIn = clean(b.musicUrl, 400);
     if (!music && musicUrlIn) {
       if (!/^https:\/\/[^\s]+\.(mp3|m4a|ogg)(\?[^\s]*)?$/i.test(musicUrlIn))
@@ -3791,11 +3916,14 @@ async function route(req, env, url, method, seg, ctx) {
     const story = { id: uid(), user_id: me.id, photo_id: photoId, caption,
       media_type: videoUrl ? "video" : "photo", video_url: videoUrl, effect: effect.id, overlays: JSON.stringify(overlays),
       music_id: music && music.id, music_title: music && music.title,
-      music_url: music && music.url, created_at: now(), expires_at: now() + 24 * 3600000 };
-    await db.prepare("INSERT INTO stories(id,user_id,photo_id,caption,music_id,music_title,music_url,created_at,expires_at,media_type,video_url,effect,overlays) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      music_url: music && music.url, music_category: music && music.category,
+      music_artist: music && music.artist,
+      created_at: now(), expires_at: now() + 24 * 3600000 };
+    await db.prepare("INSERT INTO stories(id,user_id,photo_id,caption,music_id,music_title,music_url,created_at,expires_at,media_type,video_url,effect,overlays,music_category,music_artist) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
       .bind(story.id, story.user_id, story.photo_id, story.caption, story.music_id,
         story.music_title, story.music_url, story.created_at, story.expires_at,
-        story.media_type, story.video_url, story.effect, story.overlays).run();
+        story.media_type, story.video_url, story.effect, story.overlays,
+        story.music_category, story.music_artist).run();
     return json({ story: { id: story.id, isAi: false,
       author: { id: me.id, username: me.username, displayName: me.display_name,
         avatarPhotoId: me.avatar_photo_id, isAi: false },

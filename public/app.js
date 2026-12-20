@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 105;
+const APP_VERSION = 106;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -2650,7 +2650,7 @@ async function viewSinglePost(view, postId) {
    pick/preview ba nijer MP3 link, 24 ghonta. Viewer-e music
    baje (tap gesture), 5s por auto next, ekta sound-i ekbare.
    ============================================================ */
-let storyList = [], storyMusicList = [], storyEffectList = [], storyAudio = null, storyTimer = null;
+let storyList = [], storyMusicList = [], storyMusicCategories = [], storyMusicNote = "", storyEffectList = [], storyAudio = null, storyTimer = null;
 function stopStoryMedia() {
   if (storyTimer) { clearTimeout(storyTimer); storyTimer = null; }
   if (storyAudio) { try { storyAudio.pause(); } catch {} storyAudio = null; }
@@ -2660,7 +2660,7 @@ function storyImg(st) { return st.photoId ? photoUrl(st.photoId) : st.imageUrl; 
 async function loadStoriesRow() {
   try {
     const d = await api("/api/stories");
-    storyList = d.stories || []; storyMusicList = d.music || []; storyEffectList = d.effects || storyEffectList;
+    storyList = d.stories || []; storyMusicList = d.music || []; storyMusicCategories = d.musicCategories || storyMusicCategories; storyMusicNote = d.musicNote || storyMusicNote; storyEffectList = d.effects || storyEffectList;
     const row = document.getElementById("stories");
     if (!row) return;
     row.querySelectorAll("[data-story-idx]").forEach((e) => e.remove());
@@ -2698,7 +2698,7 @@ function openStoryViewer(startIdx) {
       ${st.mediaType === "video" && st.videoUrl
         ? `<video class="story-full fx-${esc((st.effect || {}).id || "none")}" src="${esc(st.videoUrl)}" poster="${esc(storyImg(st))}" autoplay muted loop playsinline></video>`
         : `<img class="story-full fx-${esc((st.effect || {}).id || "none")}" src="${esc(storyImg(st))}" alt="">`}
-      ${st.music ? `<div class="story-song">♪ ${esc(st.music.title)}${st.music.category ? " · " + esc(st.music.category) : ""}</div>` : ""}
+      ${st.music ? `<div class="story-song">♪ ${esc(st.music.title)}${st.music.artist ? " · " + esc(st.music.artist) : st.music.category ? " · " + esc(st.music.category) : ""}</div>` : ""}
       ${st.caption ? `<div class="story-caption pos-${style.pos}" style="color:${esc(style.color)};font-size:${Number(style.size) || 26}px">${esc(st.caption)}</div>` : ""}
       ${storyOverlaysHtml(st.overlays)}
       <button class="story-nav prev" data-prev aria-label="Previous story"></button>
@@ -2715,6 +2715,9 @@ function openStoryViewer(startIdx) {
     if (st.music && st.music.url) {
       storyAudio = new Audio(st.music.url);
       storyAudio.loop = true; storyAudio.volume = 0.85;
+      const seekAt = Number(st.music.startAt) || 0;
+      if (seekAt) storyAudio.addEventListener("loadedmetadata", () => {
+        try { storyAudio.currentTime = Math.min(seekAt, Math.max(0, (storyAudio.duration || seekAt + 10) - 10)); } catch {} }, { once: true });
       storyAudio.play().catch(() => {});
       const mute = wrap.querySelector("[data-mute]");
       if (mute) mute.onclick = () => {
@@ -2752,6 +2755,7 @@ async function openCreateStory() {
   stopStoryMedia();
   if (!storyMusicList.length || !storyEffectList.length) {
     try { const d = await api("/api/stories"); storyMusicList = d.music || storyMusicList;
+      storyMusicCategories = d.musicCategories || storyMusicCategories; storyMusicNote = d.musicNote || storyMusicNote;
       storyEffectList = d.effects || storyEffectList; storyList = d.stories || storyList; } catch {}
   }
   const wrap = document.createElement("div");
@@ -2808,7 +2812,7 @@ async function openCreateStory() {
   let media = null; // {kind:'image'|'video'|'text', file, url, videoUrl}
   let overlays = [], selected = -1, effectId = "none";
   let musicId = "", musicUrl = "", bgIdx = 0, drawing = false, drawColor = "#ffffff", drawWidth = 5;
-  let musicOffset = storyMusicList.length, musicQuery = "";
+  let musicOffset = storyMusicList.length, musicQuery = "", musicCategory = "foryou", musicTotal = 0, musicHasMore = true, musicPlayingId = "", musicPreviewTimer = null;
   const close = () => { stopStoryMedia(); stopCam(); wrap.remove(); document.body.classList.remove("overlay-open"); };
   function stopCam() { if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
   $("[data-close]").onclick = close;
@@ -2893,40 +2897,83 @@ async function openCreateStory() {
       selected = overlays.length - 1; renderOverlays(); hidePanel();
     });
   }
+  function stopMusicPreview() {
+    if (musicPreviewTimer) { clearTimeout(musicPreviewTimer); musicPreviewTimer = null; }
+    musicPlayingId = ""; stopStoryMedia();
+  }
+  function renderMusicChips() {
+    const box = panel.querySelector("[data-music-cats]"); if (!box) return;
+    const cats = storyMusicCategories.length ? storyMusicCategories
+      : [{ id: "foryou", label: "For You" }, { id: "trending", label: "Trending" },
+         { id: "Bollywood", label: "Bollywood" }, { id: "Bangla", label: "Bangla" }];
+    box.innerHTML = cats.map((c) => `<button type="button" data-music-cat="${esc(c.id)}"
+      class="${c.id === musicCategory ? "on" : ""}">${esc(c.label)}${c.count ? ` <small>${Number(c.count).toLocaleString()}</small>` : ""}</button>`).join("");
+    box.querySelectorAll("[data-music-cat]").forEach((b) => b.onclick = () => {
+      musicCategory = b.dataset.musicCat; renderMusicChips(); loadMusic(true); });
+  }
   function renderMusicPanel() {
     const list = panel.querySelector("[data-music-list]"); if (!list) return;
     list.innerHTML = storyMusicList.map((m) => `<button type="button" class="story-music${m.id === musicId ? " selected" : ""}" data-music="${esc(m.id)}">
-      <span class="grow">♪ ${esc(m.title)}<small>${esc(m.category || "")}</small></span>
-      <span class="story-music-play" data-play="${esc(m.id)}">▶</span></button>`).join("") +
-      `<button type="button" class="story-music${musicId ? "" : " selected"}" data-music=""><span class="grow">No music</span></button>`;
-    list.querySelectorAll("[data-music]").forEach((b) => b.onclick = (e) => {
-      musicId = b.dataset.music; musicUrl = ""; renderMusicPanel();
-      const playId = e.target.dataset && e.target.dataset.play;
-      if (playId) { const m = storyMusicList.find((x) => x.id === playId);
-        const was = storyAudio && !storyAudio.paused && storyAudio.src === (m && m.url);
-        stopStoryMedia();
-        if (m && !was) { storyAudio = new Audio(m.url); storyAudio.play().catch(() => {}); } }
+      <span class="story-music-cover" style="background:linear-gradient(135deg,hsl(${Number(m.coverHue) || 220} 85% 55%),hsl(${(Number(m.coverHue) || 220) + 60} 85% 45%))">♪</span>
+      <span class="grow"><span class="story-music-title">${esc(m.title)}${m.trending ? ` <em class="story-trend">🔥 #${Number(m.trendRank) || ""}</em>` : ""}</span>
+      <small>${esc(m.artist || m.category || "")} · ${esc(m.category || "")} · 0:30 preview</small></span>
+      ${m.id === musicId ? '<span class="story-music-check">✓</span>' : ""}
+      <span class="story-music-play" data-play="${esc(m.id)}">${musicPlayingId === m.id ? "❚❚" : "▶"}</span></button>`).join("") +
+      `<button type="button" class="story-music${musicId ? "" : " selected"}" data-music=""><span class="grow">No music</span></button>` +
+      (storyMusicList.length ? "" : `<div class="story-music-empty">Gaan paoa gelo na — onno naam / category try koro</div>`);
+    const count = panel.querySelector("[data-music-count]");
+    if (count) count.textContent = musicTotal
+      ? `${storyMusicList.length.toLocaleString()} / ${musicTotal.toLocaleString()} songs` : "";
+    const more = panel.querySelector("[data-music-more]");
+    if (more) more.hidden = !musicHasMore;
+    list.querySelectorAll("[data-music]").forEach((b) => b.onclick = () => {
+      const id = b.dataset.music;
+      if (!id) { musicId = ""; musicUrl = ""; stopMusicPreview(); renderMusicPanel(); return; }
+      const m = storyMusicList.find((x) => x.id === id);
+      const wasPlaying = musicPlayingId === id;
+      musicId = id; musicUrl = ""; stopMusicPreview();
+      if (m && !wasPlaying) {
+        musicPlayingId = id;
+        storyAudio = new Audio(m.url); storyAudio.volume = 0.9;
+        const seekAt = Number(m.startAt) || 0;
+        if (seekAt) storyAudio.addEventListener("loadedmetadata", () => {
+          try { storyAudio.currentTime = Math.min(seekAt, Math.max(0, (storyAudio.duration || seekAt + 10) - 10)); } catch {} }, { once: true });
+        storyAudio.play().catch(() => {});
+        musicPreviewTimer = setTimeout(() => { stopMusicPreview(); renderMusicPanel(); },
+          (Number(m.previewSeconds) || 30) * 1000);
+      }
+      renderMusicPanel();
     });
   }
   async function loadMusic(reset) {
-    try { const d = await api("/api/stories/music?offset=" + (reset ? 0 : musicOffset) + "&q=" + encodeURIComponent(musicQuery));
-      storyMusicList = reset ? (d.music || []) : storyMusicList.concat(d.music || []);
-      musicOffset = storyMusicList.length;
+    try { const d = await api("/api/stories/music?offset=" + (reset ? 0 : musicOffset) +
+        "&category=" + encodeURIComponent(musicCategory) + "&q=" + encodeURIComponent(musicQuery));
+      if (reset) storyMusicList = d.music || [];
+      else { const seen = new Set(storyMusicList.map((m) => m.id));
+        storyMusicList = storyMusicList.concat((d.music || []).filter((m) => !seen.has(m.id))); }
+      musicOffset = d.nextOffset ?? storyMusicList.length;
+      musicTotal = d.total || storyMusicList.length;
+      musicHasMore = !!d.hasMore;
+      if (d.categories) storyMusicCategories = d.categories;
+      if (d.note) storyMusicNote = d.note;
       if (d.effects) storyEffectList = d.effects;
-      renderMusicPanel();
+      renderMusicChips(); renderMusicPanel();
     } catch {}
   }
   function openMusic() {
-    showPanel(`<div class="se-panel-head"><b>♪ Music (1000+)</b><button type="button" data-done>Done</button></div>
-      <input class="field se-field" data-music-search placeholder="Search Bollywood / Bangla / romantic...">
+    showPanel(`<div class="se-panel-head"><b>♪ Music (5000+)</b><button type="button" data-done>Done</button></div>
+      <input class="field se-field" data-music-search placeholder="Search gaan, Bollywood, Bangla, prem, adda, বৃষ্টি...">
+      <div class="se-music-cats" data-music-cats></div>
+      <div class="se-music-note">${esc(storyMusicNote || "Free instrumental preview — original gan na. Nijer MP3 link dile original bajbe.")}</div>
       <div class="story-music-list se-music-list" data-music-list></div>
-      <button type="button" class="btn ghost" data-music-more>More songs</button>`);
-    panel.querySelector("[data-done]").onclick = hidePanel;
+      <div class="se-music-foot"><span data-music-count></span>
+      <button type="button" class="btn ghost" data-music-more>More songs</button></div>`);
+    panel.querySelector("[data-done]").onclick = () => { stopMusicPreview(); hidePanel(); };
     let t = null;
     panel.querySelector("[data-music-search]").oninput = (e) => { clearTimeout(t);
       t = setTimeout(() => { musicQuery = e.target.value.trim(); loadMusic(true); }, 350); };
     panel.querySelector("[data-music-more]").onclick = () => loadMusic(false);
-    renderMusicPanel(); loadMusic(true);
+    renderMusicChips(); renderMusicPanel(); loadMusic(true);
   }
   function openEffects() {
     showPanel(`<div class="se-panel-head"><b>✨ Effects</b><button type="button" data-done>Done</button></div>

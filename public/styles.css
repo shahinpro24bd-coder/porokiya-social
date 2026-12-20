@@ -3037,7 +3037,7 @@ html{scroll-behavior:auto}
   color:rgba(255,255,255,.82);max-width:calc(100% - 84px);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-/* v113 reels perfect size: exact 9:16 stage, direct native video
-   cover fill — black bar/letterbox nai, branding-o nai (native). */
-.reels-screen .reel-player video{object-fit:cover}
-.feed-newsfeed .home-video-player video{object-fit:cover}
+/* v114 trending readymade reels: clip already exact 720x1280
+   (9:16), tai contain-e full frame — crop/size-kora kichu nai. */
+.reels-screen .reel-player video{object-fit:contain}
+.feed-newsfeed .home-video-player video{object-fit:contain}

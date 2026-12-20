@@ -1,9 +1,9 @@
 // dnjbook service worker: app-shell cache only.
 // API/auth/photo responses are NEVER cached — accounts and data always load live.
-const VERSION = 113;
-const CACHE = "dnjbook-shell-v113";
+const VERSION = 114;
+const CACHE = "dnjbook-shell-v114";
 const IMG_CACHE = "dnjbook-img-v90";
-const SHELL = ["/", "/index.html", "/styles.css?v=113", "/app.js?v=113", "/config.js?v=113",
+const SHELL = ["/", "/index.html", "/styles.css?v=114", "/app.js?v=114", "/config.js?v=114",
   "/manifest.webmanifest", "/offline.html", "/logo.svg", "/logo-mark.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {

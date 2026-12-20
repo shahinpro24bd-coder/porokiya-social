@@ -499,7 +499,12 @@ const cleanReelText = (value, fallback = "") => {
 // nai, ffprobe verify), tai catalog reel-e background music jay —
 // same-origin story-audio proxy, reel id diye deterministic track.
 // User upload-e music na: nijer video-r sound-i bajbe, double na.
-const reelMusic = () => null; // natok/waaz nijer sound, overlay music na
+const reelMusic = (id) => {
+  if (!String(id || "").startsWith("trending-v114-")) return null;
+  let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) % 997;
+  const n = (h % 16) + 1;
+  return { url: `/api/story-audio/${n}.mp3`, directUrl: `https://www.soundhelix.com/examples/mp3/SoundHelix-Song-${n}.mp3`, title: "Background music" };
+};
 const shapeReel = (r) => ({
   id: r.id, embedUrl: r.video_parts ? `/api/vstream/${r.id}` : r.embed_url, kind: ["file","direct"].includes(r.provider) ? "video" : "embed",
   creatorName: cleanReelText(r.creator_name, "Creator"),
@@ -512,38 +517,86 @@ const shapeReel = (r) => ({
 
 
 
-// v113 Bangla natok + waaz reels: embed player bad (branding +
-// landscape letterbox owner reject). Onno site theke direct MP4
-// file native player-e chole — player-e kono site logo/branding/
-// link/share nai, exact 9:16 stage cover fill (perfect size),
-// nijer sound-i bajbe, zero our storage (shudhu URL row).
-// Sob file range-verify 206 video/mp4.
-const directReel = (slug, item, file, creatorName, caption) => ({
-  id: `bangla-v113-${slug}`,
-  embedUrl: `https://archive.org/download/${item}/${encodeURIComponent(file)}`,
+// v114 trending readymade reels: owner order "egula sob remove,
+// already readymade sized mal, trending er gula". Purano landscape
+// natok/waaz (size kore cover-crop) puropuri bad. Catalog ekhn
+// ready-made vertical 720x1280 (exact 9:16) direct MP4 — crop/
+// stretch/size-kora kichu nai, object-fit contain-e full frame.
+// Native player-e kono site logo/branding/link/share nai, creator
+// plain Bangla text, zero our storage. Trending style: dance,
+// adda, party, travel, food, city night, beach.
+const trendReel = (id, creatorName, caption) => ({
+  id: `trending-v114-mixkit-${id}`,
+  embedUrl: `https://assets.mixkit.co/videos/${id}/${id}-720.mp4`,
+  provider: "file", creatorName, caption,
+});
+const trendPexels = (file, creatorName, caption) => ({
+  id: `trending-v114-pexels-${file.split("-")[0]}`,
+  embedUrl: `https://videos.pexels.com/video-files/${file.split("-")[0]}/${file}.mp4`,
   provider: "file", creatorName, caption,
 });
 const DIRECT_REELS = [
-  directReel("natok-chaia-chia", "Rajib2k5-ComedyNatokChaiaChiaWwwnatokcom276-3", "Rajib2k5-ComedyNatokChaiaChiaWwwnatokcom276_512kb.mp4", "বাংলা নাটক", "কমেডি নাটক — চাইয়া চিয়া"),
-  directReel("natok-shei-shondhay", "SheiShondhay", "Shei Shondhay(সেই সন্ধ্যায়)  .mp4", "বাংলা নাটক", "সেই সন্ধ্যায় — ছোট নাটক"),
-  directReel("natok-biya-nosto", "BiyaNostoByMosharrafKarimBanglaNatok", "Biya Nosto by Mosharraf Karim Bangla Natok.mp4", "বাংলা নাটক", "বিয়া নষ্ট — মোশাররফ করিমের নাটক"),
-  directReel("natok-couple", "BiyaNostoByMosharrafKarimBanglaNatok", "Couple [2015] TeleFilm Ft. Apurbo & Momo Web-Dl 360p 234MB Mp4 (wpakash-Dori.mp4", "বাংলা নাটক", "কাপল — টেলিফিল্ম, অপূর্ব ও মম"),
-  directReel("natok-mayar-badhon", "Mayar-badhon_episode183_jiya-sneaks-out27-november-2017", "Mayar-badhon_episode183_jiya-sneaks-out27-november-2017.mp4", "বাংলা নাটক", "মায়ার বাঁধন — পর্ব ১৮৩"),
-  directReel("natok-bangla-biswa", "actonma-Natok_Bangla_Biswa", "Natok_Bangla_Biswa.mp4", "বাংলা নাটক", "নাটক বাংলা বিশ্ব"),
-  directReel("natok-pap-porinoti", "PaperPorinoti_peace_tv_bangla", "Gunaahon_ke_Asraat_20180824013000 পর্ব ৬১.mp4", "বাংলা নাটক", "পাপের পরিণতি — পর্ব ৬১"),
-  directReel("natok-boli", "12312312312413241234r145r141242124e", "Boli S01 E04-MSR.mp4", "বাংলা নাটক", "বলি — পর্ব ৪"),
-  directReel("natok-ropkotha", "R0pKThA5", "R0pKThA5.mp4", "বাংলা নাটক", "রূপকথা — বাংলা নাটক"),
-  directReel("natok-khoron", "Kr0nH3VC", "Kr0nH3VC.mp4", "বাংলা নাটক", "খোরন — বাংলা নাটক"),
-  directReel("waaz-bangla-waz", "BanglaWaz.3gp_201410", "Bangla Waz -                 .mp4", "ওয়াজ মাহফিল", "বাংলা ওয়াজ"),
-  directReel("waaz-joutuk", "baseera-video-eelm", "18.যৌতুক ও আমরা.mp4", "ওয়াজ মাহফিল", "যৌতুক ও আমরা"),
-  directReel("waaz-dua-ramadan", "baseera-video-eelm", "10.দুয়ায় আলোকিত রামাদান.mp4", "ওয়াজ মাহফিল", "দুয়ায় আলোকিত রামাদান"),
-  directReel("waaz-biyete-barabari", "baseera-video-eelm", "23.বিয়েতে বাড়াবাড়ি - নওমান আলী খান.mp4", "ওয়াজ মাহফিল", "বিয়েতে বাড়াবাড়ি — নওমান আলী খান"),
-  directReel("waaz-gunah-maf", "baseera-video-eelm", "12.সহজেই মুছে ফেলুন আপনার সকল গুনাহ.mp4", "ওয়াজ মাহফিল", "সহজেই মুছে ফেলুন আপনার সকল গুনাহ"),
-  directReel("waaz-short-bangla-1", "abdalghny-abdallh-114-an-nas-228-2559", "PehliBarMakkahMadinaKabGaye-Bangla.mp4", "ওয়াজ মাহফিল", "ছোট বাংলা লেকচার"),
-  directReel("waaz-short-bangla-2", "islam_001_20190109_1937", "MadaniPhool-RozayKiHalatMainMarnayKiFazilat-Bangla.mp4", "ওয়াজ মাহফিল", "রোজার হালতে মৃত্যুর ফজিলত"),
-  directReel("waaz-qurani-qanoon", "QuraniQanoon_peace_tv_bangla", "Qurani_Qanoon_ka_Insaani_Zindagi_se_Talluq_20180908040000 পর্ব ২৪.mp4", "ওয়াজ মাহফিল", "কুরআনী কানুন — পর্ব ২৪"),
-  directReel("waaz-muslim-poribar", "baseera-video-eelm", "20.যেই ভুল অগণিত মুসলিম পরিবারে হয়ে থাকে.mp4", "ওয়াজ মাহফিল", "যেই ভুল অগণিত মুসলিম পরিবারে হয়ে থাকে"),
-  directReel("waaz-okollan", "baseera-video-eelm", "13.আমার সাথেই কেন সবসময় অকল্যাণ হয়_.mp4", "ওয়াজ মাহফিল", "আমার সাথেই কেন সবসময় অকল্যাণ হয়"),
+  trendReel(3627, "ট্রেন্ডিং নাচ", "ব্রিজে উল্টা ড্যান্স স্টান্ট 🔥"),
+  trendReel(51770, "ট্রেন্ডিং নাচ", "হেডফোন পরে ফুল ড্যান্স মুড"),
+  trendReel(51771, "ট্রেন্ডিং নাচ", "পার্টি লাইটে ড্যান্স"),
+  trendReel(51772, "ট্রেন্ডিং নাচ", "পার্টি লাইটে হিপহপ নাচ"),
+  trendReel(50438, "ট্রেন্ডিং নাচ", "নিয়ন আলোয় ধীরে ধীরে নাচ"),
+  trendReel(50441, "ট্রেন্ডিং নাচ", "সবুজ আলোয় নাচের মুড"),
+  trendReel(43217, "ট্রেন্ডিং নাচ", "খালি জায়গায় দারুণ নাচ"),
+  trendReel(42230, "ট্রেন্ডিং নাচ", "পার্টির আলোয় মুখোশ পরে নাচ"),
+  trendReel(50460, "ট্রেন্ডিং নাচ", "নিয়ন চশমায় স্টাইলিশ লুক"),
+  trendReel(51275, "ট্রেন্ডিং নাচ", "রঙিন আলোয় সাদা পোশাকে নাচ"),
+  trendReel(49097, "ট্রেন্ডিং নাচ", "ক্যামেরার দিকে তাকিয়ে নাচ"),
+  trendReel(50435, "ট্রেন্ডিং নাচ", "নিয়ন আলোর নিচে নাচ"),
+  trendReel(33898, "ট্রেন্ডিং নাচ", "ধোঁয়ার মধ্যে শহুরে নাচ"),
+  trendReel(50433, "ট্রেন্ডিং নাচ", "লেজার আলোয় নাচের ক্লোজআপ"),
+  trendReel(51287, "ট্রেন্ডিং নাচ", "গোলাপি আলোয় রঙিন নাচ"),
+  trendReel(42313, "ট্রেন্ডিং নাচ", "রেট্রো রেস্টুরেন্টে ড্যান্স মজা"),
+  trendReel(42311, "ট্রেন্ডিং নাচ", "ক্যামেরার সামনে হ্যাপি ড্যান্স"),
+  trendReel(42324, "ট্রেন্ডিং নাচ", "দুইজন মিলে ক্যামেরা ড্যান্স"),
+  trendReel(42460, "ট্রেন্ডিং নাচ", "ব্ল্যাক অ্যান্ড হোয়াইট ড্যান্স পোর্ট্রেট"),
+  trendReel(42454, "ট্রেন্ডিং নাচ", "স্টেজে স্কিলফুল ড্যান্স"),
+  trendReel(51283, "ট্রেন্ডিং নাচ", "রঙিন ব্যাকগ্রাউন্ডে ড্যান্সার"),
+  trendReel(34453, "আড্ডা ট্রেন্ডিং", "পার্টিতে বন্ধুদের নাচানাচি"),
+  trendReel(51257, "আড্ডা ট্রেন্ডিং", "রেস্টুরেন্টে আড্ডা আর মজা খাওয়া"),
+  trendReel(41236, "আড্ডা ট্রেন্ডিং", "ক্যাফেতে বন্ধুদের হাসাহাসি"),
+  trendReel(41862, "আড্ডা ট্রেন্ডিং", "কফি শপে গল্প আড্ডা"),
+  trendReel(44591, "আড্ডা ট্রেন্ডিং", "পপকর্ন নিয়ে মুভি আড্ডা"),
+  trendReel(51255, "আড্ডা ট্রেন্ডিং", "নুডলস খেয়ে সেলফি টাইম"),
+  trendReel(12133, "আড্ডা ট্রেন্ডিং", "বন্ধুদের সেলফি মোমেন্ট"),
+  trendReel(12135, "আড্ডা ট্রেন্ডিং", "রেস্টুরেন্টে বন্ধুদের আড্ডা"),
+  trendReel(51252, "আড্ডা ট্রেন্ডিং", "ক্যামেরার সামনে মজা পোজ"),
+  trendReel(51253, "আড্ডা ট্রেন্ডিং", "চপস্টিক নিয়ে মজা পোজ"),
+  trendReel(51256, "আড্ডা ট্রেন্ডিং", "আড্ডা শেষে সেলফি"),
+  trendReel(12134, "আড্ডা ট্রেন্ডিং", "বাসায় বন্ধুদের সঙ্গে রাতের খাবার"),
+  trendReel(43531, "গেমিং ট্রেন্ডিং", "বন্ধুদের সঙ্গে অনলাইন গেম"),
+  trendReel(43535, "গেমিং ট্রেন্ডিং", "গেমিংয়ে ফুল কম্পিটিশন মুড"),
+  trendReel(3983, "ভ্রমণ ট্রেন্ডিং", "শহরে সানসেট ভিউ"),
+  trendReel(51792, "ভ্রমণ ট্রেন্ডিং", "মরুভূমি দিয়ে লম্বা রাস্তা"),
+  trendReel(49860, "ভ্রমণ ট্রেন্ডিং", "শহরের উঁচু স্কাইস্ক্র্যাপার"),
+  trendReel(51505, "ভ্রমণ ট্রেন্ডিং", "বিচে ঢেউয়ের ফেনা"),
+  trendReel(51500, "ভ্রমণ ট্রেন্ডিং", "টারকোয়েজ সমুদ্র আর সাদা ছাতা"),
+  trendReel(21572, "ভ্রমণ ট্রেন্ডিং", "রোদেলা হাইওয়েতে লং ড্রাইভ"),
+  trendReel(40067, "ভ্রমণ ট্রেন্ডিং", "রোড ট্রিপে থেমে ছবি তোলা"),
+  trendReel(40048, "ভ্রমণ ট্রেন্ডিং", "হাওয়ায় চুল উড়িয়ে ড্রাইভ"),
+  trendReel(49878, "শহর ট্রেন্ডিং", "রাতে শহরের আকাশ থেকে দৃশ্য"),
+  trendReel(42048, "শহর ট্রেন্ডিং", "রাতের ট্রাফিক উপর থেকে"),
+  trendReel(49876, "শহর ট্রেন্ডিং", "রাতে শহরের বড় রাস্তা"),
+  trendReel(44694, "শহর ট্রেন্ডিং", "রাতের রাস্তায় বোকেহ আলো"),
+  trendReel(49871, "শহর ট্রেন্ডিং", "সন্ধ্যায় নদীর পাশে শহর"),
+  trendReel(49873, "শহর ট্রেন্ডিং", "রাতে আলোকিত শহরের রাস্তা"),
+  trendReel(3628, "শহর ট্রেন্ডিং", "ব্রেকড্যান্সে শহুরে স্টাইল"),
+  trendReel(41864, "খাবার ট্রেন্ডিং", "ক্যাফেতে গরম চা বানানো"),
+  trendReel(12166, "খাবার ট্রেন্ডিং", "টেবিলে স্প্যাগেটি পরিবেশন"),
+  trendReel(10428, "খাবার ট্রেন্ডিং", "কমলার জুস ঢালা হচ্ছে"),
+  trendPexels("8760528-hd_720_1280_30fps", "আড্ডা ট্রেন্ডিং", "বিচে হাসাহাসি"),
+  trendPexels("8763656-hd_720_1280_25fps", "ভ্রমণ ট্রেন্ডিং", "নদীর পাড়ে মজা"),
+  trendPexels("9187875-hd_720_1280_25fps", "আড্ডা ট্রেন্ডিং", "বন্ধুদের আড্ডা"),
+  trendPexels("7269639-hd_720_1280_25fps", "আড্ডা ট্রেন্ডিং", "রাতে আড্ডা"),
+  trendPexels("8907678-hd_720_1280_24fps", "ভ্রমণ ট্রেন্ডিং", "বিচ ওয়াক"),
+  trendPexels("5103270-hd_720_1280_50fps", "ভ্রমণ ট্রেন্ডিং", "শহরে ঘোরা"),
+  trendPexels("6925814-hd_720_1280_25fps", "লাইফস্টাইল ট্রেন্ডিং", "স্কিন কেয়ার রুটিন"),
+  trendPexels("8996179-hd_720_1280_25fps", "লাইফস্টাইল ট্রেন্ডিং", "ফেস ক্রিম লাগানো"),
 ];
 let directCatalogDone = false;
 // One-time swap: branded-provider rows delete (player logo problem
@@ -554,12 +607,12 @@ async function ensureDirectReelCatalog(env, { force = false } = {}) {
   if (directCatalogDone && !force) return { removed: 0, catalog: DIRECT_REELS.length, skipped: true };
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)").run();
   if (!force) {
-    const mark = await env.DB.prepare("SELECT value FROM app_meta WHERE key='reels_direct_v113'").first();
+    const mark = await env.DB.prepare("SELECT value FROM app_meta WHERE key='reels_trending_v114'").first();
     if (mark && mark.value === "1") { directCatalogDone = true; return { removed: 0, catalog: DIRECT_REELS.length, skipped: true }; }
   }
   const admin = await env.DB.prepare("SELECT id FROM users WHERE is_admin=1 ORDER BY created_at ASC LIMIT 1").first();
   if (!admin) return { removed: 0, catalog: DIRECT_REELS.length, skipped: true };
-  const stockSql = "(id LIKE 'direct-v110-%' OR id LIKE 'direct-v111-%' OR id LIKE 'bangla-v112-%')";
+  const stockSql = "(id LIKE 'direct-v110-%' OR id LIKE 'direct-v111-%' OR id LIKE 'bangla-v112-%' OR id LIKE 'bangla-v113-%')";
   const before = await env.DB.prepare(`SELECT COUNT(*) AS n FROM reels WHERE ${REEL_BRANDED_SQL} OR ${stockSql}`).first();
   await env.DB.prepare(`DELETE FROM reels WHERE ${REEL_BRANDED_SQL} OR ${stockSql}`).run();
   const t = now();
@@ -568,7 +621,7 @@ async function ensureDirectReelCatalog(env, { force = false } = {}) {
       env.DB.prepare("INSERT OR IGNORE INTO reels(id,embed_url,provider,creator_name,creator_profile_url,caption,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)")
         .bind(r.id, r.embedUrl, r.provider || "file", r.creatorName, "https://dnjbook.pages.dev/#/reels", r.caption, admin.id, t - (i + j) * 1000)));
   }
-  await env.DB.prepare("INSERT INTO app_meta(key,value) VALUES('reels_direct_v113','1') ON CONFLICT(key) DO UPDATE SET value=excluded.value").run();
+  await env.DB.prepare("INSERT INTO app_meta(key,value) VALUES('reels_trending_v114','1') ON CONFLICT(key) DO UPDATE SET value=excluded.value").run();
   directCatalogDone = true;
   return { removed: before ? before.n : 0, catalog: DIRECT_REELS.length, skipped: false };
 }

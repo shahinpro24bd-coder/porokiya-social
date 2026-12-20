@@ -617,3 +617,18 @@ Exact 9:16 stage-e video cover fill, tai black bar/letterbox nai
 vertical natok/waaz clip source-e pawa jay nai — best available.
 Migration purano bangla-v112 embed row delete kore, user upload
 untouched. SW/assets/version v113.
+
+## v114 — Trending readymade sized reels, purano sob remove
+Owner: "egula to size kore diso, already readymade sized mal
+chaisilam, trending er gula" + "egula sob remove". Landscape
+natok/waaz catalog (cover-crop kore size kora) puropuri remove.
+Catalog ekhn **61 trending ready-made vertical reel** (dance,
+adda, party, travel, food, city night, beach, gaming,
+lifestyle) — sob clip ffprobe verify **720x1280 exact 9:16**,
+direct MP4 native player-e, kono site logo/branding/link/share
+nai, crop/stretch/size-kora kichu nai (object-fit contain).
+Background music catalog reel-e baje, user upload-e nijer
+sound. Migration purano bangla-v112/v113 + direct-v110/v111 +
+branded row delete kore, user upload untouched. Honest: egula
+trending-style vertical clip, branded platform-er trending
+video na (oigula-te logo thake). SW/assets/version v114.

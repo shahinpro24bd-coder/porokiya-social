@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 103;
+const APP_VERSION = 104;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -2650,22 +2650,23 @@ async function viewSinglePost(view, postId) {
    pick/preview ba nijer MP3 link, 24 ghonta. Viewer-e music
    baje (tap gesture), 5s por auto next, ekta sound-i ekbare.
    ============================================================ */
-let storyList = [], storyMusicList = [], storyAudio = null, storyTimer = null;
+let storyList = [], storyMusicList = [], storyEffectList = [], storyAudio = null, storyTimer = null;
 function stopStoryMedia() {
   if (storyTimer) { clearTimeout(storyTimer); storyTimer = null; }
   if (storyAudio) { try { storyAudio.pause(); } catch {} storyAudio = null; }
+  document.querySelectorAll(".story-viewer video").forEach((v) => { try { v.pause(); } catch {} });
 }
 function storyImg(st) { return st.photoId ? photoUrl(st.photoId) : st.imageUrl; }
 async function loadStoriesRow() {
   try {
     const d = await api("/api/stories");
-    storyList = d.stories || []; storyMusicList = d.music || [];
+    storyList = d.stories || []; storyMusicList = d.music || []; storyEffectList = d.effects || storyEffectList;
     const row = document.getElementById("stories");
     if (!row) return;
     row.querySelectorAll("[data-story-idx]").forEach((e) => e.remove());
     row.insertAdjacentHTML("beforeend", storyList.slice(0, 18).map((st, i) => `
       <div class="story" data-story-idx="${i}" title="${esc(st.author.displayName)}">
-        <span class="story-media"><img src="${esc(storyImg(st))}" alt="" loading="lazy" decoding="async"></span>
+        <span class="story-media"><img src="${esc(storyImg(st))}" alt="" loading="lazy" decoding="async">${st.mediaType === "video" ? '<span class="story-vbadge">▶</span>' : ""}</span>
         <span class="sname">${esc(st.mine ? "Your story" : st.author.displayName.split(" ")[0])}</span></div>`).join(""));
     row.querySelectorAll("[data-story-idx]").forEach((el) =>
       el.onclick = () => openStoryViewer(Number(el.dataset.storyIdx)));
@@ -2684,19 +2685,23 @@ function openStoryViewer(startIdx) {
     if (!st) return close();
     stopStoryMedia();
     const style = st.style || { pos: "bottom", color: "#fff", size: 26 };
-    wrap.innerHTML = `
+    const dur = st.mediaType === "video" ? 15 : 6;
+    wrap.innerHTML = `<div class="story-stage">
       <div class="story-progress">${storyList.slice(0, 18).map((_, i) =>
-        `<span class="${i < idx ? "done" : i === idx ? "now" : ""}"></span>`).join("")}</div>
+        `<span class="${i < idx ? "done" : i === idx ? "now" : ""}" style="--dur:${dur}s"></span>`).join("")}</div>
       <div class="story-head">${avatarHtml(st.author, "sm")}
         <div class="grow"><div class="story-author">${esc(st.author.displayName)}${aiBadge(st.author)}</div>
         <div class="story-theme">${esc(st.theme || "Story")}${st.music ? " · ♪ " + esc(st.music.title) : ""}</div></div>
         ${st.music ? `<button class="story-iconbtn" data-mute aria-label="Music on/off">♪</button>` : ""}
         ${st.mine ? `<button class="story-iconbtn" data-del aria-label="Delete story">${icon("trash")}</button>` : ""}
         <button class="story-iconbtn" data-close aria-label="Close">✕</button></div>
-      <img class="story-full" src="${esc(storyImg(st))}" alt="">
+      ${st.mediaType === "video" && st.videoUrl
+        ? `<video class="story-full fx-${esc((st.effect || {}).id || "none")}" src="${esc(st.videoUrl)}" poster="${esc(storyImg(st))}" autoplay muted loop playsinline></video>`
+        : `<img class="story-full fx-${esc((st.effect || {}).id || "none")}" src="${esc(storyImg(st))}" alt="">`}
+      ${st.music ? `<div class="story-song">♪ ${esc(st.music.title)}${st.music.category ? " · " + esc(st.music.category) : ""}</div>` : ""}
       ${st.caption ? `<div class="story-caption pos-${style.pos}" style="color:${esc(style.color)};font-size:${Number(style.size) || 26}px">${esc(st.caption)}</div>` : ""}
       <button class="story-nav prev" data-prev aria-label="Previous story"></button>
-      <button class="story-nav next" data-next aria-label="Next story"></button>`;
+      <button class="story-nav next" data-next aria-label="Next story"></button></div>`;
     wrap.querySelector("[data-close]").onclick = close;
     wrap.querySelector("[data-prev]").onclick = () => { idx = Math.max(0, idx - 1); show(); };
     wrap.querySelector("[data-next]").onclick = () => { idx++; show(); };
@@ -2717,7 +2722,7 @@ function openStoryViewer(startIdx) {
         mute.classList.toggle("off", storyAudio.paused);
       };
     }
-    storyTimer = setTimeout(() => { idx++; show(); }, 6000);
+    storyTimer = setTimeout(() => { idx++; show(); }, dur * 1000);
   };
   show();
 }
@@ -2728,20 +2733,25 @@ async function openCreateStory() {
   }
   const wrap = document.createElement("div"); wrap.className = "fb-backdrop";
   wrap.innerHTML = `<div class="fb-sheet story-create-sheet" role="dialog" aria-label="Create story">
-    <div class="sheet-head"><h3>Create story</h3><p>Image + music, 24 hours</p></div>
+    <div class="sheet-head"><h3>Create story</h3><p>Photo/video + song + effect, 24 hours</p></div>
     <label class="story-pick" data-pick>
       <input type="file" accept="image/*" hidden data-file>
       <span data-pick-label>${icon("image")} Choose image</span>
       <img data-preview alt="" hidden>
     </label>
     <input class="field" data-caption maxlength="140" placeholder="Caption (optional)">
-    <div class="story-music-head">♪ Music</div>
+    <input class="field" data-video-url placeholder="Or video link (https://...mp4)">
+    <div class="story-music-head">✨ Effects</div>
+    <div class="story-effects" data-effects></div>
+    <div class="story-music-head">♪ Songs (1000+)</div>
+    <input class="field" data-music-search placeholder="Search Bollywood / Bangla / romantic...">
     <div class="story-music-list" data-music-list>
       ${storyMusicList.map((m) => `<button type="button" class="story-music" data-music="${esc(m.id)}">
-        <span class="grow">${esc(m.title)}<small>${esc(m.mood)}</small></span>
+        <span class="grow">${esc(m.title)}<small>${esc(m.category || m.mood || "")}</small></span>
         <span class="story-music-play" data-play="${esc(m.id)}" aria-label="Preview">▶</span></button>`).join("")}
       <button type="button" class="story-music" data-music=""><span class="grow">No music</span></button>
     </div>
+    <button type="button" class="btn ghost" data-music-more>More songs</button>
     <input class="field" data-music-url placeholder="Or paste your MP3 link (https://...mp3)">
     <button type="button" class="btn" data-post disabled>Post story</button>
     <button type="button" class="btn ghost" data-close>Close</button></div>`;
@@ -2771,13 +2781,56 @@ async function openCreateStory() {
       if (m && !was) { storyAudio = new Audio(m.url); storyAudio.play().catch(() => {}); }
     }
   });
+  let effectId = "none", musicOffset = storyMusicList.length, musicQuery = "";
+  const fxBox = wrap.querySelector("[data-effects]");
+  const renderFx = (list) => { fxBox.innerHTML = (list || []).map((e) =>
+    `<button type="button" class="story-fx${e.id === effectId ? " selected" : ""}" data-fx="${esc(e.id)}">${esc(e.name)}</button>`).join("");
+    fxBox.querySelectorAll("[data-fx]").forEach((b) => b.onclick = () => { effectId = b.dataset.fx;
+      fxBox.querySelectorAll("[data-fx]").forEach((x) => x.classList.toggle("selected", x.dataset.fx === effectId));
+      const img = wrap.querySelector("[data-preview]"); if (img) img.className = "fx-" + effectId; }); };
+  renderFx(storyEffectList);
+  const renderMusic = () => {
+    const box = wrap.querySelector("[data-music-list]");
+    box.innerHTML = storyMusicList.map((m) => `<button type="button" class="story-music${m.id === musicId ? " selected" : ""}" data-music="${esc(m.id)}">
+      <span class="grow">${esc(m.title)}<small>${esc(m.category || m.mood || "")}</small></span>
+      <span class="story-music-play" data-play="${esc(m.id)}" aria-label="Preview">▶</span></button>`).join("") +
+      `<button type="button" class="story-music${musicId ? "" : " selected"}" data-music=""><span class="grow">No music</span></button>`;
+    box.querySelectorAll("[data-music]").forEach((b) => b.onclick = (e) => {
+      musicId = b.dataset.music; renderMusic();
+      const playId = e.target.dataset && e.target.dataset.play;
+      if (playId) { const m = storyMusicList.find((x) => x.id === playId);
+        const was = storyAudio && !storyAudio.paused && storyAudio.src === (m && m.url);
+        stopStoryMedia();
+        if (m && !was) { storyAudio = new Audio(m.url); storyAudio.play().catch(() => {}); } }
+    });
+  };
+  const loadMusic = async (reset) => {
+    try { const d = await api("/api/stories/music?offset=" + (reset ? 0 : musicOffset) +
+        "&q=" + encodeURIComponent(musicQuery));
+      storyMusicList = reset ? (d.music || []) : storyMusicList.concat(d.music || []);
+      musicOffset = storyMusicList.length;
+      if (d.effects) { storyEffectList = d.effects; renderFx(storyEffectList); }
+      renderMusic();
+    } catch {}
+  };
+  let searchTimer = null;
+  wrap.querySelector("[data-music-search]").oninput = (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { musicQuery = e.target.value.trim(); loadMusic(true); }, 350);
+  };
+  wrap.querySelector("[data-music-more]").onclick = () => loadMusic(false);
+  loadMusic(true);
+  wrap.querySelector("[data-video-url]").oninput = (e) => {
+    postBtn.disabled = !(file || e.target.value.trim());
+  };
   postBtn.onclick = async () => {
-    if (!file) return toast("Age image select koro");
+    const videoUrl = wrap.querySelector("[data-video-url]").value.trim();
+    if (!file && !videoUrl) return toast("Age image ba video link dao");
     const done = setBusy(postBtn, "Posting");
     try {
-      const up = await uploadPhoto(file, 1080);
+      const up = file ? await uploadPhoto(file, 1080) : { id: null };
       const musicUrl = wrap.querySelector("[data-music-url]").value.trim();
-      await postJson("/api/stories", { photoId: up.id,
+      await postJson("/api/stories", { photoId: up.id, videoUrl, effectId,
         caption: wrap.querySelector("[data-caption]").value.trim(),
         musicId: musicUrl ? "" : musicId, musicUrl });
       toast("Story posted ✓");

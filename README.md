@@ -460,3 +460,29 @@ eki normal text, duplicate nai. SW/assets/version v102.
 - **Infinite scroll:** newsfeed scroll korte korte auto load (sentinel, 900px age), kuno Load button nai — follow/friend list sheet-eo scroll-e auto load.
 - **Click flash na, smooth:** shell (topbar/sidebar/bottomnav) persistent, click-e sudhu content bodlay; same tab-e re-render na; scroll navigation-er surute; route token-e purano slow page notun page-er upor paint kore na; skeleton-er bodle ager content stable + patla loading bar.
 - **Real stories image+music:** AI story friend/motivational 1000 concept (25 theme × caption × image × music × style), virtual zero-write, hourly active AI der story. User nijer image + caption + music pick/preview ba nijer MP3 link diye story post korte pare, 24 ghonta, viewer-e music baje + auto next. Music free instrumental hotlink (zero storage), Bangla gan na — nijer MP3 link dile setai bajbe.
+
+## v104 — New real stories (sob purano fake baad)
+Owner: "story gula sob fake mone hocche real pictures / friends
+der sathe ghurar real pic videos + bollywood / bangla songs
+facebook er moto" + "Story size thik koro" + "Sob story baad new
+koro" + "Story system Instagram moto 1000+ songs effects".
+Purano picsum/motivational-poster story puropuri baad. AI story
+ekhn real manush-er group/travel/beach/adda photo, real friend
+video (video story, muted loop + song), ba author-er nijer
+selfie boro kore — Pexels free hotlink HEAD-verify, virtual
+zero-write. Song catalog 1000 (Bollywood Vibe / Bangla Vibe /
+Romantic / Sad / Party / Travel / Friend / Motivational / Chill
+/ Retro), search + More songs page kore load hoy. Copyrighted
+Bollywood/Bangla original gan host kora hoy na — free
+instrumental vibe track baje, user nijer MP3 link dile setai
+bajbe. Effects 24ta (Vivid/Warm/Mono/Vintage/Golden/Dream/Neon/
+Zoom/Pan/Pulse shoho) create-e pick + preview, viewer-e apply.
+User photo ba video link (https MP4) + caption + song + effect
+diye story post korte pare. Story size thik: row circle 60px,
+viewer 9:16 stage center-e (phone-e full, desktop-e majhkhane
+rounded), video story 15s, photo 6s progress. SW/assets v104.
+- **Tokai jhogra:** gali/threat-e AI vodro na — friendly-o tokai
+  style-e counter-prosno + challenge + halka-majhari gali mirror
+  (harami/beyadop/shala/abal/chagol/gadha), "ja vag / chat e hero
+  giri bad de / mukhta samla" tail. Heavy sexual gali back na.
+  Meye seen/warning/block rule ager motoi.

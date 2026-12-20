@@ -2871,3 +2871,43 @@ html{scroll-behavior:auto}
 .story-music-play{width:32px;height:32px;border-radius:50%;background:var(--blue);color:#fff;flex:none;
   display:flex;align-items:center;justify-content:center;font-size:12px}
 @media(prefers-reduced-motion:reduce){.story-progress span.now::after{animation:none}}
+
+/* v104 NEW STORIES: real photo/video, 9:16 size thik, songs+effects */
+.feed-stories .story{width:68px;height:94px}
+.feed-stories .story-media{width:60px;height:60px;position:relative}
+.feed-stories .story.create .story-ava{width:60px;height:60px}
+.feed-stories .story-plus{left:calc(50% + 10px);top:38px;width:22px;height:22px}
+.story-vbadge{position:absolute;right:2px;bottom:2px;z-index:2;width:18px;height:18px;border-radius:50%;
+  background:rgba(0,0,0,.55);color:#fff;font-size:9px;display:flex;align-items:center;justify-content:center}
+.story-viewer{display:flex;align-items:center;justify-content:center}
+.story-stage{position:relative;width:min(100vw,calc(100dvh * 9 / 16));height:min(100dvh,calc(100vw * 16 / 9));
+  aspect-ratio:9/16;overflow:hidden;background:#111}
+@media(min-width:700px){.story-stage{border-radius:18px}}
+.story-full{object-fit:cover}
+.story-progress span.now::after{animation-duration:var(--dur,6s)}
+.story-song{position:absolute;left:50%;bottom:17%;transform:translateX(-50%);z-index:2;max-width:86%;
+  background:rgba(0,0,0,.45);color:#fff;border-radius:99px;padding:6px 14px;font-size:13px;font-weight:600;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.story-effects{display:flex;gap:8px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none}
+.story-effects::-webkit-scrollbar{display:none}
+.story-fx{flex:none;border:1px solid var(--border);background:var(--surface-2);color:var(--text);
+  border-radius:99px;padding:7px 13px;font-size:13px;font-weight:600;cursor:pointer}
+.story-fx.selected{background:var(--blue);border-color:var(--blue);color:#fff}
+.fx-vivid{filter:saturate(1.5) contrast(1.1)} .fx-warm{filter:sepia(.35) saturate(1.3)}
+.fx-cool{filter:hue-rotate(15deg) saturate(1.1)} .fx-mono{filter:grayscale(1)}
+.fx-vintage{filter:sepia(.6) contrast(.9) brightness(1.05)} .fx-golden{filter:sepia(.3) saturate(1.6) brightness(1.08)}
+.fx-dream{filter:brightness(1.12) saturate(1.2) contrast(.92)} .fx-neon{filter:saturate(2) contrast(1.2)}
+.fx-fade{filter:contrast(.82) brightness(1.12) saturate(.8)} .fx-contrast{filter:contrast(1.35)}
+.fx-soft{filter:brightness(1.06) contrast(.94) saturate(1.05)} .fx-sunset{filter:sepia(.45) hue-rotate(-12deg) saturate(1.5)}
+.fx-night{filter:brightness(.82) contrast(1.15) saturate(1.1)} .fx-fresh{filter:saturate(1.35) brightness(1.05)}
+.fx-retro{filter:sepia(.5) contrast(1.05) hue-rotate(-8deg)}
+.fx-zoom{animation:fxZoom 12s ease-in-out infinite alternate}
+.fx-pan{animation:fxPan 12s ease-in-out infinite alternate}
+.fx-pulse{animation:fxPulse 2.4s ease-in-out infinite}
+.fx-sparkle{filter:brightness(1.1) saturate(1.4)}
+@keyframes fxZoom{from{transform:scale(1)}to{transform:scale(1.14)}}
+@keyframes fxPan{from{transform:scale(1.12) translateX(-2.5%)}to{transform:scale(1.12) translateX(2.5%)}}
+@keyframes fxPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}
+.story-caption{animation:fxText .6s ease both}
+@keyframes fxText{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.fx-zoom,.fx-pan,.fx-pulse,.story-caption{animation:none}}

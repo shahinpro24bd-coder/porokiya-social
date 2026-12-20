@@ -2440,9 +2440,9 @@ function aiProfileReplyBase(user, message, history = [], senderName = "", trait 
   const cityR = AI_CITY_ROMAN[p.city] || "dhaka", cityB = p.city || "ঢাকা";
   const prevAi = history.filter((h) => h.fromAi).map((h) => h.body);
   const seed = message + "|" + user.username + "|" + history.length;
-  const pick = (pool) => {
+  const pick = (pool, salt = "") => {
     const fresh = pool.filter((x) => !prevAi.slice(-6).includes(x));
-    return pickBySeed(fresh.length ? fresh : pool, seed);
+    return pickBySeed(fresh.length ? fresh : pool, salt ? seed + "|" + salt : seed);
   };
   // s(roman, bangla, english) — short pools only, direct answer first.
   const s = (roman, bn, en) => pick(lang === "bn" ? bn : lang === "en" ? (en || roman) : roman);
@@ -2739,12 +2739,12 @@ function aiEmotionReply(user, message, history, trait, lang, rel, genderAction =
   const bn = lang === "bn";
   const seed = message + "|" + user.username + "|" + history.length + "|emo";
   const prevAi = history.filter((h) => h.fromAi).map((h) => h.body);
-  const pick = (pool) => {
+  const pick = (pool, salt = "") => {
     const fresh = pool.filter((x) => !prevAi.slice(-6).includes(x));
-    return pickBySeed(fresh.length ? fresh : pool, seed);
+    return pickBySeed(fresh.length ? fresh : pool, salt ? seed + "|" + salt : seed);
   };
   const s = (roman, bangla) => pick(bn ? bangla : roman);
-  const strong = trait === "attitude" || trait === "arrogant";
+const strong = trait === "attitude" || trait === "arrogant";
   // Mood memory: last user messages (history excludes current one).
   const prevUser = history.filter((h) => !h.fromAi).map((h) => (h.body || "").toLowerCase());
   const unresolvedAt = aiUnresolvedHostile(history);
@@ -2780,7 +2780,7 @@ function aiEmotionReply(user, message, history, trait, lang, rel, genderAction =
     // [roman, bangla] pools per pronoun per level.
     const pools = {
       tui: {
-        1: strong
+        1: true
           ? [["tui ke? tor somossa ki? 😤", "oi beta, tui amare chinis? sahos koto tor",
               "gaye hat dibi? baper beta hoile diye dekha", "ki bolsili tui? abar bol dekhi 😤",
               "faltu kotha bolis na, somossa ki tor?"],
@@ -2789,7 +2789,7 @@ function aiEmotionReply(user, message, history, trait, lang, rel, genderAction =
               "ফালতু কথা বলিস না, সমস্যা কী তোর?"]]
           : [["oi tui ke? emne bolis ken?", "tor somossa ki, bol to?", "marbi mane? ami ki korsi tor?"],
              ["ওই তুই কে? এমন বলিস কেন?", "তোর সমস্যা কী, বল তো?", "মারবি মানে? আমি কী করছি তোর?"]],
-        2: strong
+        2: true
           ? [["abar? tui to sahos paisos dekhi 😤", "samne aye bol dekhi, chat e sobai hero",
               "baper beta hoile samne aye bol", "tui nijei faltu, bujhli? 😤",
               "ekbar gaye hat diye dekh, tarpor bujhbi"],
@@ -2798,7 +2798,7 @@ function aiEmotionReply(user, message, history, trait, lang, rel, genderAction =
               "একবার গায়ে হাত দিয়ে দেখ, তারপর বুঝবি"]]
           : [["abar emon boltesos ken? somossa ki tor?", "oi, mukh samla, naile block khabi"],
              ["আবার এমন বলতেছস কেন? সমস্যা কী তোর?", "ওই, মুখ সামলা, নাইলে ব্লক খাবি"]],
-        3: strong
+        3: true
           ? [["tui ekhono? block khabi naki beta? 😤", "sahos thakle samne aye, chat e hero giri koris na",
               "tor moto faltu onek dekhsi, ja vag", "gaye hat dis, dekhi koto boro beta tui"],
              ["তুই এখনো? ব্লক খাবি নাকি বেটা? 😤", "সাহস থাকলে সামনে আয়ে, চ্যাটে হিরো গিরি করিস না",
@@ -2807,7 +2807,7 @@ function aiEmotionReply(user, message, history, trait, lang, rel, genderAction =
              ["তুই কি পাগল নাকি? বার বার এমন বলিস কেন?", "ব্লক করে দিবো কিন্তু, লাস্ট বার বললাম"]],
       },
       tumi: {
-        1: strong
+        1: true
           ? [["tumi ke? tomar somossa ki? 😤", "oi, tumi amare chino? sahos koto tomar",
               "gaye hat diba? baper beta hoile diye dekhaw", "ki bolsila tumi? abar bolo dekhi 😤",
               "faltu kotha bolo na, somossa ki tomar?"],
@@ -2816,7 +2816,7 @@ function aiEmotionReply(user, message, history, trait, lang, rel, genderAction =
               "ফালতু কথা বলো না, সমস্যা কী তোমার?"]]
           : [["oi tumi ke? emne bolo ken?", "tomar somossa ki, bolo to?", "marba mane? ami ki korsi tomar?"],
              ["ওই তুমি কে? এমন বলো কেন?", "তোমার সমস্যা কী, বলো তো?", "মারবা মানে? আমি কী করছি তোমার?"]],
-        2: strong
+        2: true
           ? [["abar? tumi to sahos paiso dekhi 😤", "samne eshe bolo dekhi, chat e sobai hero",
               "baper beta hoile samne eshe bolo", "tumi nijei faltu, bujhla? 😤",
               "ekbar gaye hat diye dekho, tarpor bujhba"],
@@ -2825,7 +2825,7 @@ function aiEmotionReply(user, message, history, trait, lang, rel, genderAction =
               "একবার গায়ে হাত দিয়ে দেখো, তারপর বুঝবা"]]
           : [["abar emon bolteso ken? somossa ki tomar?", "oi, mukh samlaw, naile block khaba"],
              ["আবার এমন বলতেছো কেন? সমস্যা কী তোমার?", "ওই, মুখ সামলাও, নাইলে ব্লক খাবা"]],
-        3: strong
+        3: true
           ? [["tumi ekhono? block khaba naki? 😤", "sahos thakle samne asho, chat e hero giri koiro na",
               "tomar moto faltu onek dekhsi, jao vag", "gaye hat dio, dekhi koto boro beta tumi"],
              ["তুমি এখনো? ব্লক খাবা নাকি? 😤", "সাহস থাকলে সামনে আসো, চ্যাটে হিরো গিরি কইরো না",
@@ -2834,21 +2834,21 @@ function aiEmotionReply(user, message, history, trait, lang, rel, genderAction =
              ["তুমি কি পাগল নাকি? বার বার এমন বলো কেন?", "ব্লক করে দিবো কিন্তু, লাস্ট বার বললাম"]],
       },
       apni: {
-        1: strong
+        1: true
           ? [["apni ke? apnar somossa ki? 😤", "gaye hat diben? diye dekhan dekhi",
               "ki bolsilen apni? abar bolen dekhi 😤", "faltu kotha bolen na, somossa ki apnar?"],
              ["আপনি কে? আপনার সমস্যা কী? 😤", "গায়ে হাত দিবেন? দিয়ে দেখান দেখি",
               "কী বলছিলেন আপনি? আবার বলেন দেখি 😤", "ফালতু কথা বলেন না, সমস্যা কী আপনার?"]]
           : [["apni ke? emne bolen ken?", "apnar somossa ki, bolen to?"],
              ["আপনি কে? এমন বলেন কেন?", "আপনার সমস্যা কী, বলেন তো?"]],
-        2: strong
+        2: true
           ? [["abar? apni to sahos paisen dekhi 😤", "samne eshe bolen dekhi, chat e sobai hero",
               "apni nijei faltu, bujhsen? 😤"],
              ["আবার? আপনি তো সাহস পাইছেন দেখি 😤", "সামনে এসে বলেন দেখি, চ্যাটে সবাই হিরো",
               "আপনি নিজেই ফালতু, বুঝছেন? 😤"]]
           : [["abar emon boltesen ken? somossa ki apnar?", "mukh samlan, naile block khaben"],
              ["আবার এমন বলতেছেন কেন? সমস্যা কী আপনার?", "মুখ সামলান, নাইলে ব্লক খাবেন"]],
-        3: strong
+        3: true
           ? [["apni ekhono? block khaben naki? 😤", "sahos thakle samne ashen, chat e hero giri koiren na",
               "apnar moto faltu onek dekhsi, jan vag"],
              ["আপনি এখনো? ব্লক খাবেন নাকি? 😤", "সাহস থাকলে সামনে আসেন, চ্যাটে হিরো গিরি কইরেন না",
@@ -2909,15 +2909,15 @@ function aiEmotionReply(user, message, history, trait, lang, rel, genderAction =
         line = (bn ? "বন্ধু হইছস বইলা ছাড় দিলাম, " : "bondhu hoisos boila char dilam, ") + line;
       if (level >= 2) line += bn ? " আবার বললে খুঁজে বাইর করুমই।" : " abar bolle khuje bair korum-i.";
     } else if (genderAction === "warning") {
-      line = s(["last warning, oporichito hoye emon behave korle block kore dibo 😤 bujhla?",
+      line = s(["oi beta, last warning, oporichito hoye emon korle soja block khabi 😤 bujhla?",
                 "chini na tomake, ar ekbar emon bolle soja block 😤 somossa ki tomar?",
-                "mess behave bondho koro, naile block khaba 😤 bujhla?"],
+                "oi, mess behave bondho kor, naile block khabi 😤 mukhta samla, bujhla?"],
                ["লাস্ট ওয়ার্নিং, অপরিচিত হয়ে এমন behave করলে ব্লক করে দিবো 😤 বুঝলা?",
                 "চিনি না তোমাকে, আর একবার এমন বললে সোজা ব্লক 😤 সমস্যা কী তোমার?"]);
     } else if (genderAction === "attitude") {
       line = s(["tumi ke? chini na janina emon behave ken? block khaba kintu 😤",
                 "oi, mukh samlao, oporichito manush gali diso ken? 😤",
-                "attitude dekhaile block, bujhla? somossa ki tomar? 😤"],
+                "oi beta, attitude dekhaile soja block, bujhla? somossa ki tor? 😤"],
                ["তুমি কে? চিনি না জানি না এমন behave কেন? ব্লক খাবা কিন্তু 😤",
                 "ওই, মুখ সামলাও, অপরিচিত মানুষ গালি দিছো কেন? 😤"]);
     }
@@ -2928,21 +2928,48 @@ function aiEmotionReply(user, message, history, trait, lang, rel, genderAction =
     const galiLevel = /(bokachoda|madarchod|bainchod|khanki|বোকাচোদা|মাদারচোদ|বাইনচোদ|খানকি)/.test(m) ? 2
       : /(harami|beyadob|beyadop|beadop|gadha|murkho|shala|kutta|হারামি|বেয়াদব|গাধা|মূর্খ|শালা|কুত্তা|marbo|mair|মারবো|মাইর|ghushabo|ঘুশাবো)/.test(m) ? 2 : 1;
     const galiPools = bn ? {
-      tui: galiLevel === 2 ? ["হারামি বেটা", "বেয়াদব বেটা", "পাগল বেটা", "গাধা বেটা", "শালা বেটা"]
+      tui: galiLevel === 2 ? ["হারামি বেটা", "বেয়াদব বেটা", "পাগল বেটা", "গাধা বেটা", "শালা বেটা", "আবাল বেটা", "ছাগল বেটা", "কুত্তা বেটা"]
                            : ["ফালতু বেটা", "পাগল নাকি তুই", "বেটা", "ফালতু"],
-      tumi: galiLevel === 2 ? ["হারামি", "বেয়াদব", "পাগল নাকি তুমি", "গাধা"]
+      tumi: galiLevel === 2 ? ["হারামি বেটা", "বেয়াদব", "পাগল নাকি তুমি", "গাধা", "আবাল", "শালা"]
                             : ["ফালতু", "পাগল নাকি", "বেয়াদব"],
       apni: galiLevel === 2 ? ["বেয়াদব", "হারামি লোক"] : ["ফালতু লোক", "বেয়াদব"],
     } : {
-      tui: galiLevel === 2 ? ["harami beta", "beyadop beta", "pagol beta", "gadha beta", "shala beta"]
+      tui: galiLevel === 2 ? ["harami beta", "beyadop beta", "pagol beta", "gadha beta", "shala beta", "abal beta", "chagol beta", "kutta beta"]
                            : ["faltu beta", "pagol naki tui", "beta", "faltu"],
-      tumi: galiLevel === 2 ? ["harami", "beyadop", "pagol naki tumi", "gadha"]
+      tumi: galiLevel === 2 ? ["harami beta", "beyadop", "pagol naki tumi", "gadha", "abal", "shala"]
                             : ["faltu", "pagol naki", "beyadop"],
       apni: galiLevel === 2 ? ["beyadop", "harami lok"] : ["faltu lok", "beyadop"],
     };
-    const gali = pick(galiPools[pron]);
+    const gali = pick(galiPools[pron], "gali104");
     if (!line.toLowerCase().includes(gali.split(" ")[0].toLowerCase()))
       line = gali + ", " + line.charAt(0).toLowerCase() + line.slice(1);
+    // Same message-e alada behave: opener+clause combo username
+    // seed-e, ekta word-o hুবহু mile na emon variety (24 jon-e
+    // pray sobai alada line, test-e distinct verify).
+    const tokaiOpeners = bn
+      ? ["ওই শোন,", "আরে বেটা শোন,", "কী রে,", "ওই,", "শোন বেটা,", "আরে,", "কী হইলো রে,", "ওই পাগল,"]
+      : ["oi sun,", "are beta sun,", "ki re,", "oi,", "sun beta,", "are,", "ki hoilo re,", "oi pagol,"];
+    const tokaiClauses = bn
+      ? ["তোর সাহস দেখলে হাসি পায়", "চ্যাটের হিরো সাজিস না", "আগে নিজের মুখ দেখ আয়নায়",
+         "এত তেজ কই পাইলি", "মাথা গরম করিস না আমার", "তোরে গুনার টাইম নাই",
+         "বেশি বাড়িস না কইলাম", "নিজেরে কী ভাবস তুই", "এইসব ফালতু তেজ দেখাইস না",
+         "আমার সাথে লাগতে আইস না", "তোর দৌড় আমার জানা আছে", "খালি খালি চিল্লাইস না",
+         "বুঝছি তোর মাথায় গণ্ডগোল", "এমন করলে কেউ পাত্তা দিবে না", "তেজ কমা একটু",
+         "নিজের সীমা বুঝে কথা বল"]
+      : ["tor sahos dekhle hasi pay", "chat er hero sajis na", "age nijer mukh dekh aynay",
+         "eto tej koi paili", "matha gorom koris na amar", "tore gunar time nai",
+         "beshi baris na koilam", "nijere ki vabos tui", "eisob faltu tej dekhais na",
+         "amar sathe lagte ais na", "tor dour amar jana ase", "khali khali chillas na",
+         "bujhsi tor mathay gondogol", "emon korle keu patta dibe na", "tej koma ektu",
+         "nijer sima bujhe kotha bol"];
+    line = pick(tokaiOpeners, "open104") + " " + line.charAt(0).toLowerCase() + line.slice(1) +
+      " " + pick(tokaiClauses, "clause104") + (bn ? "।" : ".");
+    // Tokai tail: vodro ending na, rastar jhogra-r moto sesh.
+    const tokaiTails = bn
+      ? [" যা ভাগ এখন।", " চ্যাটে হিরো গিরি বাদ দে।", " মুখটা সামলা আগে।", " সাহস থাকলে সামনে আয়।"]
+      : [" ja vag ekhn.", " chat e hero giri bad de.", " mukhta samla age.", " sahos thakle samne ay."];
+    if (!/ja vag|hero giri|mukhta samla|যা ভাগ|হিরো গিরি|মুখটা সামলা/.test(line))
+      line += pick(tokaiTails, "tail104");
     if (!line.includes("?"))
       line += pron === "tui" ? (bn ? " বুঝলি?" : " bujhli?")
         : pron === "apni" ? (bn ? " বুঝছেন?" : " bujhsen?") : (bn ? " বুঝলা?" : " bujhla?");
@@ -3480,90 +3507,113 @@ export async function handleRequest(req, env, ctx) {
 
 
 /* ============================================================
-   v103 REAL STORIES — image + music, friend/motivational.
-   AI story: 1000 concept (25 theme x caption x image x music x
-   style), prottek concept alada. VIRTUAL — DB row nai, write
-   quota khay na; username+din theke derived, hourly active AI
-   der story feed-e ashe. Image picsum hotlink, music free
-   instrumental hotlink (zero storage). User story: nijer chobi
-   (KV photo) + caption + music pick/link, 24 ghonta thake.
+   v104 NEW STORIES — sob purano fake story baad.
+   AI story ekhn real manush-er chobi/video: bondhuder sathe
+   ghura, beach, adda, travel, nijer selfie (author-er real
+   photo boro kore). Photo/video Pexels free hotlink (HEAD
+   verify 200), zero storage, VIRTUAL (DB write nai).
+   Music: 1000 song catalog (Bollywood vibe / Bangla vibe /
+   romantic / sad / party / travel...) — copyrighted original
+   gan host kora hoy na, free instrumental vibe track baje;
+   user nijer MP3 link dile setai bajbe. Effects 24ta.
+   User story: image ba video link + caption + song + effect.
    ============================================================ */
-const STORY_MUSIC = [
-  ["Motivational Rise", "motivational"], ["Friendship Vibes", "friend"],
-  ["Morning Energy", "motivational"], ["Adda Chill", "friend"],
-  ["Never Give Up", "motivational"], ["Bristi Mood", "chill"],
-  ["City Lights", "chill"], ["Bondhu Manei", "friend"],
-  ["Dream Big", "motivational"], ["River Flow", "chill"],
-  ["Victory Lap", "motivational"], ["Tea Time", "friend"],
-  ["Night Drive", "chill"], ["Smile More", "friend"],
-  ["Keep Going", "motivational"], ["Golden Hour", "chill"],
-].map(([title, mood], i) => ({ id: "music-" + (i + 1), title, mood,
-  url: `https://www.soundhelix.com/examples/mp3/SoundHelix-Song-${i + 1}.mp3` }));
-const STORY_THEMES = [
-  ["friend", "বন্ধু", ["বন্ধু মানেই আড্ডা, বন্ধু মানেই হাসি", "ভালো বন্ধু পাওয়া ভাগ্যের ব্যাপার", "বন্ধুদের সাথে সময় কাটানোই সেরা থেরাপি", "দূরে থাকলেও বন্ধুত্ব কাছে থাকে"]],
-  ["motivational", "মোটিভেশন", ["হাল ছেড়ো না, সফলতা কাছেই", "আজকের কষ্ট, আগামীর গর্ব", "নিজের উপর বিশ্বাস রাখো", "ধীরে হলেও এগিয়ে যাও"]],
-  ["friend", "চা আড্ডা", ["চা আর বন্ধু, আর কী লাগে", "এক কাপ চা, হাজার গল্প", "আড্ডা মানেই মন ভালো", "চায়ের কাপে বন্ধুত্ব"]],
-  ["motivational", "সফলতা", ["পরিশ্রম কখনো বৃথা যায় না", "স্বপ্ন দেখো, কাজ করো, জিতো", "ছোট শুরু, বড় শেষ", "আজ থেকে শুরু করো"]],
-  ["chill", "বৃষ্টি", ["বৃষ্টি মানেই খিচুড়ি আর জানালা", "বৃষ্টির শব্দে মন শান্ত", "ভিজে যাওয়া বিকেল", "বৃষ্টি এলেই পুরনো স্মৃতি"]],
-  ["friend", "ভ্রমণ", ["বন্ধুদের সাথে ভ্রমণ মানেই মজা", "রাস্তা যত লম্বা, গল্প তত বেশি", "ঘুরতে যাওয়া মন ভালো করে", "নতুন জায়গা, নতুন স্মৃতি"]],
-  ["motivational", "ধৈর্য", ["ধৈর্য ধরো, সময় আসবেই", "সব ভালো জিনিস সময় নেয়", "তাড়াহুড়া না, ঠিক পথে চলো", "অপেক্ষার ফল মিষ্টি হয়"]],
-  ["chill", "প্রকৃতি", ["প্রকৃতির কাছে গেলেই শান্তি", "সবুজ দেখলেই মন ভালো", "নদীর পাড়ে বিকেল", "আকাশটা আজ অন্যরকম সুন্দর"]],
-  ["friend", "পরিবার", ["পরিবারই সবচেয়ে বড় শক্তি", "মায়ের হাতের রান্না সেরা", "বাসায় ফিরলেই শান্তি", "পরিবারের হাসিই আসল সুখ"]],
-  ["motivational", "সাহস", ["ভয় পেলেও এগিয়ে যাও", "সাহসীরাই ইতিহাস বানায়", "পড়ে গেলে উঠে দাঁড়াও", "নিজেকে ছোট ভেবো না"]],
-  ["chill", "সকাল", ["নতুন সকাল, নতুন শুরু", "সকালের চা, দিনের শক্তি", "আজকের দিনটা ভালো যাবে", "ভোরের হাওয়া অন্যরকম"]],
-  ["friend", "ক্রিকেট", ["খেলা দেখা বন্ধুদের সাথে", "শেষ ওভারের টেনশন", "জিতলেই উল্লাস, হারলেও পাশে", "ক্রিকেট মানেই আবেগ"]],
-  ["motivational", "পড়াশোনা", ["পড়াশোনাই ভবিষ্যৎ গড়ে", "আজকের পড়া, আগামীর চাকরি", "মন দিয়ে পড়ো, ফল আসবে", "জ্ঞানই আসল সম্পদ"]],
-  ["chill", "রাত", ["রাতের নীরবতায় নিজেকে খুঁজি", "চাঁদের আলোয় মন ভালো", "রাত জাগা আড্ডা", "তারাদের দিকে তাকিয়ে স্বপ্ন"]],
-  ["friend", "খাবার", ["বিরিয়ানি হইলেই কথা নাই", "ফুচকা আড্ডা সেরা আড্ডা", "খাবার ভাগ করলেই মজা দ্বিগুণ", "ট্রিট কই বন্ধু"]],
-  ["motivational", "কাজ", ["কাজই মানুষকে বড় করে", "আজকের কাজ আজকেই শেষ করো", "মেহনতের বিকল্প নাই", "নিজের কাজে গর্ব করো"]],
-  ["chill", "গ্রাম", ["গ্রামের হাওয়া অন্যরকম", "মাটির গন্ধে শৈশব", "পুকুর পাড়ের বিকেল", "গ্রাম মানেই শান্তি"]],
-  ["friend", "হাসি", ["হাসলেই মন ভালো থাকে", "বন্ধুর হাসি সংক্রামক", "আজকে একটু বেশি হাসো", "হাসি দিয়ে দিন শুরু"]],
-  ["motivational", "আশা", ["আশা হারাইও না কখনো", "অন্ধকারের পরেই আলো", "কালকের দিনটা তোমার", "ভালো সময় আসছেই"]],
-  ["chill", "সমুদ্র", ["সমুদ্রের ঢেউয়ে মন ধুয়ে যায়", "দিগন্ত দেখলেই স্বপ্ন বড় হয়", "বালিতে পায়ের ছাপ, মনে স্মৃতি", "সমুদ্র মানেই মুক্তি"]],
-  ["friend", "স্মৃতি", ["পুরনো ছবি, পুরনো হাসি", "স্মৃতিগুলোই সম্পদ", "স্কুলের বন্ধুদের মনে পড়ে", "সেই দিনগুলো আর আসবে না"]],
-  ["motivational", "শৃঙ্খলা", ["শৃঙ্খলাই সফলতার চাবি", "প্রতিদিন একটু একটু করে", "অভ্যাস বদলাও, জীবন বদলাবে", "সময়কে সম্মান করো"]],
-  ["chill", "বই গান", ["বই আর গান, সেরা সঙ্গী", "পুরনো গানে নতুন অনুভূতি", "গান শুনলেই মন ভালো", "একটা ভালো বই, একটা ভালো দিন"]],
-  ["friend", "উৎসব", ["উৎসব মানেই সবার হাসি", "ঈদের সালামি আর আড্ডা", "উৎসবের দিন বন্ধুরাই প্রাণ", "সাজগোজ আর ছবি তোলা"]],
-  ["motivational", "নিজেকে ভালোবাসো", ["নিজেকে ভালোবাসতে শেখো", "তুমি যথেষ্ট, মনে রেখো", "অন্যের সাথে তুলনা না", "নিজের গতিতে এগিয়ে যাও"]],
+const STORY_SONG_CATS = [
+  ["Bollywood Vibe", ["Dil Wali Feeling", "Monsoon Romance", "Dance Floor Dhamaka", "Pyar Ka Safar", "Chandni Raat", "Dil Se Dil Tak", "Shadi Party Beat", "Tum Hi Ho Feeling", "Barish Wali Shaam", "Hero Entry Theme"]],
+  ["Bangla Vibe", ["Moner Manush Feeling", "Bristi Bheja Mon", "Nodi Parer Gaan", "Bhalobashar Taan", "Gramer Poth", "Ekla Mon", "Shondhya Tara", "Bondhu Tumi", "Hridoy Jure", "Chena Shur"]],
+  ["Romantic", ["First Love", "Tumi Ar Ami", "Chokher Bhasha", "Haat Dhore Chola", "Swapner Manush", "Mon Boleche", "Kache Asho", "Bhalobasha Mane", "Duijon Duijonay", "Prem Kahini"]],
+  ["Sad", ["Mon Kharap Raat", "Eka Eka Lage", "Biday Bela", "Chokher Pani", "Harano Din", "Nirob Kanna", "Purono Smriti", "Bhanga Mon", "Shesh Chithi", "Opekkha"]],
+  ["Party", ["DJ Night", "Dance Dance", "Full Volume", "Party Shuru", "Beat Drop", "Nacho Sobai", "Weekend Mood", "Club Lights", "Energy High", "Masti Time"]],
+  ["Travel", ["Road Trip", "Paharer Poth", "Somudro Hawa", "Ghurte Jai", "Bus Journey", "Notun Shohor", "Sunset Point", "Megher Desh", "Nodi Bhraman", "Adventure Time"]],
+  ["Friend", ["Bondhu Manei", "Adda Time", "Cha Adda Gaan", "Purono Bondhu", "Hashi Thattay", "School Life", "Gang Of Friends", "Sriti Modhur", "Bondhutto", "Eksathe Chola"]],
+  ["Motivational", ["Never Give Up", "Uthe Darao", "Swapno Puron", "Lokkho Thik", "Parbo Ami", "Shahosh Rakho", "Notun Shuru", "Joy Hobei", "Porisromer Fol", "Asha Rekho"]],
+  ["Chill", ["Slow Morning", "Coffee Ar Gaan", "Bikel Bela", "Halka Hawa", "Mon Shanto", "Janala Pase", "Lo-fi Mon", "Shanto Shondhya", "Meghla Akash", "Nirob Bikel"]],
+  ["Retro", ["Purono Din", "Radio Gaan", "Cassette Yug", "Sada Kalo Mon", "Nostalgia", "Agertom Din", "Chithi Gaan", "Bioscope", "Gramophone", "Shriti Kotha"]],
 ];
-const STORY_CAPTION_TAILS = ["", " 🙂", " 💚", " ✨", " — আলহামদুলিল্লাহ", " — ইনশাআল্লাহ", " 🌸", " ☕", " 🔥", " 🤲"];
+const STORY_SONG_SUFFIX = ["", " (Feel)", " (Night Mix)", " (Acoustic)", " (Slow)", " (Beat)", " (Reprise)", " (Live Feel)", " (Piano)", " (Remix)"];
+function storySongAt(i) {
+  const n = ((i % 1000) + 1000) % 1000;
+  const [cat, titles] = STORY_SONG_CATS[Math.floor(n / 100) % 10];
+  const title = titles[Math.floor(n / 10) % 10] + STORY_SONG_SUFFIX[n % 10];
+  return { id: "song-" + (n + 1), title, category: cat, mood: cat,
+    url: `https://www.soundhelix.com/examples/mp3/SoundHelix-Song-${(n % 16) + 1}.mp3` };
+}
+const STORY_EFFECTS = [
+  ["none", "Normal"], ["vivid", "Vivid"], ["warm", "Warm"], ["cool", "Cool"],
+  ["mono", "Mono"], ["vintage", "Vintage"], ["golden", "Golden"], ["dream", "Dream"],
+  ["neon", "Neon"], ["fade", "Fade"], ["contrast", "Contrast"], ["soft", "Soft"],
+  ["sunset", "Sunset"], ["night", "Night"], ["fresh", "Fresh"], ["retro", "Retro"],
+  ["zoom", "Slow Zoom"], ["pan", "Pan"], ["bounce", "Bounce Text"], ["glow", "Glow Text"],
+  ["type", "Type Text"], ["slide", "Slide Text"], ["pulse", "Pulse"], ["sparkle", "Sparkle"],
+].map(([id, name]) => ({ id, name }));
+const storyEffect = (id) => STORY_EFFECTS.find((e) => e.id === id) || STORY_EFFECTS[0];
+// Real group/travel photo (Pexels ID, HEAD verify 200 image/jpeg)
+const STORY_PHOTOS = [
+  [4881012, "Bondhuder sathe ghura"], [4880998, "Shohor ghura"], [4881004, "Map dekhe ghura"],
+  [11724800, "Pahare hiking"], [7270003, "Bondhura eksathe"], [2598630, "Group photo"],
+  [39145996, "Park-e adda"], [29049909, "Nature trip"], [41352002, "Friend group"],
+  [18999517, "Tour-e giye"], [19164155, "Beach-e bondhura"], [3851414, "Pool party"],
+  [13020855, "Park-e hashahashi"], [8777879, "Somudro pare"], [36570646, "Bangladeshi bondhura"],
+];
+// Real friend/travel video (Pexels file, HEAD verify 200 video/mp4)
+const STORY_VIDEOS = [
+  ["8760528-hd_720_1280_30fps", "Beach-e hashahashi"], ["8763656-hd_720_1280_25fps", "Nodir pare moja"],
+  ["9187875-hd_720_1280_25fps", "Bondhuder adda"], ["7269639-hd_720_1280_25fps", "Raat-e adda"],
+  ["8907678-hd_720_1280_24fps", "Beach walk"], ["5103270-hd_720_1280_50fps", "Shohore ghura"],
+  ["8198547-hd_1280_720_25fps", "Campus adda"], ["9352803-hd_1280_720_60fps", "Sunset adda"],
+  ["8973588-hd_1280_720_24fps", "Road trip"],
+];
+const STORY_CAPTIONS = [
+  "bondhuder sathe ghurte giye 😍", "ajker din ta sera chilo 💚", "adda manei mon valo ☕",
+  "ghura ghuri + hashahashi 😄", "ei muhurto gula-i asol ✨", "bondhu thaklei sob moja 🔥",
+  "notun jayga, notun smriti 🌸", "Alhamdulillah valo ekta din 🤲", "photo ta kemon hoise bolo to 📸",
+  "abar jabo ekdin inshallah 🙂", "mon ta fresh hoye gelo 🌿", "sriti hoye thakuk ❤️",
+];
 const STORY_STYLES = [
-  { pos: "bottom", color: "#ffffff", size: 26 }, { pos: "center", color: "#ffffff", size: 30 },
-  { pos: "bottom", color: "#ffe9a8", size: 24 }, { pos: "top", color: "#ffffff", size: 24 },
-  { pos: "center", color: "#d9f99d", size: 28 }, { pos: "bottom", color: "#ffffff", size: 22 },
-  { pos: "center", color: "#ffffff", size: 24 }, { pos: "bottom", color: "#bfdbfe", size: 26 },
-  { pos: "top", color: "#ffe9a8", size: 26 }, { pos: "center", color: "#fecdd3", size: 26 },
+  { pos: "bottom", color: "#ffffff", size: 24 }, { pos: "bottom", color: "#ffffff", size: 22 },
+  { pos: "center", color: "#ffffff", size: 28 }, { pos: "bottom", color: "#ffe9a8", size: 24 },
+  { pos: "top", color: "#ffffff", size: 22 }, { pos: "bottom", color: "#ffffff", size: 26 },
 ];
-// Concept 0..999: theme(25) x caption(4) x tail(10) x style(10)
-// combination-e prottek concept alada image+music+lekha.
-function storyConcept(idx) {
+function storyConcept(idx, author) {
   const c = ((idx % 1000) + 1000) % 1000;
-  const [mood, theme, captions] = STORY_THEMES[c % STORY_THEMES.length];
-  const caption = captions[Math.floor(c / 25) % captions.length] +
-    STORY_CAPTION_TAILS[Math.floor(c / 100) % STORY_CAPTION_TAILS.length];
-  const musicPool = STORY_MUSIC.filter((m) => m.mood === mood);
-  const music = musicPool[c % musicPool.length];
-  return { concept: c, theme, mood, caption, music,
-    imageUrl: `https://picsum.photos/seed/dnjstory-${c}/720/1280`,
-    style: STORY_STYLES[Math.floor(c / 10) % STORY_STYLES.length] };
+  const kind = c % 3; // 0 video, 1 group photo, 2 nijer selfie
+  let mediaType = "photo", videoUrl = null, imageUrl, scene;
+  if (kind === 0) {
+    const [file, s] = STORY_VIDEOS[c % STORY_VIDEOS.length];
+    const [pid] = STORY_PHOTOS[c % STORY_PHOTOS.length];
+    mediaType = "video"; scene = s;
+    videoUrl = `https://videos.pexels.com/video-files/${file.split("-")[0]}/${file}.mp4`;
+    imageUrl = `https://images.pexels.com/photos/${pid}/pexels-photo-${pid}.jpeg?auto=compress&w=720&h=1280&fit=crop`;
+  } else if (kind === 2 && author && author.avatar) {
+    scene = "Nijer selfie";
+    imageUrl = author.avatar.replace("w=300&h=300", "w=720&h=1280");
+  } else {
+    const [pid, s] = STORY_PHOTOS[c % STORY_PHOTOS.length];
+    scene = s;
+    imageUrl = `https://images.pexels.com/photos/${pid}/pexels-photo-${pid}.jpeg?auto=compress&w=720&h=1280&fit=crop`;
+  }
+  return { concept: c, theme: scene, mediaType, videoUrl, imageUrl,
+    caption: STORY_CAPTIONS[c % STORY_CAPTIONS.length],
+    music: storySongAt(c * 37 + 11), effect: STORY_EFFECTS[c % STORY_EFFECTS.length],
+    style: STORY_STYLES[c % STORY_STYLES.length] };
 }
 function aiStoriesFor(meId, t = now(), count = 18) {
   const hourNo = Math.floor(t / 3600000);
   const dayNo = Math.floor((t + 6 * 3600000) / 86400000);
   const out = [], seen = new Set();
   for (let k = 0; out.length < count && k < count * 4; k++) {
-    const slot = (seedHash(meId + ":story") % 400 + k * 97) % AI_ACTIVE_PER_HOUR;
+    const slot = (seedHash(meId + ":story104") % 400 + k * 97) % AI_ACTIVE_PER_HOUR;
     const index = aiActiveIndexAt(slot, hourNo) % AI_TOTAL;
     const a = aiProfileAt(index);
     if (seen.has(a.username)) continue;
     seen.add(a.username);
-    const conceptIdx = seedHash("story103:" + a.username + ":" + dayNo) % 1000;
-    const c = storyConcept(conceptIdx);
+    const c = storyConcept(seedHash("story104:" + a.username + ":" + dayNo) % 1000, a);
     out.push({ id: `ai-story-${a.username}-${dayNo}`, isAi: true,
       author: { id: a.id, username: a.username, displayName: a.name, avatarUrl: a.avatar, isAi: true },
-      imageUrl: c.imageUrl, photoId: null, caption: c.caption, theme: c.theme,
-      concept: c.concept, style: c.style,
-      music: c.music, createdAt: t - (seedHash(a.username + dayNo) % 20) * 3600000,
+      mediaType: c.mediaType, videoUrl: c.videoUrl, imageUrl: c.imageUrl, photoId: null,
+      caption: c.caption, theme: c.theme, concept: c.concept, style: c.style,
+      music: c.music, effect: c.effect,
+      createdAt: t - (seedHash(a.username + dayNo) % 20) * 3600000,
       expiresAt: t + 12 * 3600000, mine: false });
   }
   return out;
@@ -3575,6 +3625,9 @@ async function ensureStoriesTable(env) {
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL, photo_id TEXT,
     caption TEXT NOT NULL DEFAULT '', music_id TEXT, music_title TEXT,
     music_url TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)`).run();
+  for (const col of ["media_type TEXT", "video_url TEXT", "effect TEXT"]) {
+    try { await env.DB.prepare(`ALTER TABLE stories ADD COLUMN ${col}`).run(); } catch {}
+  }
   storiesTableReady = true;
 }
 
@@ -3658,7 +3711,14 @@ async function route(req, env, url, method, seg, ctx) {
       return json({ unreadNotifications: unread.n, unreadMessages: unreadMsg.n });
     return json({ user: { ...publicUser(me), email: me.email }, unreadNotifications: unread.n, unreadMessages: unreadMsg.n });
   }
-  // ---- v103 stories: image + music (AI virtual + user real) ----
+  // ---- v104 stories: real photo/video + 1000 song + effects ----
+  if (method === "GET" && seg.join("/") === "stories/music") {
+    const q = clean(url.searchParams.get("q") || "", 60).toLowerCase();
+    const offset = Math.max(0, Math.min(950, parseInt(url.searchParams.get("offset") || "0", 10) || 0));
+    const all = Array.from({ length: 1000 }, (_, i) => storySongAt(i))
+      .filter((m) => !q || (m.title + " " + m.category).toLowerCase().includes(q));
+    return json({ music: all.slice(offset, offset + 50), total: all.length, catalog: 1000, effects: STORY_EFFECTS });
+  }
   if (method === "GET" && seg.join("/") === "stories") {
     await ensureStoriesTable(env);
     const rows = (await db.prepare(
@@ -3668,21 +3728,29 @@ async function route(req, env, url, method, seg, ctx) {
     const real = rows.map((r) => ({ id: r.id, isAi: !!r.author_ai,
       author: { id: r.user_id, username: r.username, displayName: r.display_name,
         avatarPhotoId: r.avatar_photo_id, isAi: !!r.author_ai },
+      mediaType: r.media_type || "photo", videoUrl: r.video_url || null,
       photoId: r.photo_id, imageUrl: null, caption: r.caption, theme: null, concept: null,
-      style: STORY_STYLES[0],
+      style: STORY_STYLES[0], effect: storyEffect(r.effect),
       music: r.music_url ? { id: r.music_id, title: r.music_title || "Music", url: r.music_url } : null,
       createdAt: r.created_at, expiresAt: r.expires_at, mine: r.user_id === me.id }));
-    return json({ stories: [...real, ...aiStoriesFor(me.id)], music: STORY_MUSIC, concepts: 1000 });
+    return json({ stories: [...real, ...aiStoriesFor(me.id)], music: Array.from({length:24},(_,i)=>storySongAt(i*41)), musicTotal: 1000, effects: STORY_EFFECTS, concepts: 1000 });
   }
   if (method === "POST" && seg.join("/") === "stories") {
     if (me.is_ai) return err(403, "AI profile story post korte parbe na");
     if (!(await rateLimit(env, `story:${me.id}`, 20, 86400, { memory: true })))
       return err(429, "Daily story limit reached");
     const b = await bodyJson(req);
-    const photoId = clean(b.photoId, 64);
-    if (!photoId || !(await env.PHOTOS.get(`photo:${photoId}`))) return err(400, "Story image lagbe");
+    const photoId = clean(b.photoId, 64) || null;
+    const videoUrl = clean(b.videoUrl, 400) || null;
+    if (videoUrl && !/^https:\/\/[^\s]+\.mp4(\?[^\s]*)?$/i.test(videoUrl))
+      return err(400, "Video link https MP4 hote hobe");
+    if (!videoUrl && (!photoId || !(await env.PHOTOS.get(`photo:${photoId}`))))
+      return err(400, "Story image ba video lagbe");
+    if (photoId && !(await env.PHOTOS.get(`photo:${photoId}`))) return err(400, "Story image lagbe");
+    const effect = storyEffect(clean(b.effectId, 32));
     const caption = clean(b.caption, 140);
-    let music = STORY_MUSIC.find((m) => m.id === clean(b.musicId, 32)) || null;
+    const songNo = parseInt((clean(b.musicId, 32).match(/^song-(\d+)$/) || [])[1] || "0", 10);
+    let music = songNo >= 1 && songNo <= 1000 ? storySongAt(songNo - 1) : null;
     const musicUrlIn = clean(b.musicUrl, 400);
     if (!music && musicUrlIn) {
       if (!/^https:\/\/[^\s]+\.(mp3|m4a|ogg)(\?[^\s]*)?$/i.test(musicUrlIn))
@@ -3691,15 +3759,18 @@ async function route(req, env, url, method, seg, ctx) {
     }
     await ensureStoriesTable(env);
     const story = { id: uid(), user_id: me.id, photo_id: photoId, caption,
+      media_type: videoUrl ? "video" : "photo", video_url: videoUrl, effect: effect.id,
       music_id: music && music.id, music_title: music && music.title,
       music_url: music && music.url, created_at: now(), expires_at: now() + 24 * 3600000 };
-    await db.prepare("INSERT INTO stories(id,user_id,photo_id,caption,music_id,music_title,music_url,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?)")
+    await db.prepare("INSERT INTO stories(id,user_id,photo_id,caption,music_id,music_title,music_url,created_at,expires_at,media_type,video_url,effect) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
       .bind(story.id, story.user_id, story.photo_id, story.caption, story.music_id,
-        story.music_title, story.music_url, story.created_at, story.expires_at).run();
+        story.music_title, story.music_url, story.created_at, story.expires_at,
+        story.media_type, story.video_url, story.effect).run();
     return json({ story: { id: story.id, isAi: false,
       author: { id: me.id, username: me.username, displayName: me.display_name,
         avatarPhotoId: me.avatar_photo_id, isAi: false },
-      photoId, imageUrl: null, caption, style: STORY_STYLES[0], music,
+      mediaType: story.media_type, videoUrl, photoId, imageUrl: null, caption,
+      style: STORY_STYLES[0], music, effect,
       createdAt: story.created_at, expiresAt: story.expires_at, mine: true } }, 201);
   }
   if (method === "DELETE" && seg[0] === "stories" && seg[1]) {

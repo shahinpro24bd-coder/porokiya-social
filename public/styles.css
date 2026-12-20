@@ -2637,3 +2637,99 @@ table.admin td,table.admin th{border-bottom:1px solid var(--border)}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
+
+/* ============================================================
+   v100 NEWSFEED — photo-first feed, same color combo as v99
+   (white/black surface, #0095f6 blue, gradient story ring
+   #feda75>#fa7e1e>#d62976>#962fbf>#4f5bd5, #ff3040 red).
+   Newsfeed only: circular stories, full-width posts, NO reels
+   shelf/section — video feed-er bhitore normal post-er moto
+   inline ashe. Baki page v99 motoi.
+   ============================================================ */
+.feed-stories{gap:16px;padding:4px 2px 16px;border-bottom:1px solid var(--hairline);
+  margin-bottom:4px;scrollbar-width:none}
+.feed-stories .story{width:76px;height:104px}
+.feed-stories .story-media{width:66px;height:66px;padding:3px;border-radius:50%;
+  background:var(--grad)}
+.feed-stories .story-media img,.feed-stories .story-initial{
+  border:2px solid var(--surface);border-radius:50%}
+.feed-stories .sname{font-size:12px;color:var(--text);text-align:center}
+.feed-stories .story.create .story-media{background:none;padding:0}
+.feed-stories .story-plus{background:var(--blue);border:2px solid var(--surface)}
+
+/* composer: slim, card look nai — hairline diye alada */
+.feed-composer{margin:0;padding:12px 2px 10px;border:0;
+  border-bottom:1px solid var(--hairline);border-radius:0;background:var(--surface);
+  box-shadow:none}
+.feed-composer .post-ava{padding:2px;border-radius:50%;background:var(--grad)}
+.feed-composer .post-ava .avatar{width:38px;height:38px;border:2px solid var(--surface)}
+.feed-composer textarea{background:var(--surface-2);border-radius:10px;font-size:14px}
+.feed-composer .composer-actions{border-top:0;margin-top:8px;padding-top:2px}
+.feed-composer .composer-post-btn{background:var(--blue);color:#fff;border-radius:8px}
+
+/* full-width feed posts */
+.feed-newsfeed{width:100%}
+.feed-newsfeed .post{width:100%;margin:0;padding:12px 0 14px;border:0;
+  border-bottom:1px solid var(--hairline);border-radius:0;background:var(--surface);
+  box-shadow:none}
+.feed-newsfeed .post-head{padding:0 2px;gap:12px}
+.feed-newsfeed .post-ava{padding:2px;border-radius:50%;background:var(--grad)}
+.feed-newsfeed .post-ava .avatar{width:38px;height:38px;border:2px solid var(--surface)}
+.feed-newsfeed .post-head .name{font-size:14px;font-weight:600;color:var(--text)}
+.feed-newsfeed .post-head .meta{font-size:12px;color:var(--muted)}
+.feed-newsfeed .post-body{margin:10px 2px 0;font-size:14px;line-height:1.45;color:var(--text)}
+.feed-newsfeed .post-grad{margin:10px 0 0;min-height:0;padding:28px 18px;border-radius:4px;
+  background:var(--surface-2);color:var(--text);box-shadow:none}
+.feed-newsfeed .post-grad p{color:var(--text);text-shadow:none;font-weight:600}
+.feed-newsfeed .post-photo-wrap{width:100%;margin:10px 0 0;border:1px solid var(--border);
+  border-radius:4px;background:var(--surface-2)}
+.feed-newsfeed .post-photo{width:100%}
+/* icon-only action row, label nai */
+.feed-newsfeed .post-actions{gap:16px;margin:2px 0 0;padding:6px 2px 0;border:0}
+.feed-newsfeed .post-actions>button,.feed-newsfeed .react-btn{flex:none;min-height:40px;
+  padding:6px 2px;border-radius:8px;color:var(--text);font-size:14px;font-weight:600}
+.feed-newsfeed .post-actions>button>span,.feed-newsfeed .react-btn>span:not(.react-emoji){display:none}
+.feed-newsfeed .post-actions>button svg,.feed-newsfeed .react-btn svg{width:26px;height:26px}
+.feed-newsfeed .post-actions>button:hover,.feed-newsfeed .react-btn:hover{
+  background:transparent;color:var(--muted)}
+.feed-newsfeed .react-btn.reacted{color:var(--red)}
+.feed-newsfeed .react-btn.reacted svg{fill:var(--red)}
+.feed-newsfeed .post-stats{padding:4px 2px 0;font-size:14px;color:var(--text);border:0}
+.feed-newsfeed .stats-left{font-weight:600}
+.feed-newsfeed .stats-comments{color:var(--muted);font-size:14px}
+.feed-newsfeed .post-comments{padding:6px 2px 0;border:0}
+.feed-newsfeed .comment-form{border-top:0;padding-top:6px}
+.feed-newsfeed .comment-form input{background:transparent;font-size:14px}
+.feed-newsfeed .comment-send{color:var(--blue)}
+
+/* inline video = normal post: full-width media, same rhythm */
+.feed-newsfeed .home-video-post{padding:12px 0 14px}
+.feed-newsfeed .home-video-head{padding:0 2px 10px}
+.feed-newsfeed .home-video-ava .reel-creator-ava{width:38px;height:38px;
+  border:2px solid var(--surface);box-shadow:none;font-size:16px}
+.feed-newsfeed .home-video-stage{width:100%;max-width:none;margin:0;aspect-ratio:4/5;
+  max-height:78dvh;border-radius:4px;background:#000;overflow:hidden}
+.feed-newsfeed .home-video-poster img{width:100%;height:100%;object-fit:cover}
+.feed-newsfeed .home-video-actions button.liked{color:var(--red)}
+.feed-newsfeed .home-video-actions button.liked svg{fill:var(--red)}
+.feed-newsfeed .home-video-stats{display:flex;justify-content:space-between}
+.feed-newsfeed .home-video-caption{padding:4px 2px 0;font-size:14px;line-height:1.45;color:var(--text)}
+.feed-newsfeed .home-video-caption b{font-weight:600}
+
+/* mobile: media edge-to-edge full width, text-e 12px padding */
+@media(max-width:900px){
+  .feed-stories{padding:2px 12px 14px}
+  .feed-composer{margin:0;width:100%;padding:10px 12px;border:0;
+    border-bottom:1px solid var(--hairline);border-radius:0}
+  .feed-newsfeed .post,.feed-newsfeed .home-video-post{padding:12px 0 14px;border-radius:0}
+  .feed-newsfeed .post-head,.feed-newsfeed .home-video-head{padding:0 12px 10px}
+  .feed-newsfeed .post-body{margin:10px 12px 0}
+  .feed-newsfeed .post-grad{margin:10px 0 0;border-radius:0}
+  .feed-newsfeed .post-photo-wrap{width:100%;margin:10px 0 0;border-left:0;border-right:0;
+    border-radius:0}
+  .feed-newsfeed .home-video-stage{width:100%;border-radius:0}
+  .feed-newsfeed .post-actions{padding:6px 12px 0}
+  .feed-newsfeed .post-stats{padding:4px 12px 0}
+  .feed-newsfeed .home-video-caption{padding:4px 12px 0}
+  .feed-newsfeed .post-comments{padding:6px 12px 0}
+}

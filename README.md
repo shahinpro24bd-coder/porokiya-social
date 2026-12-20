@@ -413,3 +413,18 @@ Share button/action nai (dead share handler/icon-o bad).
 Profile-e AI badge ager size/style-ei (10px readable "AI" chip),
 subtle pill na; duplicate badge nai, username-er pashe ekta-i.
 SW/assets/version v99.
+
+## Newsfeed photo-first (v100)
+Owner: "newsfeed e reels section ta oivabe chai na, newsfeed
+Instagram er moto banaw same, color combo soho". Shudhu newsfeed:
+alada reels shelf/section puropuri bad (heading, horizontal card
+row, See more nai; guest home-eo heading/shelf nai). Video ekhn
+feed-er bhitore normal post-er moto inline ashe — proti 4 post
+por por ekta, header + full-width media (4/5) + icon action row
++ likes + caption, muted autoplay ekta korei. Stories circular
+gradient ring, post full-width (mobile-e photo/video edge-to-edge,
+text-e 12px padding), composer slim hairline. Color combo v99-er
+tai: white/black surface, #0095f6 blue, gradient ring
+#feda75>#fa7e1e>#d62976>#962fbf>#4f5bd5, #ff3040 red. Interface-e
+onno platform-er name/icon nai, share nai, AI badge readable.
+SW/assets/version v100.

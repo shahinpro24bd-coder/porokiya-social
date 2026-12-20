@@ -563,12 +563,12 @@ check("reel view count increments + returned",
 r = await call("GET", "/api/reels?limit=3&seed=home-check", { cookie: shuffleCookie });
 check("reels carry viewCount for home overlay",
   r.status === 200 && r.data.reels.every((x) => typeof x.viewCount === "number"));
-check("home shelf: FB section, clapper, See more, shuffled limit 12",
-  appJs.includes("Reels and short videos") && appJs.includes('icon("clapper")') &&
-  appJs.includes("See more") && appJs.includes("pageLimit(12, 6)") &&
-  appJs.includes("homeShelfSkeleton") && appJs.includes("openReel(b.dataset.openReel)"));
-check("home inline video post every 5 posts, muted-only, one at a time",
-  appJs.includes("insertInlineReels") && appJs.includes("(homeInlineIdx + 1) * 5") &&
+check("home: no reels shelf section, inline pool shuffled limit 12",
+  !appJs.includes("Reels and short videos") && !appJs.includes("homeShelf") &&
+  !appJs.includes('id="home-reels"') && appJs.includes("pageLimit(12, 6)") &&
+  appJs.includes("insertInlineReels();"));
+check("home inline video post every 4 posts, muted-only, one at a time",
+  appJs.includes("insertInlineReels") && appJs.includes("(homeInlineIdx + 1) * 4") &&
   appJs.includes('url.searchParams.set("mute", "1")') && appJs.includes("stopHomeReels(card)") &&
   appJs.includes("intersectionRatio >= 0.6"));
 check("creator credit is plain text everywhere, never a link",
@@ -786,8 +786,8 @@ check("cache: shell no-cache, versioned code immutable + SW v89/assets v89",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v99") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=99"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v100") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=100"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -2193,7 +2193,7 @@ check("v86 boot splash in index: logo/spinner/watchdog reload, never blank", (()
   const idx = readFileSync(root + "public/index.html", "utf8");
   return idx.includes('id="boot-splash"') && idx.includes("boot-spin") &&
     idx.includes("__dnjBootTimer") && idx.includes('id="boot-reload"') &&
-    idx.includes("styles.css?v=99") && idx.includes("config.js?v=99");
+    idx.includes("styles.css?v=100") && idx.includes("config.js?v=100");
 })());
 check("v86 api timeout + me retry + booted flag on first paint", (() => {
   return appJs.includes("AbortController") && appJs.includes("timeoutMs = 15000") &&
@@ -2207,8 +2207,8 @@ check("v86 guest reels: retry, error+Retry, No videos only on true empty", (() =
 })());
 check("v86 SW resilient install + navigation falls back to cached shell", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
-  return sw.includes("dnjbook-shell-v99") && sw.includes("Promise.allSettled") &&
-    sw.includes('caches.match("/index.html")') && sw.includes("/app.js?v=99");
+  return sw.includes("dnjbook-shell-v100") && sw.includes("Promise.allSettled") &&
+    sw.includes('caches.match("/index.html")') && sw.includes("/app.js?v=100");
 })());
 check("v86 server cold-start: parallel PRAGMA, marker stays 85 (no full reseed)", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
@@ -2224,11 +2224,11 @@ check("v87 slow-net adapt: connection detect, poll/limit scale down", (() => {
     appJs.includes("pollMs(10000, 25000)") && appJs.includes("pollMs(2500, 5000)") &&
     appJs.includes("pageLimit(20, 8)") && appJs.includes("pageLimit(12, 6)");
 })());
-check("v87 SW photo+image runtime cache, shell v99", (() => {
+check("v87 SW photo+image runtime cache, shell v100", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
   return sw.includes("dnjbook-img-v90") && sw.includes('url.pathname.startsWith("/api/photo/")') &&
     sw.includes('e.request.destination === "image"') && sw.includes("trimImgCache") &&
-    sw.includes("/app.js?v=99") && sw.includes("/styles.css?v=99");
+    sw.includes("/app.js?v=100") && sw.includes("/styles.css?v=100");
 })());
 check("v87 cached feed instant paint + save", (() =>
   appJs.includes("dnjbook-feed-cache") && appJs.includes("cached.userId === me.id"))());
@@ -2243,7 +2243,7 @@ check("v87 lazy images + smaller avatar/photo on slow net", (() =>
 check("v87 preload + headers long-cache static", (() => {
   const idx = readFileSync(root + "public/index.html", "utf8");
   const hdrs = readFileSync(root + "public/_headers", "utf8");
-  return idx.includes('rel="preload" href="/app.js?v=99"') &&
+  return idx.includes('rel="preload" href="/app.js?v=100"') &&
     hdrs.includes("/icons/*") && hdrs.includes("max-age=604800");
 })());
 r = await call("GET", "/api/me?lite=1", { cookie: shahinCookie });
@@ -2295,9 +2295,9 @@ check("v88 daily posts: mundane FB style, motivational poster na",
   !v88daily.some((b) => /পরিশ্রম কখনো|ছোট ছোট খুশি|নিজের যত্ন নাও|ধৈর্য ধরো|তোমরা কী বলো\?$/.test(b)) &&
   new Set(v88daily).size >= 15,
   JSON.stringify(v88daily.slice(0, 5)));
-check("v89 guards: SW/assets v99 + comment version v88 (no replace flood) + audit rule",
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v99") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=99") &&
+check("v89 guards: SW/assets v100 + comment version v88 (no replace flood) + audit rule",
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v100") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=100") &&
   readFileSync(root + "functions/_lib/app.js", "utf8").includes('AI_COMMENT_VERSION = "v88"') &&
   readFileSync(root + "README.md", "utf8").includes("Human audit (v88)"));
 
@@ -2346,21 +2346,21 @@ check("v89 budget reported in activity response",
 check("v91 force update: SW skipWaiting/claim/postMessage + version.json", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
   const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
-  return sw.includes("const VERSION = 99") && sw.includes("self.skipWaiting()") &&
+  return sw.includes("const VERSION = 100") && sw.includes("self.skipWaiting()") &&
     sw.includes("self.clients.claim()") && sw.includes('"dnjbook-update"') &&
     sw.includes('e.data.type === "SKIP_WAITING"') &&
-    sw.includes('cache: "reload"') && ver.version === 99;
+    sw.includes('cache: "reload"') && ver.version === 100;
 })());
 check("v91 force update: inline version check + cache-bust reload guard", (() => {
   const idx = readFileSync(root + "public/index.html", "utf8");
-  return idx.includes("window.__dnjVersion=99") &&
+  return idx.includes("window.__dnjVersion=100") &&
     idx.includes('fetch("/version.json?ts="') && idx.includes('cache:"no-store"') &&
     idx.includes("dnjbook-force-") && idx.includes('location.replace("/?v="') &&
     idx.includes('updateViaCache:"none"') &&
-    idx.indexOf("__dnjVersion") < idx.indexOf('<script src="/app.js?v=99">');
+    idx.indexOf("__dnjVersion") < idx.indexOf('<script src="/app.js?v=100">');
 })());
 check("v91 force update: app.js updateViaCache none + periodic version check", (() =>
-  appJs.includes("const APP_VERSION = 99") &&
+  appJs.includes("const APP_VERSION = 100") &&
   appJs.includes('register("/sw.js", { updateViaCache: "none" })') &&
   appJs.includes("updatefound") && appJs.includes('postMessage({ type: "SKIP_WAITING" })') &&
   appJs.includes("Number(d.version) > APP_VERSION"))());
@@ -2404,14 +2404,14 @@ check("v92 guards: fail-open rate limit + stateless session + auth retry x3", ((
 }
 
 // --- v93: standard UI, cartoon na (reference image match) ---
-check("v98 guards: SW/assets/version 99", (() => {
+check("v98 guards: SW/assets/version 100", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
   const idx = readFileSync(root + "public/index.html", "utf8");
   const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
-  return sw.includes("const VERSION = 99") && sw.includes("dnjbook-shell-v99") &&
-    sw.includes("/styles.css?v=99") && sw.includes("/app.js?v=99") &&
-    idx.includes("window.__dnjVersion=99") && idx.includes("styles.css?v=99") &&
-    appJs.includes("const APP_VERSION = 99") && ver.version === 99;
+  return sw.includes("const VERSION = 100") && sw.includes("dnjbook-shell-v100") &&
+    sw.includes("/styles.css?v=100") && sw.includes("/app.js?v=100") &&
+    idx.includes("window.__dnjVersion=100") && idx.includes("styles.css?v=100") &&
+    appJs.includes("const APP_VERSION = 100") && ver.version === 100;
 })());
 
 // --- v95: ager UI back (owner: "Ager Ui back an") ---
@@ -2509,23 +2509,23 @@ check("v97 guards: ek batch write + idempotent retry + poll write churn nai", ((
     JSON.stringify([photo97.status, photo97.data.error, photo97.data.aiReply?.body]));
 }
 // --- v98: personal profile premium, baki UI same ---
-check("v98 profile premium scoped + SW/assets/version 99", (() => {
+check("v98 profile premium scoped + SW/assets/version 100", (() => {
   const css = readFileSync(root + "public/styles.css", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
   const idx = readFileSync(root + "public/index.html", "utf8");
   const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
   return appJs.includes("profile-hero profile-premium") &&
-    appJs.includes("profile-premium-seg") && appJs.includes("const APP_VERSION = 99") &&
+    appJs.includes("profile-premium-seg") && appJs.includes("const APP_VERSION = 100") &&
     css.includes(".profile-premium .cover{height:296px") &&
     css.includes(".profile-premium .stat-row{grid-template-columns:repeat(5,1fr)") &&
     css.includes(".profile-premium .ai-badge-profile{font-size:10px") &&
     css.includes(".profile-premium-seg button.active{color:#fff}") &&
-    sw.includes("const VERSION = 99") && sw.includes("dnjbook-shell-v99") &&
-    sw.includes("/styles.css?v=99") && idx.includes("/app.js?v=99") &&
-    idx.includes("window.__dnjVersion=99") && ver.version === 99;
+    sw.includes("const VERSION = 100") && sw.includes("dnjbook-shell-v100") &&
+    sw.includes("/styles.css?v=100") && idx.includes("/app.js?v=100") &&
+    idx.includes("window.__dnjVersion=100") && ver.version === 100;
 })());
 // --- v99: whole UI decent photo-first (inspired style, no brand) ---
-check("v99 whole UI decent + readable AI badge + no share + SW/assets/version 99", (() => {
+check("v99 whole UI decent + readable AI badge + no share + SW/assets/version 100", (() => {
   const css = readFileSync(root + "public/styles.css", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
   const idx = readFileSync(root + "public/index.html", "utf8");
@@ -2555,11 +2555,43 @@ check("v99 whole UI decent + readable AI badge + no share + SW/assets/version 99
     !layer.includes("Instagram") && !appJs.includes(">Instagram<") &&
     !appJs.includes("data-share") && !appJs.includes('data-act="share"') &&
     !appJs.includes("navigator.share") && !appJs.includes('icon("share")') &&
-    appJs.includes("const APP_VERSION = 99") &&
-    sw.includes("const VERSION = 99") && sw.includes("dnjbook-shell-v99") &&
-    sw.includes("/styles.css?v=99") && sw.includes("/app.js?v=99") &&
-    idx.includes("window.__dnjVersion=99") && idx.includes("styles.css?v=99") &&
-    idx.includes("app.js?v=99") && ver.version === 99;
+    appJs.includes("const APP_VERSION = 100") &&
+    sw.includes("const VERSION = 100") && sw.includes("dnjbook-shell-v100") &&
+    sw.includes("/styles.css?v=100") && sw.includes("/app.js?v=100") &&
+    idx.includes("window.__dnjVersion=100") && idx.includes("styles.css?v=100") &&
+    idx.includes("app.js?v=100") && ver.version === 100;
+})());
+// --- v100: newsfeed photo-first, no reels shelf, inline video post ---
+check("v100 newsfeed: stories circle + full-width post + no shelf + inline video + SW/assets/version 100", (() => {
+  const css = readFileSync(root + "public/styles.css", "utf8");
+  const sw = readFileSync(root + "public/sw.js", "utf8");
+  const idx = readFileSync(root + "public/index.html", "utf8");
+  const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
+  const layer = css.slice(css.indexOf("v100 NEWSFEED"));
+  return layer.includes("--blue:#0095f6") === false && // color combo v99 thekei ashe
+    css.includes("--grad:linear-gradient(45deg,#feda75,#fa7e1e,#d62976,#962fbf,#4f5bd5)") &&
+    layer.includes(".feed-stories .story-media{width:66px;height:66px") &&
+    layer.includes("background:var(--grad)") &&
+    layer.includes(".feed-newsfeed .post{width:100%") &&
+    layer.includes(".feed-newsfeed .post-photo-wrap{width:100%") &&
+    layer.includes(".feed-newsfeed .home-video-stage{width:100%") &&
+    layer.includes("aspect-ratio:4/5") &&
+    layer.includes(".feed-newsfeed .post-actions>button>span") &&
+    layer.includes("@media(max-width:900px)") &&
+    layer.includes(".feed-newsfeed .post-photo-wrap{width:100%;margin:10px 0 0;border-left:0") &&
+    !appJs.includes("Reels and short videos") && !appJs.includes("homeShelf") &&
+    !appJs.includes('id="home-reels"') && !appJs.includes("data-see-all-reels") &&
+    appJs.includes('class="stories feed-stories"') &&
+    appJs.includes('composerHtml("feed-composer")') &&
+    appJs.includes('id="feedlist" class="feed-newsfeed"') &&
+    appJs.includes('class="card post home-video-post"') &&
+    appJs.includes("(homeInlineIdx + 1) * 4") &&
+    !appJs.includes("data-share") && !appJs.includes('icon("share")') &&
+    appJs.includes("const APP_VERSION = 100") &&
+    sw.includes("const VERSION = 100") && sw.includes("dnjbook-shell-v100") &&
+    sw.includes("/styles.css?v=100") && sw.includes("/app.js?v=100") &&
+    idx.includes("window.__dnjVersion=100") && idx.includes("styles.css?v=100") &&
+    idx.includes("app.js?v=100") && ver.version === 100;
 })());
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failures.length) { console.log("Failures:\n- " + failures.join("\n- ")); process.exit(1); }

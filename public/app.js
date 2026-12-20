@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 99;
+const APP_VERSION = 100;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -1002,8 +1002,8 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-function composerHtml() {
-  return `<div class="card composer">
+function composerHtml(extraClass = "") {
+  return `<div class="card composer ${extraClass}">
     <div class="composer-top"><span class="post-ava">${avatarHtml(me)}</span>
       <textarea id="composer-text" placeholder="What's on your mind, ${esc(me.displayName.split(" ")[0])}?" maxlength="5000" rows="1" aria-label="Write a post"></textarea></div>
     <div class="composer-preview-wrap post-photo-wrap" id="composer-preview-wrap" hidden>
@@ -2313,7 +2313,7 @@ function openAddReel() {
     done();
   };
 }
-/* ---------- Home videos: Facebook-home style shelf + inline posts ----------
+/* ---------- Home videos: inline feed posts only (no shelf section) ----------
    Creator name/avatar are plain-text credit only — never a link (owner
    order: clicking creator profile must go nowhere). Inline players are
    always muted; sound lives only in the Reels tab. One inline player at
@@ -2325,7 +2325,7 @@ function homePosterImg(r, cls) {
     ${poster ? `<img src="${esc(poster)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src=this.src.replace('maxresdefault','hqdefault')}else this.remove()">` : `<span class="home-reel-initial" aria-hidden="true">${esc((r.caption || r.creatorName || "?").trim()[0] || "?").toUpperCase()}</span>`}
   </span>`;
 }
-function homeShelfCard(r) {
+function profileVideoCard(r) {
   return `<button type="button" class="home-reel-card" data-open-reel="${r.id}" aria-label="Watch reel by ${esc(r.creatorName)}">
     ${homePosterImg(r, "home-reel-media")}
     <span class="home-reel-shade" aria-hidden="true"></span>
@@ -2337,17 +2337,11 @@ function homeShelfCard(r) {
     </span>
   </button>`;
 }
-function homeShelfSkeleton() {
-  return `<section class="card home-reels" aria-hidden="true">
-    <div class="home-reels-head"><span class="home-reels-ic">${icon("clapper")}</span><h2>Reels and short videos</h2></div>
-    <div class="home-reels-row">${"<span class=\"home-reel-card skel\"></span>".repeat(5)}</div>
-  </section>`;
-}
 async function loadHomeReels() {
-  const box = document.getElementById("home-reels");
-  if (!box) return false;
-  // v86: retry transient failures — one slow/failed reels call must NOT
-  // look like "No videos yet" when the pool actually has videos.
+  // v100: newsfeed-e alada reels shelf/section nai. Video gula shudhu
+  // feed-er bhitore normal post-er moto inline ashe (insertInlineReels),
+  // tai ekhane kono shelf DOM render hoy na — shudhu pool load hoy.
+  // v86 retry thaklo: ekta slow/failed call-e inline video hariye jabe na.
   let d = null, lastErr = null;
   for (let attempt = 0; attempt < 3 && !d; attempt++) {
     try {
@@ -2358,52 +2352,24 @@ async function loadHomeReels() {
       if (attempt < 2) await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
     }
   }
-  try {
-    if (!d) throw lastErr || new Error("Videos load hoy nai");
-    noteReelsTotal(d); startReelsFreshness();
-    homeReels = d.reels || [];
-    homeReelsState = homeReels.length ? "ok" : "empty";
-    if (!homeReels.length) { box.innerHTML = ""; box.hidden = true; return true; }
-    box.hidden = false;
-    box.innerHTML = `<section class="card home-reels">
-      <div class="home-reels-head"><span class="home-reels-ic">${icon("clapper")}</span>
-        <h2>Reels and short videos</h2></div>
-      <div class="home-reels-row">${homeReels.map(homeShelfCard).join("")}</div>
-      <button type="button" class="home-reels-more" data-see-all-reels>See more</button>
-    </section>`;
-    box.querySelector("[data-see-all-reels]").onclick = () => { location.hash = "#/reels"; };
-    box.querySelectorAll("[data-open-reel]").forEach((b) =>
-      b.onclick = () => openReel(b.dataset.openReel));
-    insertInlineReels();
-    return true;
-  } catch {
-    homeReelsState = "error";
-    // Keep the shelf visible with a retry instead of silently hiding it
-    // (guest home then shows error+Retry, never a false "No videos yet").
-    box.hidden = false;
-    box.innerHTML = `<section class="card home-reels"><div class="home-reels-head">
-      <span class="home-reels-ic">${icon("clapper")}</span><h2>Reels and short videos</h2></div>
-      ${emptyState("play", "Videos load hoy nai — net slow hote pare.")}
-      <button type="button" class="btn" data-retry-reels>Retry</button></section>`;
-    const rb = box.querySelector("[data-retry-reels]");
-    if (rb) rb.onclick = () => { box.innerHTML = homeShelfSkeleton(); loadHomeReels().then(() => {
-      const gv = document.getElementById("guest-videos");
-      if (gv && homeReels.length) { gv.innerHTML = homeReels.map(homeInlineCard).join("");
-        gv.querySelectorAll("[data-home-reel]").forEach(wireHomeReel); observeHomeReels(); }
-    }); };
-    return false;
-  }
+  if (!d) { homeReelsState = "error"; return false; }
+  noteReelsTotal(d); startReelsFreshness();
+  homeReels = d.reels || [];
+  homeReelsState = homeReels.length ? "ok" : "empty";
+  insertInlineReels();
+  return true;
 }
 function homeInlineCard(r) {
   const handle = creatorHandle(r.creatorProfileUrl);
-  return `<article class="card home-video-post" data-home-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}">
-    <div class="home-video-head">
-      ${creatorAvatarHtml(r)}
+  // v100: inline video = normal feed post. Header, full-width media,
+  // icon action row, likes, caption — alada section/card look nai.
+  return `<article class="card post home-video-post" data-home-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}">
+    <div class="post-head home-video-head">
+      <span class="post-ava home-video-ava">${creatorAvatarHtml(r)}</span>
       <div class="who"><div class="name">${esc(r.creatorName)}</div>
       <div class="meta"><span>Original creator${handle ? ` · ${esc(handle)}` : ""}</span><span aria-hidden="true">·</span><span>${timeAgo(r.createdAt)}</span></div></div>
       <button type="button" class="iconbtn subtle" data-open-reel="${r.id}" aria-label="Open in Reels">${icon("dots")}</button>
     </div>
-    ${r.caption ? `<div class="home-video-caption">${linkify(r.caption)}</div>` : ""}
     <div class="home-video-stage">
       ${homePosterImg(r, "home-video-poster")}
       <div class="home-video-player"></div>
@@ -2412,14 +2378,15 @@ function homeInlineCard(r) {
         <span class="home-video-views">${icon("play")}${fmtCount(r.viewCount)}</span>
       </button>
     </div>
-    <div class="home-video-stats">
-      <span>${r.likeCount ? `❤️ ${fmtCount(r.likeCount)}` : ""}</span>
-      <span>${r.commentCount ? `${fmtCount(r.commentCount)} comment${r.commentCount > 1 ? "s" : ""}` : ""}</span>
-    </div>
     <div class="post-actions home-video-actions">
       <button type="button" data-home-like class="${r.likedByMe ? "liked" : ""}" aria-label="Like">${icon("heart")}<span>Like</span></button>
       <button type="button" data-home-comments aria-label="Comment">${icon("comment")}<span>Comment</span></button>
     </div>
+    <div class="post-stats home-video-stats">
+      <span class="stats-left">${r.likeCount ? `${fmtCount(r.likeCount)} like${r.likeCount > 1 ? "s" : ""}` : ""}</span>
+      <span class="stats-comments">${r.commentCount ? `${fmtCount(r.commentCount)} comment${r.commentCount > 1 ? "s" : ""}` : ""}</span>
+    </div>
+    ${r.caption ? `<div class="home-video-caption"><b>${esc(r.creatorName)}</b> ${linkify(r.caption)}</div>` : ""}
   </article>`;
 }
 function homeMutedSrc(r) {
@@ -2510,16 +2477,16 @@ function wireHomeReel(card) {
   };
   card.querySelector("[data-home-comments]").onclick = () => me ? openReelComments(card, id) : promptLogin();
 }
-// Inline FB-style video post after every 5 feed posts, cycling the
+// Inline video post after every 4 feed posts, cycling the
 // shuffled home reels. Inserted once per slot; realtime prepends and
 // load-more never duplicate a slot.
 function insertInlineReels() {
   const list = document.getElementById("feedlist");
   if (!list || !homeReels.length) return;
   const posts = [...list.querySelectorAll(":scope > .post")];
-  while (posts.length >= (homeInlineIdx + 1) * 5) {
+  while (posts.length >= (homeInlineIdx + 1) * 4) {
     const slot = homeInlineIdx;
-    const anchor = posts[(slot + 1) * 5 - 1];
+    const anchor = posts[(slot + 1) * 4 - 1];
     if (!anchor || list.querySelector(`[data-inline-slot="${slot}"]`)) { homeInlineIdx++; continue; }
     const r = homeReels[slot % homeReels.length];
     anchor.insertAdjacentHTML("afterend", homeInlineCard(r));
@@ -2563,10 +2530,9 @@ function guestShell(active) {
 }
 async function viewGuestHome(view) {
   homeReels = []; homeInlineIdx = 0;
-  view.innerHTML = `<div class="page-head feed-head"><span class="eyebrow">${esc(APP_NAME)} · Videos</span>
-      <h1>Watch videos</h1><p>Open for everyone — log in to like and comment</p></div>
-    <div id="home-reels">${homeShelfSkeleton()}</div>
-    <div id="guest-videos"></div>`;
+  // v100: guest home-o newsfeed-er motoi — heading/shelf section nai,
+  // video gula full-width inline post hishebe ashe.
+  view.innerHTML = `<div id="guest-videos" class="feed-newsfeed">${postSkeleton()}${postSkeleton()}</div>`;
   const loaded = await loadHomeReels();
   const box = document.getElementById("guest-videos");
   if (!box) return;
@@ -2574,7 +2540,10 @@ async function viewGuestHome(view) {
     // "No videos yet" ONLY when the API really returned an empty pool.
     box.innerHTML = loaded && homeReelsState === "empty"
       ? `<div class="card">${emptyState("play", "No videos yet.<br>Check back soon!")}</div>`
-      : `<div class="card">${emptyState("play", "Videos load hoy nai.<br>Uporer Retry dao, ba net check koro.")}</div>`;
+      : `<div class="card">${emptyState("play", "Videos load hoy nai — net slow hote pare.")}
+          <button type="button" class="btn" data-retry-reels>Retry</button></div>`;
+    const rb = box.querySelector("[data-retry-reels]");
+    if (rb) rb.onclick = () => viewGuestHome(view);
     return;
   }
   box.innerHTML = homeReels.map(homeInlineCard).join("");
@@ -2646,13 +2615,12 @@ async function viewFeed(view) {
   feedCursor = null; homeReels = []; homeInlineIdx = 0;
   // Create-story card renders immediately; suggestion stories append
   // when they arrive (row must never stay hidden/empty for members).
-  view.innerHTML =     `<div class="stories" id="stories">
+  view.innerHTML =     `<div class="stories feed-stories" id="stories">
       <div class="story create" onclick="location.hash='${profileLink(me)}'" title="Your profile">
         <span class="story-media">${avatarHtml(me, "story-ava")}</span>
         <span class="story-plus">${icon("plus")}</span>
-        <span class="sname">Create story</span></div></div>` + composerHtml() +
-    `<div id="home-reels">${homeShelfSkeleton()}</div>` +
-    `<div id="feedlist">${postSkeleton()}${postSkeleton()}</div>
+        <span class="sname">Create story</span></div></div>` + composerHtml("feed-composer") +
+    `<div id="feedlist" class="feed-newsfeed">${postSkeleton()}${postSkeleton()}</div>
     <div style="text-align:center"><button class="btn gray" id="loadmore" hidden>Load more posts</button></div>`;
   wireComposer((post) => {
     const list = document.getElementById("feedlist");
@@ -2920,7 +2888,7 @@ async function viewProfile(view, username) {
         document.getElementById("profile-video-count").textContent =
           `${vd.total} video${vd.total === 1 ? "" : "s"}`;
         box.innerHTML = reels.length
-          ? `<div class="profile-video-grid">${reels.map(homeShelfCard).join("")}</div>`
+          ? `<div class="profile-video-grid">${reels.map(profileVideoCard).join("")}</div>`
           : emptyState("play", rel.isMe ? "No videos yet.<br>Upload your first video" : "No videos yet.");
         box.querySelectorAll("[data-open-reel]").forEach((b) =>
           b.onclick = () => openReel(b.dataset.openReel));

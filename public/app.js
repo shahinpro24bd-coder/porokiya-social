@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 116;
+const APP_VERSION = 117;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -70,6 +70,7 @@ const ICONS = {
   clapper: '<path d="M3 9.5h18V20a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 20Z"/><path d="m3.6 5.2 16.9-2.4a1.5 1.5 0 0 1 1.7 1.2l.4 2.7-18 2.5-.4-2.7A1.5 1.5 0 0 1 3.6 5.2Z"/><path d="m7.5 4.6 2.6 4M12.5 3.9l2.6 4M17.5 3.2l2.6 4"/>',
   sound: '<path d="M4 10v4h3.5L12 18V6l-4.5 4Z"/><path d="M15.5 9.5a4 4 0 0 1 0 5M18 7a7.5 7.5 0 0 1 0 10"/>',
   mute: '<path d="M4 10v4h3.5L12 18V6l-4.5 4Z"/><path d="m16 10 5 5M21 10l-5 5"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="8" r="1.2" fill="currentColor" stroke="none"/>',
   spark: '<path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4Z"/><path d="M19 16.5l.8 2.2L22 19.5l-2.2.8L19 22.5l-.8-2.2L16 19.5l2.2-.8Z"/>',
 };
 const icon = (name) =>
@@ -1351,7 +1352,7 @@ const fmtCount = (n) => n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M
 let reelsMuted = true, reelsSoundUnlocked = false;
 try { reelsMuted = localStorage.getItem("dnjbook-reels-muted") !== "0"; } catch {}
 const reelsEffectiveMuted = () => reelsMuted || !reelsSoundUnlocked;
-// v116 reels: catalog clip-er nijer sound-i bajbe; background music
+// v117 reels: catalog clip-er nijer sound-i bajbe; background music
 // EKTA shared DOM audio element-e baje (story music-er moto unlock
 // thake). Sound on + active catalog reel holei baje; mute/scroll/
 // hidden/route-leave-e sathe sathe bondho — ekbare ekta sound.
@@ -1398,7 +1399,7 @@ async function startReelMusic(card) {
   if (token !== reelMusicToken) return false;
   if (card.dataset.musicDirect && await attempt(card.dataset.musicDirect)) return true;
   if (token !== reelMusicToken) return false;
-  return attempt(card.dataset.music + "?v=116");
+  return attempt(card.dataset.music + "?v=117");
 }
 const reelUrl = () => location.origin + location.pathname + "#/reels";
 function creatorAvatarHtml(r) {
@@ -1415,17 +1416,17 @@ function reelPosterUrl(embedUrl) {
       const id = u.pathname.split("/").filter(Boolean).pop();
       if (id) return `https://archive.org/services/img/${encodeURIComponent(id)}`;
     }
-    if (u.hostname.includes("dailymotion")) {
+    if (u.hostname.includes("youtube")) {
       const id = u.pathname.split("/").filter(Boolean).pop();
-      if (/^x[a-z0-9]{5,10}$/.test(id || ""))
-        return `https://www.dailymotion.com/thumbnail/video/${id}`;
+      if (/^[A-Za-z0-9_-]{11}$/.test(id || ""))
+        return `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
     }
   } catch {}
   return "";
 }
 function reelCard(r) {
   const poster = reelPosterUrl(r.embedUrl);
-  return `<article class="reel" data-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}"${r.music && r.music.url ? ` data-music="${esc(r.music.url)}" data-music-direct="${esc(r.music.directUrl || "")}"` : ""}>
+  return `<article class="reel" data-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}" data-creator="${esc(r.creatorName)}" data-caption="${esc(r.caption || "")}"${r.music && r.music.url ? ` data-music="${esc(r.music.url)}" data-music-direct="${esc(r.music.directUrl || "")}"` : ""}>
     <div class="reel-stage">
       <div class="reel-placeholder" aria-hidden="true">
         ${poster ? `<img class="reel-poster" src="${esc(poster)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
@@ -1436,19 +1437,6 @@ function reelCard(r) {
       <button type="button" class="reel-tap" data-reel-tap aria-label="Play with sound"></button>
       <button type="button" class="reel-sound-pill" data-reel-sound-pill hidden>🔊 Sound chalaw</button>
       <div class="reel-progress" hidden><span></span></div>
-      <div class="reel-credit">
-        <div class="reel-creator">
-          <span class="reel-creator-main">
-            ${creatorAvatarHtml(r)}
-            <span class="reel-creator-text">
-              <span class="reel-creator-name">${esc(r.creatorName)}</span>
-              <span class="reel-creator-sub">Original creator</span>
-            </span>
-          </span>
-        </div>
-        ${r.caption ? `<p class="reel-caption">${esc(r.caption)}</p>` : ""}
-        ${r.music ? `<p class="reel-music">♪ ${esc(r.music.title || "Background music")}</p>` : ""}
-      </div>
       <div class="reel-rail">
         <button type="button" class="reel-act ${r.likedByMe ? "liked" : ""}" data-reel-like aria-label="Like reel">
           <span class="reel-act-ic">${icon("heart")}</span><span data-reel-likecount>${r.likeCount || ""}</span></button>
@@ -1456,6 +1444,8 @@ function reelCard(r) {
           <span class="reel-act-ic">${icon("comment")}</span><span data-reel-commentcount>${r.commentCount || ""}</span></button>
         <button type="button" class="reel-act" data-reel-mute aria-label="Toggle sound">
           <span class="reel-act-ic" data-reel-mute-ic>${icon(reelsMuted ? "mute" : "sound")}</span><span>Sound</span></button>
+        <button type="button" class="reel-act" data-reel-credit aria-label="Credit">
+          <span class="reel-act-ic">${icon("info")}</span><span>Credit</span></button>
       </div>
     </div>
   </article>`;
@@ -1469,7 +1459,7 @@ function reelPlayerKind(embedUrl) {
   try {
     const u = new URL(embedUrl);
     const h = u.hostname;
-    if (h.includes("dailymotion")) return "dm";
+    if (h.includes("youtube")) return "yt";
     if (h === "archive.org" || h.endsWith(".archive.org")) return "arc";
     if (/^\/videos\/embed\//.test(u.pathname)) return "pt"; // federated instance player
   } catch {}
@@ -1479,11 +1469,18 @@ function reelAutoplaySrc(r) {
   const url = new URL(r.embedUrl);
   const kind = reelPlayerKind(r.embedUrl);
   const muted = reelsEffectiveMuted();
-  if (kind === "dm") {
+  if (kind === "yt") {
+    const id = url.pathname.split("/").filter(Boolean).pop();
     url.searchParams.set("autoplay", "1");
     url.searchParams.set("mute", muted ? "1" : "0");
-    url.searchParams.set("queue-enable", "false");
-    url.searchParams.set("sharing-enable", "false");
+    url.searchParams.set("playsinline", "1");
+    url.searchParams.set("rel", "0");
+    url.searchParams.set("controls", "0");
+    url.searchParams.set("iv_load_policy", "3");
+    url.searchParams.set("fs", "0");
+    url.searchParams.set("disablekb", "1");
+    url.searchParams.set("loop", "1");
+    if (id) url.searchParams.set("playlist", id);
   } else if (kind === "pt" || kind === "arc") {
     url.searchParams.set("autoplay", "1");
     url.searchParams.set("muted", muted ? "1" : "0");
@@ -1510,10 +1507,11 @@ function reelPreloadSrc(embedUrl) {
   const url = new URL(embedUrl);
   url.searchParams.set("autoplay", "0");
   url.searchParams.set("muted", "1");
-  if (reelPlayerKind(embedUrl) === "dm") {
+  if (reelPlayerKind(embedUrl) === "yt") {
     url.searchParams.set("mute", "1");
-    url.searchParams.set("queue-enable", "false");
-    url.searchParams.set("sharing-enable", "false");
+    url.searchParams.set("controls", "0");
+    url.searchParams.set("playsinline", "1");
+    url.searchParams.set("rel", "0");
   }
   return url.href;
 }
@@ -1525,15 +1523,23 @@ function loadReelPlayer(card, autoplay) {
       const f = box.querySelector("iframe");
       // Embeds only autoplay from their URL params, so a preloaded
       // (paused) embed must reload with autoplay params on activation.
-      if (f && ["dm", "pt", "arc"].includes(kind) && !/autoplay=1/.test(f.src)) reloadReelIframe(card);
-      else playReel(card);
+      if (f && ["yt", "pt", "arc"].includes(kind) && !/autoplay=1/.test(f.src)) {
+        // Preloaded player: bar bar load na — JS API play diye direct
+        // play, reload shudhu fallback jodi play confirm na hoy.
+        delete card.dataset.playing;
+        playReel(card);
+        setTimeout(() => {
+          if (card.classList.contains("active") && !document.hidden && !card.dataset.playing)
+            reloadReelIframe(card);
+        }, 1500);
+      } else playReel(card);
     }
     return;
   }
   const embedUrl = card.dataset.embed;
   // Unknown embeds are never preloaded: they cannot be reliably paused/muted.
   if (!autoplay && card.dataset.kind !== "video" &&
-      !["dm", "pt", "arc"].includes(reelPlayerKind(embedUrl))) return;
+      !["yt", "pt", "arc"].includes(reelPlayerKind(embedUrl))) return;
   const spinner = card.querySelector(".reel-spinner");
   if (spinner && autoplay) spinner.hidden = false;
   const ready = () => { card.classList.add("ready"); if (spinner) spinner.hidden = true; };
@@ -1566,7 +1572,7 @@ function loadReelPlayer(card, autoplay) {
       // Sound-on autoplay blocked (paused poster): reload muted so it
       // still auto-plays, and show the Sound pill. Never click-to-play
       // when muted autoplay is possible.
-      if (!reelsEffectiveMuted() && ["dm", "pt", "arc"].includes(reelPlayerKind(embedUrl))) {
+      if (!reelsEffectiveMuted() && ["yt", "pt", "arc"].includes(reelPlayerKind(embedUrl))) {
         delete card.dataset.playing;
         setTimeout(() => {
           if (card.classList.contains("active") && !document.hidden && !card.dataset.playing) {
@@ -1626,9 +1632,12 @@ window.addEventListener("message", (e) => {
   if (d.event === "volumechange" && d.data && d.data.volume > 0) active.dataset.soundConfirmed = "1";
 });
 function sendPlayCommands(card) {
-  // Direct files are controlled natively in playReel(). Embed
-  // autoplay/mute URL param diyei chole; sound toggle-e player
-  // reload hoy (applyReelSound), player intact thake.
+  // Direct files are controlled natively in playReel(). Official
+  // short player: JS API diye play + mute/unmute, player intact.
+  if (reelPlayerKind(card.dataset.embed) !== "yt") return;
+  const cmd = (func) => postToPlayer(card, JSON.stringify({ event: "command", func, args: [] }));
+  cmd(reelsEffectiveMuted() ? "mute" : "unMute");
+  cmd("playVideo");
 }
 function playReel(card) {
   if (!card.classList.contains("active") || document.hidden) return;
@@ -1668,7 +1677,7 @@ function syncReelSoundUI() {
     // can reload with sound-on params). Unknown embeds stay uncovered
     // so a tap reaches their player directly.
     const controllable = card.dataset.kind === "video" ||
-      ["dm", "pt", "arc"].includes(reelPlayerKind(card.dataset.embed));
+      ["yt", "pt", "arc"].includes(reelPlayerKind(card.dataset.embed));
     if (tap) tap.hidden = !(controllable && card.classList.contains("active") &&
       (reelsEffectiveMuted() || card.classList.contains("blocked")));
   });
@@ -1677,7 +1686,7 @@ function applyReelSound(card) {
   const v = card.querySelector("video");
   if (v) { playReel(card); return; }
   const kind = reelPlayerKind(card.dataset.embed);
-  if (["dm", "pt", "arc"].includes(kind) && card.querySelector("iframe")) {
+  if (["yt", "pt", "arc"].includes(kind) && card.querySelector("iframe")) {
     // No sound API: reload the player with the new muted param so the
     // sound tap actually unmutes (restarts that reel).
     reloadReelIframe(card);
@@ -1781,7 +1790,24 @@ function wireReelCards(scope) {
     card.querySelector("[data-reel-sound-pill]").onclick = soundOn;
     card.querySelector("[data-reel-tap]").onclick = soundOn;
     card.querySelector("[data-reel-comments]").onclick = () => me ? openReelComments(card, id) : promptLogin();
+    card.querySelector("[data-reel-credit]").onclick = () => openReelCredit(card);
   });
+}
+// Credit alada tab/sheet-e: player-er upor credit overlay nai,
+// UI-te source logo/naam/link nai, player intact.
+function openReelCredit(card) {
+  const bd = openOverlay(`
+    <div class="fb-sheet reel-credit-sheet">
+      <div class="sheet-grab" aria-hidden="true"></div>
+      <div class="sheet-head"><div><h3>Credit</h3></div>
+        <button type="button" class="iconbtn sheet-close" aria-label="Close">${icon("x")}</button></div>
+      <div class="reel-creator"><span class="reel-creator-text">
+        <span class="reel-creator-name">${esc(card.dataset.creator || "Creator")}</span>
+        <span class="reel-creator-sub">Original creator</span>
+      </span></div>
+      ${card.dataset.caption ? `<p class="reel-caption">${esc(card.dataset.caption)}</p>` : ""}
+    </div>`);
+  bd.querySelector(".sheet-close").onclick = () => bd.remove();
 }
 async function openReelComments(card, reelId) {
   const bd = openOverlay(`
@@ -2393,7 +2419,7 @@ async function loadHomeReels() {
 function homeInlineCard(r) {
   // v100: inline video = normal feed post. Header, full-width media,
   // icon action row, likes, caption — alada section/card look nai.
-  return `<article class="card post home-video-post" data-home-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}">
+  return `<article class="card post home-video-post" data-home-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}" data-creator="${esc(r.creatorName)}" data-caption="${esc(r.caption || "")}">
     <div class="post-head home-video-head">
       <span class="post-ava home-video-ava">${creatorAvatarHtml(r)}</span>
       <div class="who"><div class="name">${esc(r.creatorName)}</div>
@@ -2422,11 +2448,16 @@ function homeInlineCard(r) {
 function homeMutedSrc(r) {
   const url = new URL(r.embedUrl);
   const kind = reelPlayerKind(r.embedUrl);
-  if (kind === "dm") {
+  if (kind === "yt") {
+    const id = url.pathname.split("/").filter(Boolean).pop();
     url.searchParams.set("autoplay", "1");
     url.searchParams.set("mute", "1");
-    url.searchParams.set("queue-enable", "false");
-    url.searchParams.set("sharing-enable", "false");
+    url.searchParams.set("playsinline", "1");
+    url.searchParams.set("rel", "0");
+    url.searchParams.set("controls", "0");
+    url.searchParams.set("iv_load_policy", "3");
+    url.searchParams.set("loop", "1");
+    if (id) url.searchParams.set("playlist", id);
   } else if (kind === "pt" || kind === "arc") {
     url.searchParams.set("autoplay", "1");
     url.searchParams.set("muted", "1");
@@ -2452,7 +2483,7 @@ function activateHomeReel(card) {
   const kind = reelPlayerKind(card.dataset.embed);
   // Only players we can guarantee muted autoplay inline; others keep the
   // poster + tap-to-open-Reels (their tap plays with sound there).
-  if (card.dataset.kind !== "video" && !["dm", "pt", "arc"].includes(kind)) return;
+  if (card.dataset.kind !== "video" && !["yt", "pt", "arc"].includes(kind)) return;
   stopHomeReels(card);
   const box = card.querySelector(".home-video-player");
   if (!box.firstElementChild) {
@@ -3368,6 +3399,12 @@ function settingsHtml() {
       <input class="field" id="pw-new" type="password" name="newPassword" placeholder="New password (min 8 characters)" minlength="8" required autocomplete="new-password">
       <button class="btn settings-save" type="submit">Change password</button>
     </form>
+  </section>
+  <section class="card settings-card" data-credit-tab>
+    <div class="settings-head"><span class="settings-ic">${icon("info")}</span>
+      <div><h3>Credit</h3><p>Reel credit plain text-e alada tab-e thake, player-er upor overlay nai</p></div></div>
+    <p>AI profile <span class="ai-badge" title="AI profile — fictional, not a real person">AI</span> lekha profile-e readable thakbe.</p>
+    <p>Original creator credit reels-er Credit button-e pawa jabe.</p>
   </section>
   ${me.isAdmin ? `<section class="card settings-card"><button class="btn gray settings-wide" onclick="location.hash='#/admin'">${icon("shield")} Admin panel</button></section>` : ""}
   <section class="card settings-card"><button class="btn gray settings-wide danger-outline" id="settings-logout">${icon("logout")} Log out</button></section>`;

@@ -662,3 +662,21 @@ zero our storage. Dailymotion link (video/embed/dai.ly) admin add
 short vertical clip na; player-er bhitore source branding thakte
 pare, lukano hoy na; Bangla waaz oi site-e kom bole waaz pool
 choto (5), padding kora hoy nai. SW/assets/version v116.
+
+## v117 — YouTube Bangla reels back, direct play autoplay
+Owner: "Vai YouTube er reels gulai de". Dailymotion catalog
+(bangla-v116) migration-e delete, YouTube short catalog back:
+**54 ready-made vertical short clip** — 18 Bangla natok, 18 waaz,
+18 funny, mixed order, creator plain Bangla text, caption-e
+hashtag/platform naam nai, nijer sound bajbe, zero our storage.
+Direct play autoplay: active reel autoplay=1 muted-first
+playsinline, sound tap-e unMute + playVideo, loop, one-video/
+one-sound unload intact, home inline muted autoplay. Official
+player intact (overlay/crop/logo-dhaka nai); player-er bhitore
+source branding thakte pare, lukano hoy na. User upload
+untouched. Credit alada tab/sheet-e (rail Credit button),
+player-er upor credit overlay nai, UI-te source logo/naam/link
+nai permanent. Preload next reel muted+paused; activation-e
+bar bar load na, JS API play diye direct play, reload shudhu
+fallback. Credit tab Settings-er vitoreo ache, AI lekha
+credit tab-e + profile-e readable thakbe. SW/assets/version v117.

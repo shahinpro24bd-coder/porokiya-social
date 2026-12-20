@@ -575,3 +575,19 @@ overlay/crop/logo-dhaka diye kichu lukano hoy na, exact 9:16
 contain thake. Honest tradeoff: pool 1100 theke choto (53 catalog
 + user upload/direct add), stock clip-e sound nao thakte pare.
 SW/assets/version v110.
+
+## v111 — Vorpur Bangla reels + reels sound/music fix
+Owner: "ekhon vorpur bangla reels dhukaw" + "Reels sound/music nai
+fix properly" + perfect size. Catalog 53 theke **138 direct
+vertical reel**: aro **85 notun clip** (adda/nach/bhromon/khabar/
+prokriti/shohor), Bangla script caption + creator naam, native
+player-e kono site logo/branding nai, zero our storage. Sob notun
+clip HEAD/range verify (206 video/mp4) + sob ffprobe 720x1280
+exact 9:16. Sound fix: catalog stock clip silent (audio stream
+nai), tai catalog reel-e **background music** baje — same-origin
+`/api/story-audio/N.mp3` proxy, reel id diye deterministic track,
+ekta shared DOM audio element, sound on + active reel holei baje,
+mute/scroll/hidden/route-leave-e bondho, proxy fail hole direct
+fallback. User upload-e music overlay na (nijer sound-i bajbe).
+Honest: music free instrumental, original Bangla/Bollywood gan na.
+SW/assets/version v111.

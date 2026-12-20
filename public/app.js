@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 110;
+const APP_VERSION = 111;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -1351,6 +1351,55 @@ const fmtCount = (n) => n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M
 let reelsMuted = true, reelsSoundUnlocked = false;
 try { reelsMuted = localStorage.getItem("dnjbook-reels-muted") !== "0"; } catch {}
 const reelsEffectiveMuted = () => reelsMuted || !reelsSoundUnlocked;
+// v111 reels music: catalog stock clip silent, tai background music
+// EKTA shared DOM audio element-e baje (story music-er moto unlock
+// thake). Sound on + active catalog reel holei baje; mute/scroll/
+// hidden/route-leave-e sathe sathe bondho — ekbare ekta sound.
+let reelMusicAudio = null, reelMusicToken = 0;
+function getReelMusicAudio() {
+  if (!reelMusicAudio) {
+    reelMusicAudio = document.createElement("audio");
+    reelMusicAudio.id = "dnj-reel-music";
+    reelMusicAudio.preload = "auto"; reelMusicAudio.loop = true;
+    reelMusicAudio.setAttribute("playsinline", "");
+    reelMusicAudio.hidden = true;
+    document.body.appendChild(reelMusicAudio);
+  }
+  return reelMusicAudio;
+}
+function stopReelMusic() {
+  reelMusicToken++;
+  if (reelMusicAudio) { try { reelMusicAudio.pause(); } catch {} }
+}
+async function startReelMusic(card) {
+  if (!card || !card.dataset.music || reelsEffectiveMuted() ||
+      !card.classList.contains("active") || document.hidden) { stopReelMusic(); return false; }
+  const a = getReelMusicAudio();
+  const token = ++reelMusicToken;
+  a.loop = true; a.muted = false; a.volume = 0.85;
+  const attempt = async (url) => {
+    if (!url || token !== reelMusicToken) return false;
+    if (a.dataset.src !== url) {
+      a.dataset.src = url;
+      a.src = new URL(url, location.href).href;
+      try { a.load(); } catch {}
+    }
+    let timer = null;
+    const played = await Promise.race([
+      a.play().then(() => true).catch(() => false),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(false), 2200); }),
+    ]);
+    clearTimeout(timer);
+    if (!played || token !== reelMusicToken) return false;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    return token === reelMusicToken && !a.paused && a.readyState >= 2;
+  };
+  if (await attempt(card.dataset.music)) return true;
+  if (token !== reelMusicToken) return false;
+  if (card.dataset.musicDirect && await attempt(card.dataset.musicDirect)) return true;
+  if (token !== reelMusicToken) return false;
+  return attempt(card.dataset.music + "?v=111");
+}
 const reelUrl = () => location.origin + location.pathname + "#/reels";
 function creatorAvatarHtml(r) {
   if (r.creatorAvatarUrl)
@@ -1374,7 +1423,7 @@ function reelPosterUrl(embedUrl) {
 }
 function reelCard(r) {
   const poster = reelPosterUrl(r.embedUrl);
-  return `<article class="reel" data-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}">
+  return `<article class="reel" data-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}"${r.music && r.music.url ? ` data-music="${esc(r.music.url)}" data-music-direct="${esc(r.music.directUrl || "")}"` : ""}>
     <div class="reel-stage">
       <div class="reel-placeholder" aria-hidden="true">
         ${poster ? `<img class="reel-poster" src="${esc(poster)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
@@ -1396,6 +1445,7 @@ function reelCard(r) {
           </span>
         </div>
         ${r.caption ? `<p class="reel-caption">${esc(r.caption)}</p>` : ""}
+        ${r.music ? `<p class="reel-music">♪ ${esc(r.music.title || "Background music")}</p>` : ""}
       </div>
       <div class="reel-rail">
         <button type="button" class="reel-act ${r.likedByMe ? "liked" : ""}" data-reel-like aria-label="Like reel">
@@ -1485,6 +1535,8 @@ function loadReelPlayer(card, autoplay) {
       if (v.duration) { bar.hidden = false; bar.firstElementChild.style.width = (v.currentTime / v.duration * 100) + "%"; }
     });
     v.addEventListener("click", () => { v.paused ? v.play().catch(() => {}) : v.pause(); });
+    v.addEventListener("pause", () => { if (card.classList.contains("active")) stopReelMusic(); });
+    v.addEventListener("play", () => { if (card.classList.contains("active") && !reelsEffectiveMuted()) startReelMusic(card); });
     v.addEventListener("loadeddata", ready, { once: true });
     box.appendChild(v);
     if (autoplay) playReel(card);
@@ -1536,6 +1588,7 @@ function unloadReelPlayer(card) {
 // (which can be lost before a player is ready).
 // Every non-active reel's player is fully unloaded before the next starts.
 function stopAllReels(except = null) {
+  stopReelMusic();
   clearTimeout(reelsPreloadTimer);
   document.querySelectorAll(".reel[data-reel]").forEach((c) => {
     if (c !== except) { c.classList.remove("active"); unloadReelPlayer(c); }
@@ -1568,7 +1621,8 @@ function playReel(card) {
   const v = card.querySelector("video");
   if (v) {
     v.muted = reelsEffectiveMuted(); v.volume = 1;
-    v.play().then(() => card.classList.remove("blocked")).catch(() => {
+    if (reelsEffectiveMuted()) stopReelMusic();
+    v.play().then(() => { card.classList.remove("blocked"); if (!reelsEffectiveMuted()) startReelMusic(card); }).catch(() => {
       // Sound-on autoplay blocked: fall back to muted play + tap-for-sound.
       if (!v.muted) { v.muted = true; v.play().catch(() => card.classList.add("blocked")); }
       else card.classList.add("blocked");
@@ -1621,6 +1675,7 @@ function setReelsMuted(muted) {
   reelsMuted = muted;
   if (!muted) reelsSoundUnlocked = true;
   try { localStorage.setItem("dnjbook-reels-muted", muted ? "1" : "0"); } catch {}
+  if (muted) stopReelMusic();
   syncReelSoundUI();
   const active = document.querySelector(".reel.active");
   if (active) applyReelSound(active);
@@ -2630,7 +2685,7 @@ async function playStoryMusic(music, { loop = false } = {}) {
   if (token !== storyAudioToken) return false;
   // Shesh chesta: proxy cache-bust (purano cached 401/error atke thakle)
   if (String(src).startsWith("/api/story-audio/"))
-    return attempt(src + (src.includes("?") ? "&" : "?") + "v=110");
+    return attempt(src + (src.includes("?") ? "&" : "?") + "v=111");
   return false;
 }
 function stopStoryMedia() {

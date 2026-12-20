@@ -3031,3 +3031,8 @@ html{scroll-behavior:auto}
 .ai-badge,.ai-badge-profile,.profile-premium .ai-badge-profile{
   font-size:9px;font-weight:700;letter-spacing:.02em;margin-left:4px}
 .story-author .ai-badge{color:#fff}
+
+/* v111 reels music line: caption-er niche chhoto ♪ music naam */
+.reel-music{margin:4px 2px 0;font-size:12.5px;line-height:1.35;
+  color:rgba(255,255,255,.82);max-width:calc(100% - 84px);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

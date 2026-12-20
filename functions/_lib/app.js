@@ -495,10 +495,22 @@ const cleanReelText = (value, fallback = "") => {
     .trim();
   return out || fallback;
 };
+// v111 reels sound/music fix: catalog stock clip silent (audio stream
+// nai, ffprobe verify), tai catalog reel-e background music jay —
+// same-origin story-audio proxy, reel id diye deterministic track.
+// User upload-e music na: nijer video-r sound-i bajbe, double na.
+const reelMusic = (id) => {
+  if (!/^direct-v11[01]-/.test(String(id || ""))) return null;
+  let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const no = (h % 16) + 1;
+  return { title: "Background music", url: `/api/story-audio/${no}.mp3`,
+    directUrl: `https://www.soundhelix.com/examples/mp3/SoundHelix-Song-${no}.mp3` };
+};
 const shapeReel = (r) => ({
   id: r.id, embedUrl: r.video_parts ? `/api/vstream/${r.id}` : r.embed_url, kind: ["file","direct"].includes(r.provider) ? "video" : "embed",
   creatorName: cleanReelText(r.creator_name, "Creator"),
   creatorAvatarUrl: r.creator_avatar_url || null, caption: cleanReelText(r.caption),
+  music: reelMusic(r.id),
   createdAt: r.created_at, likeCount: r.like_count, commentCount: r.comment_count,
   viewCount: r.view_count || 0,
   likedByMe: !!r.liked,
@@ -511,8 +523,8 @@ const shapeReel = (r) => ({
 // storage — shudhu URL row). Mixkit vertical clips 720 quality,
 // Pexels portrait clips 720x1280. Creator name plain category naam,
 // caption Bangla; source site-er naam/logo/link UI-te jay na.
-const mixkitReel = (id, creatorName, caption) => ({
-  id: `direct-v110-mixkit-${id}`,
+const mixkitReel = (id, creatorName, caption, v = 110) => ({
+  id: `direct-v${v}-mixkit-${id}`,
   embedUrl: `https://assets.mixkit.co/videos/${id}/${id}-720.mp4`,
   creatorName, caption,
 });
@@ -577,6 +589,93 @@ const DIRECT_REELS = [
   { id: "direct-v110-pexels-41306002",
     embedUrl: "https://videos.pexels.com/video-files/41306002/17702901_720_1280_30fps.mp4",
     creatorName: "Daily Life", caption: "Stylish restaurant-e pose" },
+  // v111 vorpur Bangla reels: aro 85 direct vertical clip, Bangla
+  // caption/creator, native player-e branding nai, music niche.
+  mixkitReel(12134, "আড্ডা", "বাসায় বন্ধুদের সঙ্গে রাতের খাবার", 111),
+  mixkitReel(12136, "আড্ডা", "বন্ধুর সঙ্গে আড্ডা আর পানীয়", 111),
+  mixkitReel(34453, "আড্ডা", "পার্টিতে বন্ধুদের নাচানাচি", 111),
+  mixkitReel(50438, "নাচ", "নিয়ন আলোয় ধীরে ধীরে নাচ", 111),
+  mixkitReel(50441, "নাচ", "সবুজ আলোয় নাচের মুড", 111),
+  mixkitReel(43217, "নাচ", "খালি জায়গায় দারুণ নাচ", 111),
+  mixkitReel(42230, "নাচ", "পার্টির আলোয় মুখোশ পরে নাচ", 111),
+  mixkitReel(50460, "নাচ", "নিয়ন চশমায় স্টাইলিশ লুক", 111),
+  mixkitReel(51275, "নাচ", "রঙিন আলোয় সাদা পোশাকে নাচ", 111),
+  mixkitReel(49097, "নাচ", "ক্যামেরার দিকে তাকিয়ে নাচ", 111),
+  mixkitReel(50435, "নাচ", "নিয়ন আলোর নিচে নাচ", 111),
+  mixkitReel(43219, "নাচ", "ঘুরে ঘুরে ব্যালে নাচ", 111),
+  mixkitReel(33898, "নাচ", "ধোঁয়ার মধ্যে শহুরে নাচ", 111),
+  mixkitReel(50433, "নাচ", "লেজার আলোয় নাচের ক্লোজআপ", 111),
+  mixkitReel(51287, "নাচ", "গোলাপি আলোয় রঙিন নাচ", 111),
+  mixkitReel(51772, "নাচ", "পার্টি লাইটে হিপহপ নাচ", 111),
+  mixkitReel(43209, "নাচ", "কালো স্কার্টে ব্যালে পারফরম্যান্স", 111),
+  mixkitReel(50439, "নাচ", "নিয়ন আলোয় ধীর নাচ", 111),
+  mixkitReel(43472, "নাচ", "অন্ধকারে সুন্দর ব্যালে মুভ", 111),
+  mixkitReel(40164, "নাচ", "স্পটলাইটে নাচের ছায়া", 111),
+  mixkitReel(40946, "নাচ", "আলোর সামনে দুজনের নাচ", 111),
+  mixkitReel(50440, "নাচ", "রঙিন আলোয় নাচের ছন্দ", 111),
+  mixkitReel(43449, "নাচ", "পায়ের আঙুলে ঘুরে নাচ", 111),
+  mixkitReel(39904, "নাচ", "লাফিয়ে লাফিয়ে কনটেম্পোরারি নাচ", 111),
+  mixkitReel(21572, "ভ্রমণ", "রোদেলা হাইওয়েতে লং ড্রাইভ", 111),
+  mixkitReel(41373, "ভ্রমণ", "মরুভূমির মাঝে দুই রাস্তা", 111),
+  mixkitReel(40065, "ভ্রমণ", "মাটির রাস্তায় জিপের চাকা", 111),
+  mixkitReel(40069, "ভ্রমণ", "রাতে পিকআপ নিয়ে ড্রাইভ", 111),
+  mixkitReel(40068, "ভ্রমণ", "মরুভূমিতে দুজনের রোড ট্রিপ", 111),
+  mixkitReel(40067, "ভ্রমণ", "রোড ট্রিপে থেমে ছবি তোলা", 111),
+  mixkitReel(40063, "ভ্রমণ", "ছোট জিপে মাটির রাস্তা পাড়ি", 111),
+  mixkitReel(40062, "ভ্রমণ", "জিপ চালানোর ক্লোজআপ", 111),
+  mixkitReel(40066, "ভ্রমণ", "মরুভূমিতে থামলো পিকআপ", 111),
+  mixkitReel(40048, "ভ্রমণ", "হাওয়ায় চুল উড়িয়ে ড্রাইভ", 111),
+  mixkitReel(40064, "ভ্রমণ", "রোড ট্রিপে ফোনে ভিডিও", 111),
+  mixkitReel(42523, "ভ্রমণ", "প্রকৃতির মাঝে গাড়ি থামিয়ে বিরতি", 111),
+  mixkitReel(41864, "খাবার", "ক্যাফেতে গরম চা বানানো", 111),
+  mixkitReel(12166, "খাবার", "টেবিলে স্প্যাগেটি পরিবেশন", 111),
+  mixkitReel(10428, "খাবার", "কমলার জুস ঢালা হচ্ছে", 111),
+  mixkitReel(41147, "খাবার", "দুধ দিয়ে সিরিয়াল খাওয়া", 111),
+  mixkitReel(5075, "খাবার", "কলা কেটে সাজানো", 111),
+  mixkitReel(40880, "খাবার", "বাটি ভরে সিরিয়াল", 111),
+  mixkitReel(41148, "খাবার", "সিরিয়ালে দুধ ঢালা", 111),
+  mixkitReel(41151, "খাবার", "চামচে সিরিয়াল তুলে খাওয়া", 111),
+  mixkitReel(41150, "খাবার", "সকালের হেলদি নাশতা", 111),
+  mixkitReel(40878, "খাবার", "দারুচিনি সিরিয়াল ঘুরছে", 111),
+  mixkitReel(41152, "খাবার", "গোলাপি বাটিতে দুধ ঢালা", 111),
+  mixkitReel(41142, "খাবার", "কর্নফ্লেক্সের ক্লোজআপ", 111),
+  mixkitReel(40813, "খাবার", "রঙিন সিরিয়াল আর দই", 111),
+  mixkitReel(41145, "খাবার", "চকলেট সিরিয়ালের বাটি", 111),
+  mixkitReel(41146, "খাবার", "দুধে ভেজা সিরিয়াল", 111),
+  mixkitReel(41144, "খাবার", "চকলেট পাফড রাইস ঘুরছে", 111),
+  mixkitReel(41141, "খাবার", "কাঠের টেবিলে কর্নফ্লেক্স", 111),
+  mixkitReel(41149, "খাবার", "মার্শম্যালো সিরিয়াল খাওয়া", 111),
+  mixkitReel(40879, "খাবার", "রঙিন রিং সিরিয়াল ভরা হচ্ছে", 111),
+  mixkitReel(18330, "খাবার", "রঙিন মিষ্টি সিরিয়ালের ঝলক", 111),
+  mixkitReel(40814, "খাবার", "গোলাপি টেবিলে সিরিয়াল গড়াচ্ছে", 111),
+  mixkitReel(41143, "খাবার", "মার্শম্যালো সিরিয়ালের টেক্সচার", 111),
+  mixkitReel(1178, "প্রকৃতি", "হাওয়ায় দুলছে ঘাস", 111),
+  mixkitReel(1188, "প্রকৃতি", "গাছের ডাল হাওয়ায় দুলছে", 111),
+  mixkitReel(1181, "প্রকৃতি", "গাছে হলুদ সাদা ফুল", 111),
+  mixkitReel(51506, "প্রকৃতি", "পাথরে আছড়ে পড়ছে ঢেউ", 111),
+  mixkitReel(1187, "প্রকৃতি", "হাওয়ায় সাদা ফুল", 111),
+  mixkitReel(1164, "প্রকৃতি", "পানিতে ঢেউয়ের খেলা", 111),
+  mixkitReel(1173, "প্রকৃতি", "হলুদ ফুলে ভরা গাছ", 111),
+  mixkitReel(1186, "প্রকৃতি", "ছোট গোলাপি ফুল", 111),
+  mixkitReel(1168, "প্রকৃতি", "গোলাপি ফুল হাওয়ায় দুলছে", 111),
+  mixkitReel(1184, "প্রকৃতি", "বেগুনি ফুলের সৌন্দর্য", 111),
+  mixkitReel(43321, "প্রকৃতি", "খাড়া পাথরে পাহাড় আরোহণ", 111),
+  mixkitReel(49878, "শহর", "রাতে শহরের আকাশ থেকে দৃশ্য", 111),
+  mixkitReel(42048, "শহর", "রাতের ট্রাফিক উপর থেকে", 111),
+  mixkitReel(49876, "শহর", "রাতে শহরের বড় রাস্তা", 111),
+  mixkitReel(44694, "শহর", "রাতের রাস্তায় বোকেহ আলো", 111),
+  mixkitReel(3456, "শহর", "রাতে পুরনো রাস্তার হাঁটা", 111),
+  mixkitReel(49871, "শহর", "সন্ধ্যায় নদীর পাশে শহর", 111),
+  mixkitReel(49873, "শহর", "রাতে আলোকিত শহরের রাস্তা", 111),
+  mixkitReel(49875, "শহর", "রাতে বিশাল শহরের প্যানোরামা", 111),
+  mixkitReel(49849, "শহর", "বড় শহরের হাইওয়ে উপর থেকে", 111),
+  mixkitReel(3628, "শহর", "ব্রেকড্যান্সে শহুরে স্টাইল", 111),
+  mixkitReel(44702, "শহর", "রাতের গাড়ির আলো ঝাপসা", 111),
+  mixkitReel(49869, "শহর", "সন্ধ্যায় শহরের আকাশভ্রমণ", 111),
+  mixkitReel(1227, "শহর", "ক্যামেরার দিকে হেঁটে আসা", 111),
+  mixkitReel(51790, "শহর", "শহর আর বনের মাঝে হাইওয়ে", 111),
+  mixkitReel(49854, "শহর", "উপর থেকে রাস্তার জাল", 111),
+  mixkitReel(49877, "শহর", "রাতে শহরের সাধারণ দৃশ্য", 111),
 ];
 let directCatalogDone = false;
 // One-time swap: branded-provider rows delete (player logo problem
@@ -587,7 +686,7 @@ async function ensureDirectReelCatalog(env, { force = false } = {}) {
   if (directCatalogDone && !force) return { removed: 0, catalog: DIRECT_REELS.length, skipped: true };
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)").run();
   if (!force) {
-    const mark = await env.DB.prepare("SELECT value FROM app_meta WHERE key='reels_direct_v110'").first();
+    const mark = await env.DB.prepare("SELECT value FROM app_meta WHERE key='reels_direct_v111'").first();
     if (mark && mark.value === "1") { directCatalogDone = true; return { removed: 0, catalog: DIRECT_REELS.length, skipped: true }; }
   }
   const admin = await env.DB.prepare("SELECT id FROM users WHERE is_admin=1 ORDER BY created_at ASC LIMIT 1").first();
@@ -600,7 +699,7 @@ async function ensureDirectReelCatalog(env, { force = false } = {}) {
       env.DB.prepare("INSERT OR IGNORE INTO reels(id,embed_url,provider,creator_name,creator_profile_url,caption,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)")
         .bind(r.id, r.embedUrl, "file", r.creatorName, "https://dnjbook.pages.dev/#/reels", r.caption, admin.id, t - (i + j) * 1000)));
   }
-  await env.DB.prepare("INSERT INTO app_meta(key,value) VALUES('reels_direct_v110','1') ON CONFLICT(key) DO UPDATE SET value=excluded.value").run();
+  await env.DB.prepare("INSERT INTO app_meta(key,value) VALUES('reels_direct_v111','1') ON CONFLICT(key) DO UPDATE SET value=excluded.value").run();
   directCatalogDone = true;
   return { removed: before ? before.n : 0, catalog: DIRECT_REELS.length, skipped: false };
 }

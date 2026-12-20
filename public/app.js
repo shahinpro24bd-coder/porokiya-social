@@ -1,10 +1,13 @@
 "use strict";
-const APP_VERSION = 102;
+const APP_VERSION = 103;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
 const $app = document.getElementById("app");
 let me = null, unreadN = 0, unreadM = 0, chatTimer = null, badgeTimer = null, feedTimer = null, feedCursor = null;
+// v103 stability: shell ekbar build, click-e sudhu #view bodlay —
+// topbar/sidebar/bottomnav prottek click-e re-render holei flash.
+let shellFor = null, routeSeq = 0, currentRouteKey = "", feedObserver = null;
 let suggPromise = null;
 /* v87 slow-network: connection bujhe adapt — 2G/3G/save-data hole
    chhoto payload, kom poll, chhoto image; fast net-e ager motoi. */
@@ -608,6 +611,7 @@ async function openCropper(kind, file) {
 
 /* ---------- auth ---------- */
 function renderAuth(mode = "login") {
+  shellFor = null; currentRouteKey = "";
   window.__dnjBooted = true; if (window.__dnjBootTimer) clearTimeout(window.__dnjBootTimer);
   stopTimers();
   const signup = mode === "signup";
@@ -653,7 +657,7 @@ function renderAuth(mode = "login") {
     try {
       const data = await postJson(signup ? "/api/auth/signup" : "/api/auth/login", fd);
       me = data.user; suggPromise = null;
-      location.hash = "#/"; await route(); refreshBadges();
+      location.hash = "#/"; await route(true); refreshBadges();
       toast(signup ? `Welcome to ${APP_NAME}, ${me.displayName}!` : `Welcome back, ${me.displayName}!`);
     } catch (err) { errBox.textContent = err.message; errBox.hidden = false; btn.disabled = false; btn.textContent = btnText; }
   };
@@ -680,8 +684,19 @@ function tabBadge(t) {
 }
 function shell(active) {
   window.__dnjBooted = true; if (window.__dnjBootTimer) clearTimeout(window.__dnjBootTimer);
+  // v103: shell already thakle sudhu active tab + badge update —
+  // pura DOM rebuild na, tai click-e flash / image reload / scroll
+  // jump kichui hobe na (Facebook-er moto stable).
+  if (shellFor === me.id && document.getElementById("view") &&
+      document.querySelector(".bottomnav")) {
+    document.querySelectorAll("[data-tab]").forEach((b) =>
+      b.classList.toggle("active", b.dataset.tab === active));
+    updateBadges();
+    return;
+  }
+  shellFor = me.id;
   const tabGo = (t) => t.go || profileLink(me);
-  $app.innerHTML = `
+  $app.innerHTML = `<div id="route-loading" class="route-loading" hidden></div>
   <header class="topbar">
     <a class="logo" href="#/" aria-label="${esc(APP_NAME)} home"><img src="/logo-mark.svg" alt=""><span>dnj<b>book</b></span></a>
     <div class="searchbox">${icon("search")}<input id="globalsearch" placeholder="Search people" aria-label="Search people"></div>
@@ -695,10 +710,10 @@ function shell(active) {
       <div class="side-profile" data-go="${profileLink(me)}">${avatarHtml(me)}
         <div style="min-width:0"><div class="name">${esc(me.displayName)}</div>
         <div class="meta">@${esc(me.username)}${me.isAdmin ? " · Admin" : ""}</div></div></div>
-      ${TABS.map((t) => `<button class="tab ${active === t.key ? "active" : ""}" data-go="${tabGo(t)}" aria-label="${t.label}">${icon(t.ic)}${t.label}${tabBadge(t)}</button>`).join("")}
+      ${TABS.map((t) => `<button class="tab ${active === t.key ? "active" : ""}" data-tab="${t.key}" data-go="${tabGo(t)}" aria-label="${t.label}">${icon(t.ic)}${t.label}${tabBadge(t)}</button>`).join("")}
       <div class="side-sep"></div>
-      <button class="tab ${active === "settings" ? "active" : ""}" data-go="#/settings">${icon("settings")}Settings</button>
-      ${me.isAdmin ? `<button class="tab ${active === "admin" ? "active" : ""}" data-go="#/admin">${icon("shield")}Admin panel</button>` : ""}
+      <button class="tab ${active === "settings" ? "active" : ""}" data-tab="settings" data-go="#/settings">${icon("settings")}Settings</button>
+      ${me.isAdmin ? `<button class="tab ${active === "admin" ? "active" : ""}" data-tab="admin" data-go="#/admin">${icon("shield")}Admin panel</button>` : ""}
       <button class="tab" id="logout">${icon("logout")}Log out</button>
     </nav></aside>
     <main class="feedcol" id="view"><div class="card"><div class="skel" style="height:22px;width:45%;margin-bottom:14px"></div><div class="skel" style="height:90px"></div></div></main>
@@ -706,11 +721,14 @@ function shell(active) {
       <div id="suggestions">${emptyState("spark", "Loading…")}</div></div></aside>
   </div>
   <nav class="bottomnav" aria-label="Main tabs">
-    ${TABS.map((t) => `<button data-go="${tabGo(t)}" class="${active === t.key ? "active" : ""}" aria-label="${t.label}"><span class="nav-ic">${icon(t.ic)}${tabBadge(t)}</span><span class="nav-label">${t.label}</span></button>`).join("")}
+    ${TABS.map((t) => `<button data-go="${tabGo(t)}" data-tab="${t.key}" class="${active === t.key ? "active" : ""}" aria-label="${t.label}"><span class="nav-ic">${icon(t.ic)}${tabBadge(t)}</span><span class="nav-label">${t.label}</span></button>`).join("")}
   </nav>`;
   applyTheme(currentTheme());
   document.querySelector("[data-theme-toggle]").onclick = toggleTheme;
-  document.querySelectorAll("[data-go]").forEach((el) => (el.onclick = () => (location.hash = el.dataset.go)));
+  document.querySelectorAll("[data-go]").forEach((el) => (el.onclick = () => {
+    if (location.hash === el.dataset.go) window.scrollTo({ top: 0, behavior: "smooth" });
+    else location.hash = el.dataset.go;
+  }));
   const lo = document.getElementById("logout");
   if (lo) lo.onclick = logout;
   document.getElementById("globalsearch").onkeydown = (e) => {
@@ -723,7 +741,7 @@ function shell(active) {
 }
 async function logout() {
   try { await postJson("/api/auth/logout"); } catch {}
-  me = null; suggPromise = null; stopTimers(); stopAiSchedulers();
+  me = null; suggPromise = null; shellFor = null; currentRouteKey = ""; stopTimers(); stopAiSchedulers();
   location.hash = "#/"; renderAuth("login");
 }
 function updateBadges() {
@@ -799,20 +817,32 @@ async function openFollowList(u, kind) {
   let offset = 0; const limit = 30;
   const wrap = document.createElement("div"); wrap.className = "fb-backdrop";
   const title = kind === "followers" ? "Followers" : kind === "friends" ? "Friends" : "Following";
-  wrap.innerHTML = `<div class="fb-sheet" role="dialog" aria-label="${kind}"><div class="sheet-head"><h3>${title}</h3><p data-total>Loading…</p></div><div data-list></div><button type="button" class="btn" data-more hidden>Load more</button><button type="button" class="btn ghost" data-close>Close</button></div>`;
+  wrap.innerHTML = `<div class="fb-sheet" role="dialog" aria-label="${kind}"><div class="sheet-head"><h3>${title}</h3><p data-total>Loading…</p></div><div data-list></div><div data-sentinel class="feed-sentinel" aria-hidden="true"></div><button type="button" class="btn ghost" data-close>Close</button></div>`;
   document.body.appendChild(wrap);
   const close = () => wrap.remove();
   wrap.querySelector("[data-close]").onclick = close;
   wrap.onclick = (e) => { if (e.target === wrap) close(); };
+  let loading = false, done = false;
   const load = async () => {
-    const d = await api(`/api/users/${encodeURIComponent(u.username)}/${kind}?limit=${limit}&offset=${offset}`);
-    wrap.querySelector("[data-total]").textContent = `${fmtCount(d.total)} ${kind}`;
-    wrap.querySelector("[data-list]").insertAdjacentHTML("beforeend",
-      d.users.length ? d.users.map((x) => personRow(x)).join("") : emptyState("users", "No one yet."));
-    offset += d.users.length;
-    wrap.querySelector("[data-more]").hidden = offset >= d.total;
+    if (loading || done) return;
+    loading = true;
+    try {
+      const d = await api(`/api/users/${encodeURIComponent(u.username)}/${kind}?limit=${limit}&offset=${offset}`);
+      wrap.querySelector("[data-total]").textContent = `${fmtCount(d.total)} ${kind}`;
+      wrap.querySelector("[data-list]").insertAdjacentHTML("beforeend",
+        d.users.length ? d.users.map((x) => personRow(x)).join("") : (offset ? "" : emptyState("users", "No one yet.")));
+      offset += d.users.length;
+      done = offset >= d.total || !d.users.length;
+    } finally { loading = false; }
   };
-  wrap.querySelector("[data-more]").onclick = load;
+  // v103: sheet scroll-e auto load, Load more button nai.
+  const sheet = wrap.querySelector(".fb-sheet");
+  const obs = new IntersectionObserver((entries) => {
+    if (entries.some((e) => e.isIntersecting)) load().catch(() => {});
+  }, { root: sheet, rootMargin: "400px 0px" });
+  obs.observe(wrap.querySelector("[data-sentinel]"));
+  const origClose = close;
+  wrap.querySelector("[data-close]").onclick = () => { obs.disconnect(); origClose(); };
   try { await load(); } catch (e) { toast(e.message); }
 }
 function personRow(u, actions = "") {
@@ -1278,7 +1308,7 @@ function showNewVideosPill(newCount) {
   if (pill) {
     pill.textContent = `${newCount} new video${newCount === 1 ? "" : "s"} — tap to watch`;
     pill.hidden = false;
-    pill.onclick = () => route(); // fresh shuffle incl. the new videos
+    pill.onclick = () => route(true); // fresh shuffle incl. the new videos
   } else toast("New videos added");
 }
 async function checkForNewReels() {
@@ -1312,7 +1342,7 @@ function countReelView(id) {
 }
 function openReel(id) {
   pendingReelId = id || null;
-  if (location.hash.startsWith("#/reels")) route(); else location.hash = "#/reels";
+  if (location.hash.startsWith("#/reels")) route(true); else location.hash = "#/reels";
 }
 const fmtCount = (n) => n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M"
   : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K" : String(n || 0);
@@ -2202,7 +2232,7 @@ function openAddReel() {
         ${d.failed ? `<p class="bulk-note">Some links could not be opened automatically. Re-add those videos with their direct video link.</p>` : ""}`;
       if (d.fixed) {
         toast(`${d.fixed} reel${d.fixed === 1 ? "" : "s"} fixed ✓`);
-        if (location.hash.startsWith("#/reels")) route();
+        if (location.hash.startsWith("#/reels")) route(true);
       }
     } catch (err) {
       box.innerHTML = `<p class="bulk-note">${esc(err.message)}</p>`;
@@ -2242,7 +2272,7 @@ function openAddReel() {
       await postJson("/api/reels", fd);
       closeOverlay();
       toast("Reel added ✓");
-      if (location.hash.startsWith("#/reels")) route();
+      if (location.hash.startsWith("#/reels")) route(true);
       else location.hash = "#/reels";
     } catch (err) { showErr(err.message); done(); }
   };
@@ -2298,7 +2328,7 @@ function openAddReel() {
       const viewBtn = bulkResult.querySelector("#bulk-view-btn");
       if (viewBtn) viewBtn.onclick = () => {
         closeOverlay();
-        if (location.hash.startsWith("#/reels")) route();
+        if (location.hash.startsWith("#/reels")) route(true);
         else location.hash = "#/reels";
       };
       if (d.added) toast(`${d.added} reel${d.added === 1 ? "" : "s"} added ✓`);
@@ -2501,7 +2531,13 @@ function promptLogin() {
 }
 function guestShell(active) {
   window.__dnjBooted = true; if (window.__dnjBootTimer) clearTimeout(window.__dnjBootTimer);
-  $app.innerHTML = `
+  if (shellFor === "guest" && document.getElementById("view")) {
+    document.querySelectorAll("[data-tab]").forEach((b) =>
+      b.classList.toggle("active", b.dataset.tab === active));
+    return;
+  }
+  shellFor = "guest";
+  $app.innerHTML = `<div id="route-loading" class="route-loading" hidden></div>
   <header class="topbar">
     <a class="logo" href="#/" aria-label="${esc(APP_NAME)} home"><img src="/logo-mark.svg" alt=""><span>dnj<b>book</b></span></a>
     <div class="top-actions">
@@ -2513,8 +2549,8 @@ function guestShell(active) {
     <main class="feedcol" id="view"></main>
   </div>
   <nav class="bottomnav guest-nav" aria-label="Videos">
-    <button data-go="#/" class="${active === "feed" ? "active" : ""}" aria-label="Home videos"><span class="nav-ic">${icon("home")}</span><span class="nav-label">Videos</span></button>
-    <button data-go="#/reels" class="${active === "reels" ? "active" : ""}" aria-label="Reels"><span class="nav-ic">${icon("play")}</span><span class="nav-label">Reels</span></button>
+    <button data-go="#/" data-tab="feed" class="${active === "feed" ? "active" : ""}" aria-label="Home videos"><span class="nav-ic">${icon("home")}</span><span class="nav-label">Videos</span></button>
+    <button data-go="#/reels" data-tab="reels" class="${active === "reels" ? "active" : ""}" aria-label="Reels"><span class="nav-ic">${icon("play")}</span><span class="nav-label">Reels</span></button>
     <button id="guest-login-nav" aria-label="Log in"><span class="nav-ic">${icon("user")}</span><span class="nav-label">Log in</span></button>
   </nav>`;
   applyTheme(currentTheme());
@@ -2606,34 +2642,170 @@ async function viewSinglePost(view, postId) {
   const { post } = await api(`/api/posts/${encodeURIComponent(postId)}`);
   view.innerHTML = `<div class="single-post-head"><button class="btn gray" onclick="location.hash='#/'">${icon("back")} Back to feed</button></div>` + postCard(post);
 }
+
+/* ============================================================
+   v103 REAL STORIES — image + music.
+   AI story: friend/motivational 1000 concept, prottekta alada
+   chobi+lekha+music. User story: nijer chobi + caption + music
+   pick/preview ba nijer MP3 link, 24 ghonta. Viewer-e music
+   baje (tap gesture), 5s por auto next, ekta sound-i ekbare.
+   ============================================================ */
+let storyList = [], storyMusicList = [], storyAudio = null, storyTimer = null;
+function stopStoryMedia() {
+  if (storyTimer) { clearTimeout(storyTimer); storyTimer = null; }
+  if (storyAudio) { try { storyAudio.pause(); } catch {} storyAudio = null; }
+}
+function storyImg(st) { return st.photoId ? photoUrl(st.photoId) : st.imageUrl; }
+async function loadStoriesRow() {
+  try {
+    const d = await api("/api/stories");
+    storyList = d.stories || []; storyMusicList = d.music || [];
+    const row = document.getElementById("stories");
+    if (!row) return;
+    row.querySelectorAll("[data-story-idx]").forEach((e) => e.remove());
+    row.insertAdjacentHTML("beforeend", storyList.slice(0, 18).map((st, i) => `
+      <div class="story" data-story-idx="${i}" title="${esc(st.author.displayName)}">
+        <span class="story-media"><img src="${esc(storyImg(st))}" alt="" loading="lazy" decoding="async"></span>
+        <span class="sname">${esc(st.mine ? "Your story" : st.author.displayName.split(" ")[0])}</span></div>`).join(""));
+    row.querySelectorAll("[data-story-idx]").forEach((el) =>
+      el.onclick = () => openStoryViewer(Number(el.dataset.storyIdx)));
+  } catch {}
+}
+function openStoryViewer(startIdx) {
+  stopStoryMedia();
+  let idx = startIdx;
+  const wrap = document.createElement("div");
+  wrap.className = "story-viewer";
+  document.body.appendChild(wrap);
+  document.body.classList.add("overlay-open");
+  const close = () => { stopStoryMedia(); wrap.remove(); document.body.classList.remove("overlay-open"); };
+  const show = () => {
+    const st = storyList[idx];
+    if (!st) return close();
+    stopStoryMedia();
+    const style = st.style || { pos: "bottom", color: "#fff", size: 26 };
+    wrap.innerHTML = `
+      <div class="story-progress">${storyList.slice(0, 18).map((_, i) =>
+        `<span class="${i < idx ? "done" : i === idx ? "now" : ""}"></span>`).join("")}</div>
+      <div class="story-head">${avatarHtml(st.author, "sm")}
+        <div class="grow"><div class="story-author">${esc(st.author.displayName)}${aiBadge(st.author)}</div>
+        <div class="story-theme">${esc(st.theme || "Story")}${st.music ? " · ♪ " + esc(st.music.title) : ""}</div></div>
+        ${st.music ? `<button class="story-iconbtn" data-mute aria-label="Music on/off">♪</button>` : ""}
+        ${st.mine ? `<button class="story-iconbtn" data-del aria-label="Delete story">${icon("trash")}</button>` : ""}
+        <button class="story-iconbtn" data-close aria-label="Close">✕</button></div>
+      <img class="story-full" src="${esc(storyImg(st))}" alt="">
+      ${st.caption ? `<div class="story-caption pos-${style.pos}" style="color:${esc(style.color)};font-size:${Number(style.size) || 26}px">${esc(st.caption)}</div>` : ""}
+      <button class="story-nav prev" data-prev aria-label="Previous story"></button>
+      <button class="story-nav next" data-next aria-label="Next story"></button>`;
+    wrap.querySelector("[data-close]").onclick = close;
+    wrap.querySelector("[data-prev]").onclick = () => { idx = Math.max(0, idx - 1); show(); };
+    wrap.querySelector("[data-next]").onclick = () => { idx++; show(); };
+    const del = wrap.querySelector("[data-del]");
+    if (del) del.onclick = async () => {
+      try { await api("/api/stories/" + encodeURIComponent(st.id), { method: "DELETE" });
+        storyList.splice(idx, 1); toast("Story deleted"); loadStoriesRow(); show();
+      } catch (e) { toast(e.message); }
+    };
+    if (st.music && st.music.url) {
+      storyAudio = new Audio(st.music.url);
+      storyAudio.loop = true; storyAudio.volume = 0.85;
+      storyAudio.play().catch(() => {});
+      const mute = wrap.querySelector("[data-mute]");
+      if (mute) mute.onclick = () => {
+        if (!storyAudio) return;
+        if (storyAudio.paused) storyAudio.play().catch(() => {}); else storyAudio.pause();
+        mute.classList.toggle("off", storyAudio.paused);
+      };
+    }
+    storyTimer = setTimeout(() => { idx++; show(); }, 6000);
+  };
+  show();
+}
+async function openCreateStory() {
+  stopStoryMedia();
+  if (!storyMusicList.length) {
+    try { const d = await api("/api/stories"); storyMusicList = d.music || []; storyList = d.stories || storyList; } catch {}
+  }
+  const wrap = document.createElement("div"); wrap.className = "fb-backdrop";
+  wrap.innerHTML = `<div class="fb-sheet story-create-sheet" role="dialog" aria-label="Create story">
+    <div class="sheet-head"><h3>Create story</h3><p>Image + music, 24 hours</p></div>
+    <label class="story-pick" data-pick>
+      <input type="file" accept="image/*" hidden data-file>
+      <span data-pick-label>${icon("image")} Choose image</span>
+      <img data-preview alt="" hidden>
+    </label>
+    <input class="field" data-caption maxlength="140" placeholder="Caption (optional)">
+    <div class="story-music-head">♪ Music</div>
+    <div class="story-music-list" data-music-list>
+      ${storyMusicList.map((m) => `<button type="button" class="story-music" data-music="${esc(m.id)}">
+        <span class="grow">${esc(m.title)}<small>${esc(m.mood)}</small></span>
+        <span class="story-music-play" data-play="${esc(m.id)}" aria-label="Preview">▶</span></button>`).join("")}
+      <button type="button" class="story-music" data-music=""><span class="grow">No music</span></button>
+    </div>
+    <input class="field" data-music-url placeholder="Or paste your MP3 link (https://...mp3)">
+    <button type="button" class="btn" data-post disabled>Post story</button>
+    <button type="button" class="btn ghost" data-close>Close</button></div>`;
+  document.body.appendChild(wrap);
+  document.body.classList.add("overlay-open");
+  let file = null, musicId = storyMusicList[0] ? storyMusicList[0].id : "";
+  const close = () => { stopStoryMedia(); wrap.remove(); document.body.classList.remove("overlay-open"); };
+  wrap.querySelector("[data-close]").onclick = close;
+  wrap.onclick = (e) => { if (e.target === wrap) close(); };
+  const postBtn = wrap.querySelector("[data-post]");
+  const syncMusic = () => wrap.querySelectorAll("[data-music]").forEach((b) =>
+    b.classList.toggle("selected", b.dataset.music === musicId));
+  syncMusic();
+  wrap.querySelector("[data-file]").onchange = (e) => {
+    file = e.target.files[0] || null;
+    const img = wrap.querySelector("[data-preview]");
+    if (file) { img.src = URL.createObjectURL(file); img.hidden = false;
+      wrap.querySelector("[data-pick-label]").hidden = true; postBtn.disabled = false; }
+  };
+  wrap.querySelectorAll("[data-music]").forEach((b) => b.onclick = (e) => {
+    musicId = b.dataset.music; syncMusic();
+    const playId = e.target.dataset && e.target.dataset.play;
+    if (playId) {
+      const m = storyMusicList.find((x) => x.id === playId);
+      const was = storyAudio && !storyAudio.paused && storyAudio.src === (m && m.url);
+      stopStoryMedia();
+      if (m && !was) { storyAudio = new Audio(m.url); storyAudio.play().catch(() => {}); }
+    }
+  });
+  postBtn.onclick = async () => {
+    if (!file) return toast("Age image select koro");
+    const done = setBusy(postBtn, "Posting");
+    try {
+      const up = await uploadPhoto(file, 1080);
+      const musicUrl = wrap.querySelector("[data-music-url]").value.trim();
+      await postJson("/api/stories", { photoId: up.id,
+        caption: wrap.querySelector("[data-caption]").value.trim(),
+        musicId: musicUrl ? "" : musicId, musicUrl });
+      toast("Story posted ✓");
+      close(); loadStoriesRow();
+    } catch (e) { toast(e.message); done && done(); }
+  };
+}
+
 async function viewFeed(view) {
   feedCursor = null; homeReels = []; homeInlineIdx = 0;
   // Create-story card renders immediately; suggestion stories append
   // when they arrive (row must never stay hidden/empty for members).
   view.innerHTML =     `<div class="stories feed-stories" id="stories">
-      <div class="story create" onclick="location.hash='${profileLink(me)}'" title="Your profile">
+      <div class="story create" id="create-story" title="Create story">
         <span class="story-media">${avatarHtml(me, "story-ava")}</span>
         <span class="story-plus">${icon("plus")}</span>
         <span class="sname">Create story</span></div></div>` + composerHtml("feed-composer") +
     `<div id="feedlist" class="feed-newsfeed">${postSkeleton()}${postSkeleton()}</div>
-    <div style="text-align:center"><button class="btn gray" id="loadmore" hidden>Load more posts</button></div>`;
+    <div id="feed-sentinel" class="feed-sentinel" aria-hidden="true"><span class="feed-loading-dots" hidden></span></div>`;
   wireComposer((post) => {
     const list = document.getElementById("feedlist");
     if (list.querySelector(".empty")) list.innerHTML = "";
     list.insertAdjacentHTML("afterbegin", postCard(post));
   });
-  // Stories-style row from suggestions (same cached call as the right rail).
-  fetchSuggestions().then((users) => {
-    const row = document.getElementById("stories");
-    if (!row) return;
-    row.insertAdjacentHTML("beforeend",
-      users.slice(0, 6).map((u) => `
-      <div class="story" onclick="location.hash='${profileLink(u)}'" title="${esc(u.displayName)}"
-        style="--sh:${hueOf(u)}">
-        <span class="story-media">${u.avatarPhotoId ? `<img src="${photoUrl(u.avatarPhotoId)}" alt="" loading="lazy" decoding="async">` : u.avatarUrl ? `<img src="${esc(u.avatarUrl)}" alt="" loading="lazy">` : `<span class="story-initial">${esc(u.displayName.trim()[0] || "?").toUpperCase()}</span>`}</span>
-        <span class="ring">${avatarHtml(u, "sm")}</span>
-        <span class="sname">${esc(u.displayName.split(" ")[0])}</span></div>`).join(""));
-  }).catch(() => {});
+  // v103 real stories: AI friend/motivational image+music + user story.
+  const cs = document.getElementById("create-story");
+  if (cs) cs.onclick = openCreateStory;
+  loadStoriesRow();
   loadHomeReels();
   // v87 cached feed: ager feed sathe sathe paint (skeleton-er bodle),
   // tarpor fresh data diye replace — slow net-eo app khali lage na.
@@ -2644,21 +2816,45 @@ async function viewFeed(view) {
       if (list) list.innerHTML = cached.posts.map(postCard).join("");
     }
   } catch {}
+  // v103 INFINITE SCROLL (owner: "scroll korte korte auto load
+  // hobe, kuno load button asbe na"): sentinel screen-er kache
+  // ashle-i porer page auto load, button nai. Loading guard +
+  // duplicate post bad + error hole scroll-e abar retry.
+  let feedLoading = false;
   const load = async () => {
-    const d = await api("/api/feed?limit=" + pageLimit(12, 6) + (feedCursor ? `&cursor=${encodeURIComponent(feedCursor)}` : ""));
-    const list = document.getElementById("feedlist");
-    if (!feedCursor) {
-      list.innerHTML = d.posts.length ? d.posts.map(postCard).join("") :
-        `<div class="card">${emptyState("spark", "No posts yet.<br>Be the first to post something!")}</div>`;
-      try { localStorage.setItem("dnjbook-feed-cache",
-        JSON.stringify({ userId: me.id, at: Date.now(), posts: d.posts.slice(0, 12) })); } catch {}
-    } else list.insertAdjacentHTML("beforeend", d.posts.map(postCard).join(""));
-    insertInlineReels();
-    feedCursor = d.nextCursor;
-    document.getElementById("loadmore").hidden = !feedCursor;
+    if (feedLoading) return;
+    feedLoading = true;
+    const dots = document.querySelector("#feed-sentinel .feed-loading-dots");
+    if (dots && feedCursor) dots.hidden = false;
+    try {
+      const d = await api("/api/feed?limit=" + pageLimit(12, 6) + (feedCursor ? `&cursor=${encodeURIComponent(feedCursor)}` : ""));
+      const list = document.getElementById("feedlist");
+      if (!list) return;
+      if (!feedCursor) {
+        list.innerHTML = d.posts.length ? d.posts.map(postCard).join("") :
+          `<div class="card">${emptyState("spark", "No posts yet.<br>Be the first to post something!")}</div>`;
+        try { localStorage.setItem("dnjbook-feed-cache",
+          JSON.stringify({ userId: me.id, at: Date.now(), posts: d.posts.slice(0, 12) })); } catch {}
+      } else {
+        const fresh = d.posts.filter((x) => !list.querySelector(`[data-post="${x.id}"]`));
+        if (fresh.length) list.insertAdjacentHTML("beforeend", fresh.map(postCard).join(""));
+      }
+      insertInlineReels();
+      feedCursor = d.nextCursor;
+    } finally {
+      feedLoading = false;
+      const d2 = document.querySelector("#feed-sentinel .feed-loading-dots");
+      if (d2) d2.hidden = true;
+    }
   };
-  document.getElementById("loadmore").onclick = () => load().catch((e) => toast(e.message));
   await load();
+  if (feedObserver) feedObserver.disconnect();
+  feedObserver = new IntersectionObserver((entries) => {
+    if (entries.some((e) => e.isIntersecting) && feedCursor && !feedLoading)
+      load().catch(() => {}); // error: sentinel thakbe, scroll-e retry
+  }, { rootMargin: "900px 0px" });
+  const sentinel = document.getElementById("feed-sentinel");
+  if (sentinel) feedObserver.observe(sentinel);
   // Real-time feed: light check (5 posts) every 30s while visible.
   if (feedTimer) clearInterval(feedTimer);
   feedTimer = setInterval(async () => {
@@ -2761,7 +2957,7 @@ function wireSettings() {
       me = { ...me, ...d.user };
       suggPromise = null;
       toast("Profile saved ✓");
-      if (location.hash === profileLink(me)) route();
+      if (location.hash === profileLink(me)) route(true);
       else location.hash = profileLink(me);
     } catch (err) { toast(err.message); done(); }
   };
@@ -3691,15 +3887,61 @@ function scheduleAiFriendRequests() {
   aiFriendTimer = setTimeout(step, 10000);
 }
 /* ---------- router ---------- */
-async function route() {
+// v103 STABLE ROUTER (owner: "kothaw click korle facebook er moto
+// stability dhore rakhte partese na, onek flash martese"):
+// 1) shell persistent (upore) 2) same tab click-e re-render na,
+// scroll top 3) scroll navigation-er surutei, load seshe jump na
+// 4) route token: druto click korle purano slow route notun page-er
+// upor paint korte parbe na 5) skeleton-only first paint ager
+// content thakle skip — purano page stable thake, upore patla
+// loading bar, data ashle ekbare bodlay. Flash nai, smooth.
+function routeLoading(on) {
+  const bar = document.getElementById("route-loading");
+  if (bar) bar.hidden = !on;
+}
+function guardedView(el, seq) {
+  return new Proxy(el, {
+    get(t, prop) {
+      if (prop === "innerHTML") return t.innerHTML;
+      const v = t[prop];
+      if (prop === "insertAdjacentHTML")
+        return (...a) => { if (seq === routeSeq) t.insertAdjacentHTML(...a); };
+      return typeof v === "function" ? v.bind(t) : v;
+    },
+    set(t, prop, val) {
+      if (prop === "innerHTML") {
+        if (seq !== routeSeq) return true; // stale route paint na
+        const html = String(val);
+        const skeletonOnly = /skel/.test(html) &&
+          !/id="stories"|reels-screen|class="inbox|chatbox|composer/.test(html);
+        if (skeletonOnly && t.children.length && !t.querySelector(".skel")) {
+          routeLoading(true); return true; // ager content stable thakuk
+        }
+        t.innerHTML = val; routeLoading(false); return true;
+      }
+      t[prop] = val; return true;
+    },
+  });
+}
+async function route(force) {
+  const key = location.hash || "#/";
+  if (!force && key === currentRouteKey && document.getElementById("view") &&
+      document.getElementById("view").children.length) {
+    window.scrollTo({ top: 0, behavior: "smooth" }); return;
+  }
+  currentRouteKey = key;
+  const seq = ++routeSeq;
   // Leaving Reels (or re-entering): destroy every player first so no
   // reel audio can leak into another tab/view.
+  stopStoryMedia();
   if (document.querySelector(".reel[data-reel]")) stopAllReels();
   stopHomeReels();
   if (homeReelObserver) { homeReelObserver.disconnect(); homeReelObserver = null; }
   if (reelsObserver) { reelsObserver.disconnect(); reelsObserver = null; }
+  if (feedObserver) { feedObserver.disconnect(); feedObserver = null; }
   if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
   if (feedTimer) { clearInterval(feedTimer); feedTimer = null; }
+  window.scrollTo(0, 0); // surutei top — load seshe jump/flash na
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
   const page = parts[0] || "feed";
   if (!me) {
@@ -3711,15 +3953,18 @@ async function route() {
         await new Promise((r) => setTimeout(r, 800));
         d = await api("/api/me", { timeoutMs: 10000 });
       }
+      if (seq !== routeSeq) return;
       me = d.user; unreadN = d.unreadNotifications; unreadM = d.unreadMessages;
     } catch {
+      if (seq !== routeSeq) return;
       // Videos open for everyone; everything else needs login.
       if (page === "reels" || page === "feed") {
         guestShell(page);
-        const view = document.getElementById("view");
+        const view = guardedView(document.getElementById("view"), seq);
+        routeLoading(true);
         try { page === "reels" ? await viewReels(view) : await viewGuestHome(view); }
-        catch (e) { view.innerHTML = `<div class="card">${emptyState("play", esc(e.message))}</div>`; }
-        window.scrollTo(0, 0);
+        catch (e) { if (seq === routeSeq) view.innerHTML = `<div class="card">${emptyState("play", esc(e.message))}</div>`; }
+        if (seq === routeSeq) routeLoading(false);
         return;
       }
       renderAuth("login"); return;
@@ -3730,8 +3975,8 @@ async function route() {
   if (page === "settings") active = "settings";
   if (page === "admin") active = "admin";
   shell(active);
-  const view = document.getElementById("view");
-  view.classList.add("view-enter");
+  const view = guardedView(document.getElementById("view"), seq);
+  routeLoading(true);
   try {
     if (page === "post" && parts[1]) await viewSinglePost(view, parts[1]);
     else if (page === "feed") await viewFeed(view);
@@ -3746,12 +3991,13 @@ async function route() {
     else if (page === "admin") await viewAdmin(view);
     else await viewFeed(view);
   } catch (e) {
+    if (seq !== routeSeq) return;
     if (/log in/i.test(e.message)) { me = null; renderAuth("login"); return; }
     view.innerHTML = `<div class="card">${emptyState("spark", esc(e.message))}</div>`;
   }
-  window.scrollTo(0, 0);
+  if (seq === routeSeq) routeLoading(false);
 }
-window.addEventListener("hashchange", route);
+window.addEventListener("hashchange", () => route());
 flushOfflineQueue(); // v87: ager offline queue thakle pathiye dao
 // v86: boot splash (index.html) stays until first route paints; mark
 // booted so the watchdog never shows Reload over a working app.

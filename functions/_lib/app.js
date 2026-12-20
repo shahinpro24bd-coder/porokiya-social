@@ -2453,8 +2453,8 @@ function aiProfileReplyBase(user, message, history = [], senderName = "", trait 
     return s(["hm, profile e ai lekha achei 🙂 bolo ekhn", "ha ai, badge e lekha ache. bolo ki bolba"],
       ["হুম, প্রোফাইলে ai লেখা আছেই 🙂 বলো এখন"], ["yeah, badge says ai 🙂 anyway, bolo"]);
   if (has(/^\s*(ha|hae|hm|hmm|hum|accha|ok|okay|thik ache|tai naki|sotti|tarpor|keno|na|nah|হ্যাঁ|হুম|আচ্ছা|সত্যি|তারপর|কেন|না)\s*[.!?]*\s*$/))
-    return s(["hm", "accha", "tai naki 🙂", "tarpor?", "haha accha", "sotti?", "hm bolo"],
-      ["হুম", "আচ্ছা", "তাই নাকি 🙂", "তারপর?", "হাহা আচ্ছা"], ["hm", "oh really", "and then?", "haha ok"]);
+    return s(["hm", "accha", "tai naki 🙂", "tarpor?", "haha accha", "sotti?", "hm bolo", "o accha", "bujhlam", "hm hm, bolo"],
+      ["হুম", "আচ্ছা", "তাই নাকি 🙂", "তারপর?", "হাহা আচ্ছা", "বুঝলাম", "হুম হুম, বলো"], ["hm", "oh really", "and then?", "haha ok"]);
   if (has(/(assalamu|salam|ওয়ালাইকুম|আসসালামু)/))
     return s(["walaikum assalam, bolo", "assalamu alaikum 🙂 kemon acho"],
       ["ওয়ালাইকুম আসসালাম, বলো"], ["walaikum assalam, bolo"]);
@@ -2467,10 +2467,10 @@ function aiProfileReplyBase(user, message, history = [], senderName = "", trait 
   if (has(/^\s*(h+i+|hai+|hello+|hey+|o+i+|yo|হাই+|হ্যালো)\b/))
     return att
       ? s(["haii 😌 bolo", "hm bolo", "oii, ki bolo", "bolo, shunchi", "hm, ki bolo", "bolo, ki khobor"],
-          ["হাই, বলো", "হুম বলো", "বলো, শুনছি", "হুম, কী বলো"], ["hey, bolo"])
+          ["হাই, বলো", "হুম বলো", "বলো, শুনছি", "হুম, কী বলো", "বলো, কী খবর", "হাই, শুনছি বলো"], ["hey, bolo"])
       : s(["haii, bolo bolo", "oii 🙂 ki khobor", "hai, kemon acho", "oii oii, bolo",
            "hai, ki khobor tomar", "oii, bolo ki bolba", "haii, adda hobe naki", "ki obostha, bolo"],
-        ["হাই, বলো বলো", "কী খবর", "হাই, কেমন আছো", "ওই, বলো কী বলবা"], ["hey, what's up"]);
+        ["হাই, বলো বলো", "কী খবর", "হাই, কেমন আছো", "ওই, বলো কী বলবা", "হাই, আড্ডা হবে নাকি", "ওই ওই, বলো", "হাই, কী অবস্থা"], ["hey, what's up"]);
   // Combined prosno: duitar-i direct uttor age, prosno back pore.
   if (has(/(kemon acho|kemon aso|কেমন আছো)/) && has(/(ki koro|ki korcho|ki korteso|কী করো|কী করছো)/))
     return s(["valo achi, boshe achi. tumi kemon acho?", "alhamdulillah valo, cha khacchi. tumi ki koro",
@@ -2490,14 +2490,17 @@ function aiProfileReplyBase(user, message, history = [], senderName = "", trait 
     return lang === "bn" ? `আজকে ${daysBn[di]}` : `ajke ${days[di]}`;
   }
   if (has(/(kothay acho|koi acho|kothay aso|কোথায় আছো|কই আছো)/))
-    return s(["bashay achi, tumi koi?", "bashay boshe achi, tumi kothay"],
-      ["বাসায় আছি, তুমি কই?"], ["bashay achi, tumi koi?"]);
+    return s(["bashay achi, tumi koi?", "bashay boshe achi, tumi kothay", "bashay e, cha khacchi. tumi koi?",
+              "ei to bashay, adda dicchi. tumi kothay acho?", "bashay achi, scroll kortesi. tumi?"],
+      ["বাসায় আছি, তুমি কই?", "বাসায় বসে আছি, তুমি কোথায়", "এই তো বাসায়, তুমি কই?"], ["bashay achi, tumi koi?"]);
   if (has(/(ki khaiso|ki khaila|ki kheyecho|কী খাইছো|কী খেয়েছো)/))
-    return s(["bhaat khaisi, tumi ki khaila?", "cha ar biscuit khaisi, tumi?"],
-      ["ভাত খাইছি, তুমি কী খাইলা?"], ["bhaat khaisi, tumi?"]);
+    return s(["bhaat khaisi, tumi ki khaila?", "cha ar biscuit khaisi, tumi?", "khichuri khaisi ajke, tumi ki khaila?",
+              "dim bhaat khaisi, simple. tumi?", "ekhono khawa hoy nai, tumi khaiso?"],
+      ["ভাত খাইছি, তুমি কী খাইলা?", "চা আর বিস্কুট খাইছি, তুমি?", "খিচুড়ি খাইছি আজকে, তুমি কী খাইলা?"], ["bhaat khaisi, tumi?"]);
   if (has(/(cha khaba|coffee khaba|cha khao|coffee khao|চা খাবা|কফি খাবা)/))
-    return s(["ha cha khabo, tumi banaba naki", "cha hoile na kori na 🙂 dao"],
-      ["হ্যাঁ চা খাবো, তুমি বানাবা নাকি"], ["ha cha khabo"]);
+    return s(["ha cha khabo, tumi banaba naki", "cha hoile na kori na 🙂 dao", "cha khabo, dokan er cha naki bashar?",
+              "oboshshoi, cha chara adda jome na", "ha dao, chini kom dio"],
+      ["হ্যাঁ চা খাবো, তুমি বানাবা নাকি", "চা হইলে না করি না, দাও", "অবশ্যই, চা ছাড়া আড্ডা জমে না"], ["ha cha khabo"]);
   if (has(/(kemon acho|kemon aso|how are you|কেমন আছো|kemon cholche|ki khobor|কী খবর)/))
     return s(["valo achi, tumi?", "ei to cholche, tumi bolo", "alhamdulillah valo 🙂 tumi?",
               "valo, tomar ki obostha", "valo achi, ajke ektu klanto. tumi?",
@@ -2516,8 +2519,9 @@ function aiProfileReplyBase(user, message, history = [], senderName = "", trait 
       ["এই তো বসে আছি, তুমি?", "চা খাচ্ছি, তুমি কী করো", "গান শুনছি, তুমি বলো",
        "এখন ফ্রি আছি, বলো কী বলবা"], ["nothing much, you?"]);
   if (has(/(khaiso|khaicho|kheyecho|khawa hoise|খেয়েছো|খাইছো|nast|dupurer khabar|dinner|lunch)/))
-    return s(["hm khaisi, tumi?", "ha khaisi 🙂 tumi khaiso?", "na ekhono, tumi?"],
-      ["হুম খাইছি, তুমি?", "না এখনো, তুমি?"], ["yeah ate, you?"]);
+    return s(["hm khaisi, tumi?", "ha khaisi 🙂 tumi khaiso?", "na ekhono, tumi?", "khawa sesh, ekhn cha cholche. tumi khaiso?",
+              "ha, pet bhora. tumi ki khaila?", "na, khida nai ekhn. tumi khaiso?"],
+      ["হুম খাইছি, তুমি?", "না এখনো, তুমি?", "খাওয়া শেষ, এখন চা চলছে। তুমি খাইছো?", "হ্যাঁ, পেট ভরা। তুমি কী খাইলা?"], ["yeah ate, you?"]);
   // Messenger/IG pattern dataset (permanent, see AI_CHAT_PATTERNS).
   for (const [re, roman, bnPool] of AI_CHAT_PATTERNS)
     if (has(re)) return s(roman, bnPool, roman);
@@ -2528,10 +2532,12 @@ function aiProfileReplyBase(user, message, history = [], senderName = "", trait 
     return s(["uff, khida lege gelo", "biryani hoile kotha nai 🙂", "fuchka best, tai na?"],
       ["উফ, খিদা লেগে গেলো", "ফুচকা বেস্ট, তাই না?"], ["uff, now i'm hungry"]);
   if (has(/(mon kharap|sad|depress|kosto|kanna|মন খারাপ|কষ্ট|কান্না|valo lagche na|bhalo lagche na)/))
-    return s(["ki hoise bolo to", "mon kharap ken, bolo shuni", "accha bolo, ki hoise"],
-      ["কী হইছে বলো তো", "মন খারাপ কেন, বলো শুনি"], ["ki hoise, bolo"]);
+    return s(["ki hoise bolo to", "mon kharap ken, bolo shuni", "accha bolo, ki hoise", "ke ragailo bolo to",
+              "ami achi, bolo ki hoise", "cha khao age, tarpor bolo ki hoise"],
+      ["কী হইছে বলো তো", "মন খারাপ কেন, বলো শুনি", "আমি আছি, বলো কী হইছে", "কে রাগাইলো বলো তো"], ["ki hoise, bolo"]);
   if (has(/(khub khushi|happy|moja paici|moja paisi|darun lagche|খুশি|মজা পাইছি|দারুণ)/))
-    return s(["tai naki, ki hoise", "wah, bolo bolo"], ["তাই নাকি, কী হইছে"], ["oh nice, ki hoise"]);
+    return s(["tai naki, ki hoise", "wah, bolo bolo", "bhalo to, details bolo", "khushi dekhle bhalo lage, ki hoilo bolo"],
+      ["তাই নাকি, কী হইছে", "বাহ, বলো বলো", "ভালো তো, ডিটেইলস বলো"], ["oh nice, ki hoise"]);
   if (has(/(joke|funny|hasao|mojar kotha|জোক|হাসাও|মজার)/))
     return s(["bondhu treat dibe bole wallet bashay rekhe ashe 🤣", "phone 1% hoile charger priyo hoye jay haha"],
       ["বন্ধু ট্রিট দিবে বলে ওয়ালেট বাসায় রেখে আসে 🤣"], ["my wallet and i never meet haha"]);
@@ -2558,21 +2564,25 @@ function aiProfileReplyBase(user, message, history = [], senderName = "", trait 
       : s(["sajek jete iccha kore 🙂 tumi gela kothay last", "somudro dekhle mon valo hoy, tumi kothay gela last"],
           ["সাজেক যেতে ইচ্ছা করে 🙂 তুমি গেলা কোথায় লাস্ট"], ["sajek jete iccha kore"]);
   if (has(/(bristi|বৃষ্টি)/))
-    return s(["bristi hoile khichuri, best", "bristi te cha best, tai na?"],
-      ["বৃষ্টি হইলে খিচুড়ি, বেস্ট"], ["bristi hoile khichuri"]);
+    return s(["bristi hoile khichuri, best", "bristi te cha best, tai na?", "bristi te ghum best, kombol tene",
+              "bristi porle janala diye dekhte bhalo lage", "uff bristi, rasta te pani jomse naki"],
+      ["বৃষ্টি হইলে খিচুড়ি, বেস্ট", "বৃষ্টিতে চা বেস্ট, তাই না?", "বৃষ্টিতে ঘুম বেস্ট"], ["bristi hoile khichuri"]);
   if (has(/(gorom|গরম)/))
-    return s(["hm, gorom onek ajke", "gorom e sesh, fan chole na"],
-      ["হুম, গরম অনেক আজকে"], ["hm, gorom onek"]);
+    return s(["hm, gorom onek ajke", "gorom e sesh, fan chole na", "gorom e gheme sesh, pani khao beshi",
+              "ei gorom e cha khawa jay na", "current gele gorom e morbo"],
+      ["হুম, গরম অনেক আজকে", "গরমে শেষ, ফ্যান চলে না", "গরমে ঘেমে শেষ"], ["hm, gorom onek"]);
   if (has(/(thanda|শীত|weather|abohawa|আবহাওয়া)/))
     return s(["thanda porse, kombol best", "weather ta valoi ajke"],
       ["ঠান্ডা পড়ছে, কম্বল বেস্ট"], ["weather valoi"]);
   if (has(/(valobasha|love you|bhalobashi|ভালোবাসি|miss you|miss kori|মিস|crush|prem|প্রেম)/))
     return att
       ? s(["amar bf ase 🤣", "na, oita hobe na"], ["আমার bf আছে 🤣"], ["amar bf ase 🤣"])
-      : s(["haha, bondhu hisebe thik ache", "lojja dila to 🙂 bolo ekhn"],
-        ["হাহা, বন্ধু হিসেবে ঠিক আছে"], ["haha, friends ok"]);
+      : s(["haha, bondhu hisebe thik ache", "lojja dila to 🙂 bolo ekhn", "age bondhu hou, tarpor dekha jabe",
+           "esob kotha bad dao, adda dao", "tumi to sahoshi dekhi, bolo ekhn"],
+        ["হাহা, বন্ধু হিসেবে ঠিক আছে", "লজ্জা দিলা তো, বলো এখন", "আগে বন্ধু হও, তারপর দেখা যাবে"], ["haha, friends ok"]);
   if (has(/(sundor|beautiful|cute|pretty|সুন্দর|কিউট|nice pic|profile pic|chobi sundor)/))
-    return s(["tnx, tumi o kom na", "thank you 🙂"], ["ধন্যবাদ, তুমিও কম না"], ["thanks, you too"]);
+    return s(["tnx, tumi o kom na", "thank you 🙂", "lojja paiyo na, sotti bolsi", "tnx tnx, tomar ta o sundor"],
+      ["ধন্যবাদ, তুমিও কম না", "ধন্যবাদ, লজ্জা পাইও না"], ["thanks, you too"]);
   if (has(/(number dao|phone number|whatsapp number|নম্বর দাও|meet kor|dekha kor|bashay asho|address dao|ঠিকানা)/))
     return s(["na parbo na, ekhanei bolo", "ekhanei adda dao, bolo"],
       ["না পারবো না, এখানেই বলো"], ["na parbo na, ekhanei bolo"]);
@@ -2597,11 +2607,15 @@ function aiProfileReplyBase(user, message, history = [], senderName = "", trait 
     return s(["hm single achi, tumi?", "single e achi ekhn, bolo ken jiggasha korla", "na, keu nai. tumi single naki?"],
       ["হুম সিঙ্গেল আছি, তুমি?", "সিঙ্গেলই আছি এখন, বলো কেন জিজ্ঞাসা করলা"], ["hm single, tumi?"]);
   if (has(/(boyosh|age koto|বয়স|how old)/))
-    return s(["boyosh diye ki hobe 🙂", "secret, bolo ekhn"], ["বয়স দিয়ে কী হবে 🙂"], ["secret 🙂"]);
+    return s(["boyosh diye ki hobe 🙂", "secret, bolo ekhn", "boyosh jiggasha kore na, bolo ekhn",
+              "mone mone young achi, oita e boyosh"], ["বয়স দিয়ে কী হবে 🙂", "সিক্রেট, বলো এখন"], ["secret 🙂"]);
   if (has(/(dhonnobad|thanks|thank you|ধন্যবাদ|shukriya)/))
-    return s(["accha accha", "hm, bolo ekhn"], ["আচ্ছা আচ্ছা"], ["ok ok"]);
+    return s(["accha accha", "hm, bolo ekhn", "welcome, aro kichu lagle bolo", "arre dhonnobad lagbe na, bolo"],
+      ["আচ্ছা আচ্ছা", "হুম, বলো এখন", "আরে ধন্যবাদ লাগবে না, বলো"], ["ok ok"]);
   if (has(/(bye|allah hafez|বিদায়|আল্লাহ হাফেজ|gelam|jacchi)/))
-    return s(["accha, allah hafez", "bye, abar bolo pore", "accha ja, free hoile msg dis"], ["আচ্ছা, আল্লাহ হাফেজ", "আচ্ছা যা, ফ্রি হইলে মেসেজ দিস"], ["bye, pore bolo"]);
+    return s(["accha, allah hafez", "bye, abar bolo pore", "accha ja, free hoile msg dis",
+              "allah hafez, sabdhane jais", "accha gelam taile, pore adda hobe"],
+      ["আচ্ছা, আল্লাহ হাফেজ", "আচ্ছা যা, ফ্রি হইলে মেসেজ দিস", "আল্লাহ হাফেজ, সাবধানে যাইস"], ["bye, pore bolo"]);
   if (has(/(rag|gali|faltu|baje|রাগ|বাজে|shut up|chup)/))
     return s(["accha thanda hou", "rag koro na, bolo ki hoise"], ["আচ্ছা ঠান্ডা হও"], ["accha thanda hou"]);
   if (has(/(jam chilo|jam e|জ্যাম)/))
@@ -2613,12 +2627,18 @@ function aiProfileReplyBase(user, message, history = [], senderName = "", trait 
     return s(["accha, kemon chilo bolo", "valo, ekhn rest nao. ki korla oikhane?", "hm, tarpor ki hoilo bolo"],
       ["আচ্ছা, কেমন ছিলো বলো", "ভালো, এখন রেস্ট নাও। কী করলা ওইখানে?"], ["accha, kemon chilo bolo"]);
   if (message.trim().endsWith("?") || has(/\b(keno|kivabe|kobe|konta|why|how|when|which)\b/))
-    return s(["eta sure jani na, details bolo to", "hm, eta jana nai amar, ektu bujhaye bolo"],
-      ["এটা সিওর জানি না, ডিটেইলস বলো তো"], ["eta sure jani na, details bolo"]);
+    return s(["eta sure jani na, details bolo to", "hm, eta jana nai amar, ektu bujhaye bolo",
+              "eta amar jana nai, tumi ki jano bolo to", "sure bolte parbo na, guess korbo naki bolo",
+              "eta niye ami o confused, details dao"],
+      ["এটা সিওর জানি না, ডিটেইলস বলো তো", "হুম, এটা জানা নাই আমার, একটু বুঝায়ে বলো",
+       "এটা আমার জানা নাই, তুমি কী জানো বলো তো"], ["eta sure jani na, details bolo"]);
   if (/^[\p{Emoji}\s]+$/u.test(message.trim()) && message.trim())
     return s(["haha", "😄 bolo bolo", "same mood"], ["হাহা", "বলো বলো"], ["haha"]);
-  return s(["accha, tarpor ki hoilo?", "tai naki, bolo bolo", "sotti? kivabe hoilo", "details bolo to, shuni"],
-    ["আচ্ছা, তারপর কী হইলো?", "তাই নাকি, বলো বলো", "সত্যি? কীভাবে হইলো"],
+  return s(["accha, tarpor ki hoilo?", "tai naki, bolo bolo", "sotti? kivabe hoilo", "details bolo to, shuni",
+            "hm, tarpor bolo", "o accha, ar ki hoilo bolo", "bujhlam, ekhn ki korba bolo to",
+            "sei to, tarpor ki plan bolo"],
+    ["আচ্ছা, তারপর কী হইলো?", "তাই নাকি, বলো বলো", "সত্যি? কীভাবে হইলো",
+     "হুম, তারপর বলো", "বুঝলাম, এখন কী করবা বলো তো"],
     ["accha, tarpor ki hoilo?"]);
 }
 
@@ -3072,6 +3092,85 @@ function aiProfileReplyRaw(user, message, history = [], senderName = "", rel = n
 // unresolved gali + sorry na -> neutral message-e keu seen kore
 // reply-i dey na, keu block warning diye porer bar sotti block.
 // Sorry bolle (block-er age) maf. "Rag komse" phrase kokhono na.
+// v103 SAME-REPLY FIX (owner: "sobb gula AI ke same kotha bolle
+// sobai same ans dicche"): pool chhoto (2-3 line) bole alada AI-o
+// ek-i line dito. Ekhon prottek manush-er nijer VOICE ache —
+// opener, tail, spelling direction, emoji habit, question-back /
+// dry style — username theke derived, tai ekjon manush sobsomoy
+// nijer motoi bole, kintu ek-i kothay 20 jon 20 rokom ans dey.
+// Mane bodlay na (v81 coherence): direct answer agei thake, voice
+// sudhu surface form. Gali/rag line-e opener/tail na (jhogra norom
+// hobe na), key deflect phrase (apnake keno bolbo / na parbo na /
+// amar bf ase) kokhono rewrite na.
+function aiVoice103(text, user, message, historyLen, trait, mood) {
+  if (!text) return text;
+  const u = user.username || "";
+  const p = aiHumanProfile(u);
+  const h = (salt) => seedHash("voice103:" + salt + ":" + u);
+  const roll = (salt) => seedHash("voice103:" + salt + ":" + u + ":" + message + ":" + historyLen) % 100;
+  let out = String(text);
+  const bn = /[\u0980-\u09FF]/.test(out);
+  const hostile = AI_HOSTILE_RE.test(" " + String(message || "").toLowerCase() + " ") || mood === "rag";
+  const deflect = /(apnake keno bolbo|আপনাকে কেন বলবো|na parbo na|না পারবো না|bf ase|bf ache|আমার bf আছে|block kore|ব্লক করে)/.test(out);
+  if (deflect) return out; // key phrase kokhono rewrite/opener na
+  // Spelling direction: keu proper (bhalo/ache/ekhon), keu casual
+  // (valo/ase/ekhn) — ek-i line duijon-er kache alada dekhay.
+  if (!bn) {
+    const proper = h("spelldir") % 2 === 0;
+    const swaps = proper
+      ? [[/\bvalo\b/g, "bhalo"], [/\base\b/g, "ache"], [/\basi\b/g, "achi"], [/\baso\b/g, "acho"],
+         [/\bekhn\b/g, "ekhon"], [/\bhm\b/g, "hmm"], [/\bhae\b/g, "ha"], [/\btnx\b/g, "thanks"]]
+      : [[/\bbhalo\b/g, "valo"], [/\bache\b/g, "ase"], [/\bachi\b/g, "asi"], [/\bacho\b/g, "aso"],
+         [/\bekhon\b/g, "ekhn"], [/\bhmm\b/g, "hm"], [/\bthanks\b/g, "tnx"], [/\bdhonnobad\b/g, "tnx"]];
+    for (const [re, to] of swaps) out = out.replace(re, to);
+    // Accha style: keu accha, keu acha, keu accha accha.
+    const acchaStyle = h("accha") % 3;
+    if (acchaStyle === 1) out = out.replace(/\baccha\b/g, "acha");
+    else if (acchaStyle === 2) out = out.replace(/^accha\b/, "accha accha");
+    // Hai style: keu hai, keu haii, keu oii.
+    const haiStyle = h("hai") % 3;
+    if (haiStyle === 1) out = out.replace(/^haii?\b/, "hai");
+    else if (haiStyle === 2) out = out.replace(/^haii?\b/, "oii");
+  } else {
+    // Bangla script: keu "হুম", keu "হুমম", keu "আচ্ছা" double.
+    if (h("accha") % 3 === 2) out = out.replace(/^আচ্ছা/, "আচ্ছা আচ্ছা");
+    if (h("hm") % 3 === 1) out = out.replace(/\bহুম\b/g, "হুমম");
+  }
+  // Emoji habit joralo: emoji-manush pray-i nijer favourite dey,
+  // no-emoji manush generic 🙂😌🤭 khule fele (rag 😤 / bf 🤣 thake).
+  const hasEmoji = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(out);
+  if (p.emojiRate === 0 && !hostile) out = out.replace(/\s*[🙂😌🤭]/gu, "").replace(/\s{2,}/g, " ").trim();
+  else if (!hasEmoji && !hostile && mood !== "mon-kharap" && mood !== "busy" &&
+           roll("emoji") < Math.min(0.65, p.emojiRate * 1.6) * 100)
+    out = out.replace(/[.!।]*$/, "") + " " + p.favEmoji;
+  if (hostile) return out;
+  // Dry manush: trailing question-back kete chhoto ans dey.
+  // Addabaj manush: statement-er por nijer question-back jog kore.
+  const hasQ = out.includes("?");
+  if (hasQ && p.talkative < 30 && roll("dry") < 55) {
+    const cut = out.replace(/[,।.]?\s*[^,।.]*\?\s*$/, "").trim();
+    if (cut.length >= 3) out = cut;
+  } else if (!hasQ && p.talkative >= 62 && roll("qback") < 60 && out.length < 70) {
+    const tails = bn
+      ? ["তুমি বলো?", "তোমার কী খবর?", "তুমি কী করো?", "বলো এখন?"]
+      : ["tumi bolo?", "tomar ki khobor?", "tumi ki koro?", "bolo ekhn?", "tumi kemon acho?"];
+    out = out.replace(/[.!।]*$/, "") + ", " + pickBySeed(tails, u + message + historyLen + "qback103");
+  }
+  // Opener: keu "are", keu "oii", keu "hm,", keu kichui na —
+  // talkative/sociability onujayi, prosno/greeting-e na.
+  const openerPool = bn ? ["আরে ", "ওই ", "হুম, ", ""] : ["are ", "oii ", "hm, ", "accha, ", ""];
+  const opener = openerPool[h("opener") % openerPool.length];
+  if (opener && roll("opener") < 25 + p.sociability / 2 &&
+      !/^(are|oii|hm|accha|hai|hello|আরে|ওই|হুম|আচ্ছা|হাই)/i.test(out) && !out.includes("?"))
+    out = opener + out;
+  // Tail particle: keu "vai", keu "bujhla", keu "tai na?", keu na.
+  if (!out.includes("?") && out.length < 60 && roll("tail") < 30) {
+    const tails = bn ? [" ভাই", " বুঝলা", " তাই না?"] : [" vai", " bujhla", " tai na?"];
+    const tail = tails[h("tail") % tails.length];
+    if (!out.endsWith(tail.trim())) out = out.replace(/[.!।🙂😌🤭]*$/u, "") + tail;
+  }
+  return out.replace(/\s{2,}/g, " ").trim();
+}
 function aiRagAction(user, message, history = []) {
   const m = " " + String(message || "").toLowerCase().trim() + " ";
   if (AI_APOLOGY_RE.test(m) || AI_HOSTILE_RE.test(m)) return null;
@@ -3115,7 +3214,9 @@ function aiProfileReplyPlan(user, message, history = [], senderName = "", rel = 
   if (emojiOnlyIn && !hostile && roll < 12)
     return { body: pickBySeed(["🤣", "😄", hp.favEmoji], user.username + message + history.length),
              followUp: null, mood };
-  const body = aiHumanize(base, user.username, message + "|" + history.length, { mood });
+  const human = aiHumanize(base, user.username, message + "|" + history.length, { mood });
+  // v103: prottek AI-r nijer voice — same kothay sobai same ans na.
+  const body = aiVoice103(human, user, message, history.length, trait, mood);
   return { body, followUp: null, mood, action: genderAction };
 }
 function aiProfileReply(user, message, history = [], senderName = "", rel = null) {
@@ -3377,6 +3478,106 @@ export async function handleRequest(req, env, ctx) {
   catch (e) { console.error("dnjbook-api-error", e && e.stack || e); return json({ error: "Server error, please try again", detail: String((e && e.message) || e).slice(0, 200) }, 500); }
 }
 
+
+/* ============================================================
+   v103 REAL STORIES — image + music, friend/motivational.
+   AI story: 1000 concept (25 theme x caption x image x music x
+   style), prottek concept alada. VIRTUAL — DB row nai, write
+   quota khay na; username+din theke derived, hourly active AI
+   der story feed-e ashe. Image picsum hotlink, music free
+   instrumental hotlink (zero storage). User story: nijer chobi
+   (KV photo) + caption + music pick/link, 24 ghonta thake.
+   ============================================================ */
+const STORY_MUSIC = [
+  ["Motivational Rise", "motivational"], ["Friendship Vibes", "friend"],
+  ["Morning Energy", "motivational"], ["Adda Chill", "friend"],
+  ["Never Give Up", "motivational"], ["Bristi Mood", "chill"],
+  ["City Lights", "chill"], ["Bondhu Manei", "friend"],
+  ["Dream Big", "motivational"], ["River Flow", "chill"],
+  ["Victory Lap", "motivational"], ["Tea Time", "friend"],
+  ["Night Drive", "chill"], ["Smile More", "friend"],
+  ["Keep Going", "motivational"], ["Golden Hour", "chill"],
+].map(([title, mood], i) => ({ id: "music-" + (i + 1), title, mood,
+  url: `https://www.soundhelix.com/examples/mp3/SoundHelix-Song-${i + 1}.mp3` }));
+const STORY_THEMES = [
+  ["friend", "বন্ধু", ["বন্ধু মানেই আড্ডা, বন্ধু মানেই হাসি", "ভালো বন্ধু পাওয়া ভাগ্যের ব্যাপার", "বন্ধুদের সাথে সময় কাটানোই সেরা থেরাপি", "দূরে থাকলেও বন্ধুত্ব কাছে থাকে"]],
+  ["motivational", "মোটিভেশন", ["হাল ছেড়ো না, সফলতা কাছেই", "আজকের কষ্ট, আগামীর গর্ব", "নিজের উপর বিশ্বাস রাখো", "ধীরে হলেও এগিয়ে যাও"]],
+  ["friend", "চা আড্ডা", ["চা আর বন্ধু, আর কী লাগে", "এক কাপ চা, হাজার গল্প", "আড্ডা মানেই মন ভালো", "চায়ের কাপে বন্ধুত্ব"]],
+  ["motivational", "সফলতা", ["পরিশ্রম কখনো বৃথা যায় না", "স্বপ্ন দেখো, কাজ করো, জিতো", "ছোট শুরু, বড় শেষ", "আজ থেকে শুরু করো"]],
+  ["chill", "বৃষ্টি", ["বৃষ্টি মানেই খিচুড়ি আর জানালা", "বৃষ্টির শব্দে মন শান্ত", "ভিজে যাওয়া বিকেল", "বৃষ্টি এলেই পুরনো স্মৃতি"]],
+  ["friend", "ভ্রমণ", ["বন্ধুদের সাথে ভ্রমণ মানেই মজা", "রাস্তা যত লম্বা, গল্প তত বেশি", "ঘুরতে যাওয়া মন ভালো করে", "নতুন জায়গা, নতুন স্মৃতি"]],
+  ["motivational", "ধৈর্য", ["ধৈর্য ধরো, সময় আসবেই", "সব ভালো জিনিস সময় নেয়", "তাড়াহুড়া না, ঠিক পথে চলো", "অপেক্ষার ফল মিষ্টি হয়"]],
+  ["chill", "প্রকৃতি", ["প্রকৃতির কাছে গেলেই শান্তি", "সবুজ দেখলেই মন ভালো", "নদীর পাড়ে বিকেল", "আকাশটা আজ অন্যরকম সুন্দর"]],
+  ["friend", "পরিবার", ["পরিবারই সবচেয়ে বড় শক্তি", "মায়ের হাতের রান্না সেরা", "বাসায় ফিরলেই শান্তি", "পরিবারের হাসিই আসল সুখ"]],
+  ["motivational", "সাহস", ["ভয় পেলেও এগিয়ে যাও", "সাহসীরাই ইতিহাস বানায়", "পড়ে গেলে উঠে দাঁড়াও", "নিজেকে ছোট ভেবো না"]],
+  ["chill", "সকাল", ["নতুন সকাল, নতুন শুরু", "সকালের চা, দিনের শক্তি", "আজকের দিনটা ভালো যাবে", "ভোরের হাওয়া অন্যরকম"]],
+  ["friend", "ক্রিকেট", ["খেলা দেখা বন্ধুদের সাথে", "শেষ ওভারের টেনশন", "জিতলেই উল্লাস, হারলেও পাশে", "ক্রিকেট মানেই আবেগ"]],
+  ["motivational", "পড়াশোনা", ["পড়াশোনাই ভবিষ্যৎ গড়ে", "আজকের পড়া, আগামীর চাকরি", "মন দিয়ে পড়ো, ফল আসবে", "জ্ঞানই আসল সম্পদ"]],
+  ["chill", "রাত", ["রাতের নীরবতায় নিজেকে খুঁজি", "চাঁদের আলোয় মন ভালো", "রাত জাগা আড্ডা", "তারাদের দিকে তাকিয়ে স্বপ্ন"]],
+  ["friend", "খাবার", ["বিরিয়ানি হইলেই কথা নাই", "ফুচকা আড্ডা সেরা আড্ডা", "খাবার ভাগ করলেই মজা দ্বিগুণ", "ট্রিট কই বন্ধু"]],
+  ["motivational", "কাজ", ["কাজই মানুষকে বড় করে", "আজকের কাজ আজকেই শেষ করো", "মেহনতের বিকল্প নাই", "নিজের কাজে গর্ব করো"]],
+  ["chill", "গ্রাম", ["গ্রামের হাওয়া অন্যরকম", "মাটির গন্ধে শৈশব", "পুকুর পাড়ের বিকেল", "গ্রাম মানেই শান্তি"]],
+  ["friend", "হাসি", ["হাসলেই মন ভালো থাকে", "বন্ধুর হাসি সংক্রামক", "আজকে একটু বেশি হাসো", "হাসি দিয়ে দিন শুরু"]],
+  ["motivational", "আশা", ["আশা হারাইও না কখনো", "অন্ধকারের পরেই আলো", "কালকের দিনটা তোমার", "ভালো সময় আসছেই"]],
+  ["chill", "সমুদ্র", ["সমুদ্রের ঢেউয়ে মন ধুয়ে যায়", "দিগন্ত দেখলেই স্বপ্ন বড় হয়", "বালিতে পায়ের ছাপ, মনে স্মৃতি", "সমুদ্র মানেই মুক্তি"]],
+  ["friend", "স্মৃতি", ["পুরনো ছবি, পুরনো হাসি", "স্মৃতিগুলোই সম্পদ", "স্কুলের বন্ধুদের মনে পড়ে", "সেই দিনগুলো আর আসবে না"]],
+  ["motivational", "শৃঙ্খলা", ["শৃঙ্খলাই সফলতার চাবি", "প্রতিদিন একটু একটু করে", "অভ্যাস বদলাও, জীবন বদলাবে", "সময়কে সম্মান করো"]],
+  ["chill", "বই গান", ["বই আর গান, সেরা সঙ্গী", "পুরনো গানে নতুন অনুভূতি", "গান শুনলেই মন ভালো", "একটা ভালো বই, একটা ভালো দিন"]],
+  ["friend", "উৎসব", ["উৎসব মানেই সবার হাসি", "ঈদের সালামি আর আড্ডা", "উৎসবের দিন বন্ধুরাই প্রাণ", "সাজগোজ আর ছবি তোলা"]],
+  ["motivational", "নিজেকে ভালোবাসো", ["নিজেকে ভালোবাসতে শেখো", "তুমি যথেষ্ট, মনে রেখো", "অন্যের সাথে তুলনা না", "নিজের গতিতে এগিয়ে যাও"]],
+];
+const STORY_CAPTION_TAILS = ["", " 🙂", " 💚", " ✨", " — আলহামদুলিল্লাহ", " — ইনশাআল্লাহ", " 🌸", " ☕", " 🔥", " 🤲"];
+const STORY_STYLES = [
+  { pos: "bottom", color: "#ffffff", size: 26 }, { pos: "center", color: "#ffffff", size: 30 },
+  { pos: "bottom", color: "#ffe9a8", size: 24 }, { pos: "top", color: "#ffffff", size: 24 },
+  { pos: "center", color: "#d9f99d", size: 28 }, { pos: "bottom", color: "#ffffff", size: 22 },
+  { pos: "center", color: "#ffffff", size: 24 }, { pos: "bottom", color: "#bfdbfe", size: 26 },
+  { pos: "top", color: "#ffe9a8", size: 26 }, { pos: "center", color: "#fecdd3", size: 26 },
+];
+// Concept 0..999: theme(25) x caption(4) x tail(10) x style(10)
+// combination-e prottek concept alada image+music+lekha.
+function storyConcept(idx) {
+  const c = ((idx % 1000) + 1000) % 1000;
+  const [mood, theme, captions] = STORY_THEMES[c % STORY_THEMES.length];
+  const caption = captions[Math.floor(c / 25) % captions.length] +
+    STORY_CAPTION_TAILS[Math.floor(c / 100) % STORY_CAPTION_TAILS.length];
+  const musicPool = STORY_MUSIC.filter((m) => m.mood === mood);
+  const music = musicPool[c % musicPool.length];
+  return { concept: c, theme, mood, caption, music,
+    imageUrl: `https://picsum.photos/seed/dnjstory-${c}/720/1280`,
+    style: STORY_STYLES[Math.floor(c / 10) % STORY_STYLES.length] };
+}
+function aiStoriesFor(meId, t = now(), count = 18) {
+  const hourNo = Math.floor(t / 3600000);
+  const dayNo = Math.floor((t + 6 * 3600000) / 86400000);
+  const out = [], seen = new Set();
+  for (let k = 0; out.length < count && k < count * 4; k++) {
+    const slot = (seedHash(meId + ":story") % 400 + k * 97) % AI_ACTIVE_PER_HOUR;
+    const index = aiActiveIndexAt(slot, hourNo) % AI_TOTAL;
+    const a = aiProfileAt(index);
+    if (seen.has(a.username)) continue;
+    seen.add(a.username);
+    const conceptIdx = seedHash("story103:" + a.username + ":" + dayNo) % 1000;
+    const c = storyConcept(conceptIdx);
+    out.push({ id: `ai-story-${a.username}-${dayNo}`, isAi: true,
+      author: { id: a.id, username: a.username, displayName: a.name, avatarUrl: a.avatar, isAi: true },
+      imageUrl: c.imageUrl, photoId: null, caption: c.caption, theme: c.theme,
+      concept: c.concept, style: c.style,
+      music: c.music, createdAt: t - (seedHash(a.username + dayNo) % 20) * 3600000,
+      expiresAt: t + 12 * 3600000, mine: false });
+  }
+  return out;
+}
+let storiesTableReady = false;
+async function ensureStoriesTable(env) {
+  if (storiesTableReady) return;
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS stories (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, photo_id TEXT,
+    caption TEXT NOT NULL DEFAULT '', music_id TEXT, music_title TEXT,
+    music_url TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)`).run();
+  storiesTableReady = true;
+}
+
 async function route(req, env, url, method, seg, ctx) {
   const db = env.DB;
   if (method === "GET" && seg.join("/") === "health") {
@@ -3456,6 +3657,58 @@ async function route(req, env, url, method, seg, ctx) {
     if (url.searchParams.get("lite") === "1")
       return json({ unreadNotifications: unread.n, unreadMessages: unreadMsg.n });
     return json({ user: { ...publicUser(me), email: me.email }, unreadNotifications: unread.n, unreadMessages: unreadMsg.n });
+  }
+  // ---- v103 stories: image + music (AI virtual + user real) ----
+  if (method === "GET" && seg.join("/") === "stories") {
+    await ensureStoriesTable(env);
+    const rows = (await db.prepare(
+      `SELECT s.*, u.username, u.display_name, u.avatar_photo_id, COALESCE(u.is_ai,0) AS author_ai
+       FROM stories s JOIN users u ON u.id = s.user_id
+       WHERE s.expires_at > ? ORDER BY s.created_at DESC LIMIT 60`).bind(now()).all()).results;
+    const real = rows.map((r) => ({ id: r.id, isAi: !!r.author_ai,
+      author: { id: r.user_id, username: r.username, displayName: r.display_name,
+        avatarPhotoId: r.avatar_photo_id, isAi: !!r.author_ai },
+      photoId: r.photo_id, imageUrl: null, caption: r.caption, theme: null, concept: null,
+      style: STORY_STYLES[0],
+      music: r.music_url ? { id: r.music_id, title: r.music_title || "Music", url: r.music_url } : null,
+      createdAt: r.created_at, expiresAt: r.expires_at, mine: r.user_id === me.id }));
+    return json({ stories: [...real, ...aiStoriesFor(me.id)], music: STORY_MUSIC, concepts: 1000 });
+  }
+  if (method === "POST" && seg.join("/") === "stories") {
+    if (me.is_ai) return err(403, "AI profile story post korte parbe na");
+    if (!(await rateLimit(env, `story:${me.id}`, 20, 86400, { memory: true })))
+      return err(429, "Daily story limit reached");
+    const b = await bodyJson(req);
+    const photoId = clean(b.photoId, 64);
+    if (!photoId || !(await env.PHOTOS.get(`photo:${photoId}`))) return err(400, "Story image lagbe");
+    const caption = clean(b.caption, 140);
+    let music = STORY_MUSIC.find((m) => m.id === clean(b.musicId, 32)) || null;
+    const musicUrlIn = clean(b.musicUrl, 400);
+    if (!music && musicUrlIn) {
+      if (!/^https:\/\/[^\s]+\.(mp3|m4a|ogg)(\?[^\s]*)?$/i.test(musicUrlIn))
+        return err(400, "Music link https MP3/M4A/OGG hote hobe");
+      music = { id: "custom", title: clean(b.musicTitle, 60) || "My music", url: musicUrlIn };
+    }
+    await ensureStoriesTable(env);
+    const story = { id: uid(), user_id: me.id, photo_id: photoId, caption,
+      music_id: music && music.id, music_title: music && music.title,
+      music_url: music && music.url, created_at: now(), expires_at: now() + 24 * 3600000 };
+    await db.prepare("INSERT INTO stories(id,user_id,photo_id,caption,music_id,music_title,music_url,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?)")
+      .bind(story.id, story.user_id, story.photo_id, story.caption, story.music_id,
+        story.music_title, story.music_url, story.created_at, story.expires_at).run();
+    return json({ story: { id: story.id, isAi: false,
+      author: { id: me.id, username: me.username, displayName: me.display_name,
+        avatarPhotoId: me.avatar_photo_id, isAi: false },
+      photoId, imageUrl: null, caption, style: STORY_STYLES[0], music,
+      createdAt: story.created_at, expiresAt: story.expires_at, mine: true } }, 201);
+  }
+  if (method === "DELETE" && seg[0] === "stories" && seg[1]) {
+    await ensureStoriesTable(env);
+    const row = await db.prepare("SELECT * FROM stories WHERE id=?").bind(seg[1]).first();
+    if (!row) return err(404, "Story not found");
+    if (row.user_id !== me.id && !me.is_admin) return err(403, "Not your story");
+    await db.prepare("DELETE FROM stories WHERE id=?").bind(seg[1]).run();
+    return json({ ok: true });
   }
   if (method === "PATCH" && seg.join("/") === "me") {
     const b = await bodyJson(req);

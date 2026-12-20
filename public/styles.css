@@ -2813,3 +2813,61 @@ table.admin td,table.admin th{border-bottom:1px solid var(--border)}
   padding:0;border:0;border-radius:0;background:none;box-shadow:none;
   color:var(--muted);font-family:inherit;font-size:12px;font-style:normal;
   font-weight:600;letter-spacing:0;line-height:inherit;white-space:nowrap}
+
+/* ============================================================
+   v103 STABILITY + INFINITE SCROLL — click-e flash na, smooth.
+   Shell persistent, patla loading bar (layout shift na),
+   scroll-e auto load (load button nai).
+   ============================================================ */
+.route-loading{position:fixed;top:0;left:0;right:0;height:2px;z-index:200;
+  background:linear-gradient(90deg,transparent,var(--blue),transparent);
+  background-size:200% 100%;animation:routeLoad 1s linear infinite;pointer-events:none}
+@keyframes routeLoad{from{background-position:200% 0}to{background-position:-200% 0}}
+.feed-sentinel{min-height:24px;display:flex;align-items:center;justify-content:center;padding:10px 0}
+.feed-loading-dots{width:26px;height:6px;border-radius:99px;
+  background:radial-gradient(circle 3px at 4px 50%,var(--muted) 98%,transparent),
+             radial-gradient(circle 3px at 13px 50%,var(--muted) 98%,transparent),
+             radial-gradient(circle 3px at 22px 50%,var(--muted) 98%,transparent);
+  animation:feedDots 1s ease-in-out infinite}
+@keyframes feedDots{0%,100%{opacity:.25}50%{opacity:.9}}
+html{scroll-behavior:auto}
+#view{overflow-anchor:none}
+.post,.person,.convo-row{overflow-anchor:none}
+@media(prefers-reduced-motion:reduce){.route-loading,.feed-loading-dots{animation:none}}
+
+/* v103 real stories viewer + create (image + music) */
+.story-viewer{position:fixed;inset:0;z-index:300;background:#000;color:#fff;overflow:hidden}
+.story-full{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.story-progress{position:absolute;top:10px;left:10px;right:10px;z-index:3;display:flex;gap:4px}
+.story-progress span{flex:1;height:3px;border-radius:99px;background:rgba(255,255,255,.35);overflow:hidden;position:relative}
+.story-progress span.done{background:#fff}
+.story-progress span.now::after{content:"";position:absolute;inset:0;background:#fff;transform-origin:left;animation:storyBar 6s linear forwards}
+@keyframes storyBar{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.story-head{position:absolute;top:22px;left:12px;right:12px;z-index:3;display:flex;align-items:center;gap:10px;
+  text-shadow:0 1px 8px rgba(0,0,0,.6)}
+.story-author{font-weight:700;font-size:15px}
+.story-author .ai-badge{color:#fff}
+.story-theme{font-size:12px;opacity:.9}
+.story-iconbtn{width:38px;height:38px;border:0;border-radius:50%;background:rgba(0,0,0,.35);color:#fff;
+  font-size:17px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
+.story-iconbtn.off{opacity:.45;text-decoration:line-through}
+.story-caption{position:absolute;left:22px;right:22px;z-index:2;text-align:center;font-weight:700;
+  line-height:1.35;text-shadow:0 2px 14px rgba(0,0,0,.75);pointer-events:none}
+.story-caption.pos-bottom{bottom:11%}
+.story-caption.pos-center{top:46%}
+.story-caption.pos-top{top:15%}
+.story-nav{position:absolute;top:0;bottom:0;width:32%;z-index:2;background:none;border:0;cursor:pointer}
+.story-nav.prev{left:0}.story-nav.next{right:0}
+.story-create-sheet{display:flex;flex-direction:column;gap:12px}
+.story-pick{display:flex;align-items:center;justify-content:center;min-height:180px;border:1.5px dashed var(--border);
+  border-radius:14px;cursor:pointer;overflow:hidden;background:var(--surface-2);color:var(--muted);font-weight:600}
+.story-pick img{width:100%;max-height:320px;object-fit:cover;display:block}
+.story-music-head{font-weight:700;font-size:14px}
+.story-music-list{display:flex;flex-direction:column;max-height:220px;overflow:auto;border:1px solid var(--border);border-radius:12px}
+.story-music{display:flex;align-items:center;gap:10px;padding:10px 12px;background:none;border:0;
+  border-bottom:1px solid var(--hairline);color:var(--text);text-align:left;cursor:pointer;font-size:14px}
+.story-music small{display:block;color:var(--muted);font-size:11px;text-transform:capitalize}
+.story-music.selected{background:var(--surface-2);font-weight:700}
+.story-music-play{width:32px;height:32px;border-radius:50%;background:var(--blue);color:#fff;flex:none;
+  display:flex;align-items:center;justify-content:center;font-size:12px}
+@media(prefers-reduced-motion:reduce){.story-progress span.now::after{animation:none}}

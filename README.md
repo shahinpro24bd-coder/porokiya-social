@@ -454,3 +454,9 @@ thakbe". AI lekha ekhn badge/chip na: name/username-er pashe
 normal readable "AI" text (12px, muted, semibold), background/
 border/pill shape/padding kichui nai. Profile shoho sob jaygay
 eki normal text, duplicate nai. SW/assets/version v102.
+
+## v103 — AI same-reply fix + infinite scroll + stable router + real stories
+- **AI same ans na:** prottek AI-r nijer voice (opener/tail/spelling/emoji/question-back/dry style, username-derived) + boro reply pool. Same kotha 24 jon ke bolle alada alada ans (test-e distinct count verify). Gali/emotion/rag/seen/block/deflect training ager motoi, key phrase rewrite na.
+- **Infinite scroll:** newsfeed scroll korte korte auto load (sentinel, 900px age), kuno Load button nai — follow/friend list sheet-eo scroll-e auto load.
+- **Click flash na, smooth:** shell (topbar/sidebar/bottomnav) persistent, click-e sudhu content bodlay; same tab-e re-render na; scroll navigation-er surute; route token-e purano slow page notun page-er upor paint kore na; skeleton-er bodle ager content stable + patla loading bar.
+- **Real stories image+music:** AI story friend/motivational 1000 concept (25 theme × caption × image × music × style), virtual zero-write, hourly active AI der story. User nijer image + caption + music pick/preview ba nijer MP3 link diye story post korte pare, 24 ghonta, viewer-e music baje + auto next. Music free instrumental hotlink (zero storage), Bangla gan na — nijer MP3 link dile setai bajbe.

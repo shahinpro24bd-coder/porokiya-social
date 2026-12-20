@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 111;
+const APP_VERSION = 112;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -1351,7 +1351,7 @@ const fmtCount = (n) => n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M
 let reelsMuted = true, reelsSoundUnlocked = false;
 try { reelsMuted = localStorage.getItem("dnjbook-reels-muted") !== "0"; } catch {}
 const reelsEffectiveMuted = () => reelsMuted || !reelsSoundUnlocked;
-// v111 reels music: catalog stock clip silent, tai background music
+// v112 reels music: catalog stock clip silent, tai background music
 // EKTA shared DOM audio element-e baje (story music-er moto unlock
 // thake). Sound on + active catalog reel holei baje; mute/scroll/
 // hidden/route-leave-e sathe sathe bondho — ekbare ekta sound.
@@ -1398,7 +1398,7 @@ async function startReelMusic(card) {
   if (token !== reelMusicToken) return false;
   if (card.dataset.musicDirect && await attempt(card.dataset.musicDirect)) return true;
   if (token !== reelMusicToken) return false;
-  return attempt(card.dataset.music + "?v=111");
+  return attempt(card.dataset.music + "?v=112");
 }
 const reelUrl = () => location.origin + location.pathname + "#/reels";
 function creatorAvatarHtml(r) {

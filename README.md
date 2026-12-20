@@ -591,3 +591,16 @@ mute/scroll/hidden/route-leave-e bondho, proxy fail hole direct
 fallback. User upload-e music overlay na (nijer sound-i bajbe).
 Honest: music free instrumental, original Bangla/Bollywood gan na.
 SW/assets/version v111.
+
+## v112 — Bangla natok + waaz reels, stock bad
+Owner: "egula reels chai na, bangla natok reels / waaz etc".
+Stock catalog (138 Mixkit/Pexels clip) migration-e delete, tar
+jaygay **29 Archive item**: 11 Bangla natok (Biya Nosto, Rainbow,
+Shortcut Bariwala, Mayar Badhon, Byomkesh, srutinatok shoho) +
+18 waaz/mahfil (Hafizur, Azhari, Tareq Monoar, Abdur Razzak
+shoho). Official player intact (overlay/crop/logo-dhaka na),
+dnjbook UI-te source naam/logo/link/share nai, creator plain
+Bangla text. Natok/waaz-er nijer sound bajbe, background music
+overlay bad. Honest: egula lomba natok/mahfil item (short vertical
+clip na), player-e halka archive chrome thakte pare, pool 29.
+SW/assets/version v112.

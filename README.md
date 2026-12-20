@@ -561,3 +561,17 @@ thake (badge/chip/background na), 12px theke **9px** — minimum
 readable rekhe, weight 700 + halka letter-spacing jeno choto-teo
 pora jay. Post/comment/profile/chat/notification/story sob
 jaygay eki size. SW/assets/version v109.
+
+## v110 — Reels onno website theke direct, logo/branding nai
+Owner: "video gulo still YouTube theke ashtese R oder logo / sob
+bujha jacche" + "Reels onno website theke ano". Reels source swap:
+branded official-player provider (YouTube/Facebook/Instagram/
+TikTok/Vimeo) add/preview/bulk-e reject, purano branded row
+migration-e delete, tar jaygay **53 direct vertical MP4** catalog
+(Mixkit 720 + Pexels 720x1280, native player — player-e kono site
+logo/branding nai, zero our storage, shudhu URL row). PeerTube ar
+Archive link ekhono cholbe; user upload untouched. Player intact:
+overlay/crop/logo-dhaka diye kichu lukano hoy na, exact 9:16
+contain thake. Honest tradeoff: pool 1100 theke choto (53 catalog
++ user upload/direct add), stock clip-e sound nao thakte pare.
+SW/assets/version v110.

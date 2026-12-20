@@ -1,7 +1,5 @@
 // dnjbook API — Cloudflare Pages Functions, D1 (binding DB) + KV (binding PHOTOS).
 // All SQL is parameterized. No secrets in code.
-import RESTORE500 from "./restore500.js";
-import RESTOREFB from "./restorefb.js";
 const SESSION_DAYS = 30;
 const PBKDF2_ITERATIONS = 20000; // free Workers CPU budget; legacy hashes used 50000
 const LEGACY_PBKDF2_ITERATIONS = 50000;
@@ -322,113 +320,40 @@ function parseHttpsUrl(raw, max = 1000) {
 const isPrivateHost = (host) =>
   host === "localhost" || host.endsWith(".local") || host === "::1" ||
   /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.)/.test(host);
-const FB_HOSTS = new Set(["facebook.com", "m.facebook.com", "web.facebook.com"]);
-// Canonical video/reel URL the official embed player accepts. Share links
-// (/share/v/…, /share/r/…, fb.watch/…) are NOT canonical: embedding them in
-// plugins/video.php shows "Video unavailable", so they must be resolved to
-// one of these forms first (see resolveFacebookShare below).
-function canonicalFacebookUrl(raw, depth = 0) {
-  if (depth > 3) return null;
-  let u;
-  try { u = new URL(String(raw || ""), "https://www.facebook.com"); } catch { return null; }
-  const host = u.hostname.toLowerCase().replace(/^www\./, "");
-  if (!FB_HOSTS.has(host)) return null;
-  // Login wall: /login/?next=<encoded canonical>
-  const next = u.searchParams.get("next");
-  if ((u.pathname.startsWith("/login") || u.pathname === "/") && next)
-    return canonicalFacebookUrl(next, depth + 1);
-  const seg = u.pathname.split("/").filter(Boolean)
-    .map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
-  if (seg[0] === "reel" && /^\d{5,}$/.test(seg[1] || ""))
-    return `https://www.facebook.com/reel/${seg[1]}`;
-  if (seg[0] === "watch" && /^\d{5,}$/.test(u.searchParams.get("v") || ""))
-    return `https://www.facebook.com/watch?v=${u.searchParams.get("v")}`;
-  const vi = seg.indexOf("videos");
-  if (vi >= 0) {
-    const id = [...seg.slice(vi + 1)].reverse().find((x) => /^\d{5,}$/.test(x));
-    if (id) {
-      const page = vi > 0 && /^[\w.\-]+$/.test(seg[0]) &&
-        !["share", "watch", "reel", "profile.php"].includes(seg[0]) ? seg[0] : "";
-      return page ? `https://www.facebook.com/${page}/videos/${id}`
-        : `https://www.facebook.com/watch?v=${id}`;
-    }
-  }
-  return null;
-}
-const isFacebookShareUrl = (u) => {
-  const host = u.hostname.toLowerCase().replace(/^www\./, "");
-  const seg = u.pathname.split("/").filter(Boolean);
-  return host === "fb.watch" ||
-    (FB_HOSTS.has(host) && seg[0] === "share" && ["v", "r"].includes(seg[1]) && !!seg[2]);
-};
+// v110 owner order: reels onno website theke ashbe, kintu player-e
+// onno site-er logo/branding bujha jabe na. Tai branded official-player
+// provider (YouTube/Facebook/Instagram/TikTok/Vimeo) ekdom reject;
+// shudhu direct MP4/WebM file (native player, zero branding),
+// PeerTube ar Archive embed cholbe. Player intact thake — overlay,
+// crop ba logo-dhaka diye kichu lukano hoy na.
+const BRANDED_REEL_HOSTS = new Set([
+  "youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com", "youtu.be",
+  "vimeo.com", "player.vimeo.com", "instagram.com", "m.instagram.com",
+  "facebook.com", "m.facebook.com", "web.facebook.com", "fb.watch",
+  "tiktok.com", "m.tiktok.com", "vm.tiktok.com",
+]);
+const REEL_VISIBLE_SQL = "provider IN ('file','direct','peertube','archive')";
+const REEL_BRANDED_SQL = "provider IN ('youtube','facebook','instagram','tiktok','vimeo')";
 function normalizeReelUrl(raw) {
   const u = parseHttpsUrl(raw);
   if (!u) return null;
   const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  if (BRANDED_REEL_HOSTS.has(host)) return null;
   const seg = u.pathname.split("/").filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
-  // Direct video file (plays natively, still zero storage on our side)
+  // Direct video file (plays natively, zero branding, zero our storage)
   if (/\.(mp4|webm)$/i.test(u.pathname) && !isPrivateHost(host)) {
     return { provider: "file", embedUrl: u.href };
   }
-  if (host === "youtube.com" || host === "m.youtube.com" || host === "music.youtube.com" ||
-      host === "youtube-nocookie.com" || host === "youtu.be") {
-    let id = "";
-    if (host === "youtu.be") id = seg[0] || "";
-    else if (seg[0] === "watch") id = u.searchParams.get("v") || "";
-    else if (["shorts", "live", "embed", "v"].includes(seg[0])) id = seg[1] || "";
-    if (!/^[A-Za-z0-9_-]{6,20}$/.test(id)) return null;
-    // modestbranding + rel=0 reduce in-player promotion (official params).
-    return { provider: "youtube",
-      embedUrl: `https://www.youtube-nocookie.com/embed/${id}?rel=0&modestbranding=1&playsinline=1&enablejsapi=1` };
-  }
-  if (host === "vimeo.com" || host === "player.vimeo.com") {
-    const id = host === "player.vimeo.com" ? (seg[0] === "video" ? seg[1] : "") : seg.find((x) => /^\d+$/.test(x)) || "";
-    if (!/^\d{5,15}$/.test(id || "")) return null;
-    // title/byline/portrait=0 hide creator chrome inside the official player;
-    // our own creator credit bar carries the attribution instead.
-    return { provider: "vimeo",
-      embedUrl: `https://player.vimeo.com/video/${id}?title=0&byline=0&portrait=0&dnt=1&playsinline=1` };
-  }
-  if (host === "instagram.com" || host === "m.instagram.com") {
-    const kind = seg[0] === "reels" ? "reel" : seg[0];
-    const code = seg[1] || "";
-    if (!["reel", "p", "tv"].includes(kind) || !/^[A-Za-z0-9_-]{5,30}$/.test(code)) return null;
-    return { provider: "instagram", embedUrl: `https://www.instagram.com/${kind}/${code}/embed/` };
-  }
-  if (FB_HOSTS.has(host) || host === "fb.watch") {
-    if (isFacebookShareUrl(u)) {
-      // Accepted, but must be resolved to a canonical URL before storing —
-      // the embed player rejects share links ("Video unavailable").
-      return { provider: "facebook", needsResolve: true, sourceUrl: u.href,
-        embedUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(u.href)}&show_text=false` };
-    }
-    const href = canonicalFacebookUrl(u.href);
-    if (!href) return null;
-    return { provider: "facebook", sourceUrl: href,
-      embedUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(href)}&show_text=false` };
-  }
-  if (host === "tiktok.com" || host === "m.tiktok.com") {
-    let id = "";
-    const vi = seg.indexOf("video");
-    if (vi >= 0) id = seg[vi + 1] || "";
-    else if (seg[0] === "embed" && seg[1] === "v2") id = seg[2] || "";
-    if (!/^\d{10,25}$/.test(id)) return null;
-    return { provider: "tiktok", embedUrl: `https://www.tiktok.com/embed/v2/${id}` };
-  }
   if (host === "archive.org") {
-    // Minimal-branding source chosen by owner. details/<id> page or an
-    // existing embed/<id> link both normalize to the official embed.
     const id = ["details", "embed"].includes(seg[0]) ? seg[1] || "" : "";
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(id)) return null;
     return { provider: "archive", sourceUrl: `https://archive.org/details/${id}`,
       embedUrl: `https://archive.org/embed/${id}` };
   }
-  // PeerTube (federated, minimal branding): instances live on arbitrary
-  // public domains, so any public https host with a /w/<id> or
-  // /videos/watch/<uuid> path is accepted. Risk: a non-PeerTube site with
-  // a matching path would embed its own page in the player frame; mitigated
-  // by admin-only adding, https + public-host validation, and the browser
-  // cross-origin iframe sandbox. Private/local hosts are rejected.
+  // PeerTube (federated): instances live on arbitrary public domains, so
+  // any public https host with a /w/<id> or /videos/watch/<uuid> path is
+  // accepted. Admin-only adding + https/public-host validation + iframe
+  // sandbox mitigate a non-PeerTube page matching the path shape.
   if (!isPrivateHost(host) && host.includes(".")) {
     let id = "";
     if (seg[0] === "w") id = seg[1] || "";
@@ -458,46 +383,14 @@ async function fetchWithTimeout(env, url, ms = 4000) {
 const decodeEntities = (t) => String(t || "")
   .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'")
   .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#x27;/gi, "'");
-function handleFromUrl(u, provider) {
+function handleFromUrl(u) {
   const seg = u.pathname.split("/").filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
   const at = seg.find((x) => x.startsWith("@") && x.length > 1);
-  if (at) return at.slice(1);
-  if (provider === "instagram" && seg.length >= 3 && ["reel", "reels", "p", "tv"].includes(seg[1])) return seg[0];
-  if (provider === "facebook" && seg[0] && !["watch", "reel", "share", "profile.php"].includes(seg[0])) return seg[0];
-  return "";
-}
-// Resolve a share link to its canonical video/reel URL by following the
-// redirect server-side. Falls back to the page's og:url / canonical meta
-// when the final URL is a login wall. Returns null when it cannot resolve
-// (FB blocks some server fetches / requires login for some links).
-async function resolveFacebookShare(env, rawUrl) {
-  const direct = canonicalFacebookUrl(rawUrl);
-  if (direct) return direct;
-  try {
-    const res = await fetchWithTimeout(env, rawUrl, 5000);
-    if (!res) return null;
-    const fromFinal = canonicalFacebookUrl(res.url || "");
-    if (fromFinal) return fromFinal;
-    if (typeof res.text === "function") {
-      const html = (await res.text()).slice(0, 300000);
-      const metaUrl = (prop) => {
-        const m = html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]+content=["']([^"']*)["']`, "i")) ||
-                  html.match(new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+(?:property|name)=["']${prop}["']`, "i"));
-        return m ? decodeEntities(m[1]) : "";
-      };
-      const canonTag = html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']*)["']/i) ||
-                       html.match(/<link[^>]+href=["']([^"']*)["'][^>]+rel=["']canonical["']/i);
-      for (const candidate of [metaUrl("og:url"), canonTag ? decodeEntities(canonTag[1]) : ""]) {
-        const found = canonicalFacebookUrl(candidate);
-        if (found) return found;
-      }
-    }
-  } catch { /* timeout / blocked / network: unresolved */ }
-  return null;
+  return at ? at.slice(1) : "";
 }
 async function detectReelMeta(env, rawUrl, norm) {
   const u = parseHttpsUrl(rawUrl);
-  const handle = u ? handleFromUrl(u, norm.provider) : "";
+  const handle = u ? handleFromUrl(u) : "";
   const fallback = {
     creatorName: handle || "Creator",
     profileUrl: u ? u.href : norm.embedUrl,
@@ -508,15 +401,7 @@ async function detectReelMeta(env, rawUrl, norm) {
   };
   try {
     let oembed = null;
-    if (norm.provider === "youtube") {
-      const id = new URL(norm.embedUrl).pathname.split("/").pop();
-      oembed = `https://www.youtube.com/oembed?url=${encodeURIComponent("https://www.youtube.com/watch?v=" + id)}&format=json`;
-    } else if (norm.provider === "vimeo") {
-      const id = new URL(norm.embedUrl).pathname.split("/").pop();
-      oembed = `https://vimeo.com/api/oembed.json?url=${encodeURIComponent("https://vimeo.com/" + id)}`;
-    } else if (norm.provider === "tiktok" && u) {
-      oembed = `https://www.tiktok.com/oembed?url=${encodeURIComponent(u.href)}`;
-    } else if (norm.provider === "peertube") {
+    if (norm.provider === "peertube") {
       const inst = new URL(norm.embedUrl);
       oembed = `https://${inst.host}/services/oembed?url=${encodeURIComponent(norm.sourceUrl || u.href)}&format=json`;
     }
@@ -551,39 +436,15 @@ async function detectReelMeta(env, rawUrl, norm) {
       }
       return fallback;
     }
-    if ((norm.provider === "facebook" || norm.provider === "instagram") && u) {
-      const res = await fetchWithTimeout(env, u.href);
-      if (res && res.ok) {
-        const html = (await res.text()).slice(0, 300000);
-        const meta = (prop) => {
-          const m = html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]+content=["']([^"']*)["']`, "i")) ||
-                    html.match(new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+(?:property|name)=["']${prop}["']`, "i"));
-          return m ? decodeEntities(m[1]) : "";
-        };
-        const title = clean(meta("og:title"), 500);
-        const desc = clean(meta("og:description"), 500);
-        const img = meta("og:image");
-        return { ...fallback,
-          caption: desc && desc.length > title.length ? desc : title || fallback.caption,
-          thumbnailUrl: (parseHttpsUrl(img) || {}).href || null };
-      }
-    }
   } catch { /* timeout / login wall / network: fall through to fallback */ }
   return fallback;
 }
 // Shared reel validation: link is enough; creator/caption are optional
 // overrides, otherwise auto-detected. Identical rules single + bulk.
 async function resolveReelItem(env, b) {
-  let norm = normalizeReelUrl(b && b.url);
-  if (!norm) return { error: "That video link is not supported. Paste a full video link (https)." };
-  let effectiveUrl = b.url;
-  if (norm.needsResolve) {
-    const canonical = await resolveFacebookShare(env, norm.sourceUrl);
-    if (!canonical)
-      return { error: "Could not open that share link. Paste the direct video link instead." };
-    norm = normalizeReelUrl(canonical);
-    effectiveUrl = canonical; // auto-detect reads the real page, not the share hop
-  }
+  const norm = normalizeReelUrl(b && b.url);
+  if (!norm) return { error: "That video link is not supported. Paste a direct MP4/WebM file link, a PeerTube link, or an Archive link (https)." };
+  const effectiveUrl = b.url;
   let avatarUrl = null;
   if (clean(b.creatorAvatarUrl, 1000)) {
     const av = parseHttpsUrl(b.creatorAvatarUrl);
@@ -643,6 +504,106 @@ const shapeReel = (r) => ({
   likedByMe: !!r.liked,
 });
 
+
+
+// v110 direct reels catalog: onno website theke ana vertical direct
+// MP4 file (native player-e kono site logo/branding nai, zero our
+// storage — shudhu URL row). Mixkit vertical clips 720 quality,
+// Pexels portrait clips 720x1280. Creator name plain category naam,
+// caption Bangla; source site-er naam/logo/link UI-te jay na.
+const mixkitReel = (id, creatorName, caption) => ({
+  id: `direct-v110-mixkit-${id}`,
+  embedUrl: `https://assets.mixkit.co/videos/${id}/${id}-720.mp4`,
+  creatorName, caption,
+});
+const pexelsReel = (file, creatorName, caption) => ({
+  id: `direct-v110-pexels-${file.split("-")[0]}`,
+  embedUrl: `https://videos.pexels.com/video-files/${file.split("-")[0]}/${file}.mp4`,
+  creatorName, caption,
+});
+const DIRECT_REELS = [
+  mixkitReel(51257, "Adda Moments", "Restaurant-e adda ar moja khawa"),
+  mixkitReel(41236, "Adda Moments", "Cafe-te bondhuder hashahashi"),
+  mixkitReel(41862, "Adda Moments", "Coffee shop-e golpo adda"),
+  mixkitReel(41235, "Adda Moments", "Dessert khete khete bhabna"),
+  mixkitReel(43531, "Adda Moments", "Bondhuder sathe online game"),
+  mixkitReel(12130, "Adda Moments", "Bondhur bashay warm welcome"),
+  mixkitReel(51252, "Adda Moments", "Camera-r shamne moja pose"),
+  mixkitReel(44591, "Adda Moments", "Popcorn niye movie adda"),
+  mixkitReel(51255, "Adda Moments", "Noodles kheye selfie time"),
+  mixkitReel(3627, "Dance Vibes", "Bridge-e ulta dance stunt"),
+  mixkitReel(43535, "Dance Vibes", "Gaming-e full competition mood"),
+  mixkitReel(12132, "Adda Moments", "Bondhur kotha mon diye shona"),
+  mixkitReel(12133, "Adda Moments", "Bondhuder selfie moment"),
+  mixkitReel(12135, "Adda Moments", "Restaurant-e bondhuder adda"),
+  mixkitReel(42313, "Dance Vibes", "Retro restaurant-e dance moja"),
+  mixkitReel(41863, "Adda Moments", "Bondhur sathe breakfast"),
+  mixkitReel(51253, "Adda Moments", "Chopstick niye moja pose"),
+  mixkitReel(12131, "Adda Moments", "Bondhuke moner kotha bola"),
+  mixkitReel(51256, "Adda Moments", "Adda sheshe selfie"),
+  mixkitReel(42311, "Dance Vibes", "Camera-r shamne happy dance"),
+  mixkitReel(42610, "Adda Moments", "Date-e ashar moment"),
+  mixkitReel(42324, "Dance Vibes", "Duijon mile camera dance"),
+  mixkitReel(51770, "Dance Vibes", "Headphone pore full dance"),
+  mixkitReel(51771, "Dance Vibes", "Party light-e dance mood"),
+  mixkitReel(42460, "Dance Vibes", "Black and white dance portrait"),
+  mixkitReel(42450, "Dance Vibes", "Artistic dance performance"),
+  mixkitReel(42454, "Dance Vibes", "Stage-e skillful dance"),
+  mixkitReel(42458, "Dance Vibes", "Tinjon dancer-er choreography"),
+  mixkitReel(51283, "Dance Vibes", "Colorful background-e dancer silhouette"),
+  mixkitReel(3983, "Travel Diary", "Shohore sunset view"),
+  mixkitReel(51792, "Travel Diary", "Morubhumi diye lomba rasta"),
+  mixkitReel(51797, "Travel Diary", "Highway ar gas station aerial view"),
+  mixkitReel(51793, "Travel Diary", "Upor theke bishal morubhumi"),
+  mixkitReel(51795, "Travel Diary", "Uchu plateau-r aerial shot"),
+  mixkitReel(51796, "Travel Diary", "Horizon porjonto khola rasta"),
+  mixkitReel(51794, "Travel Diary", "Morubhumite highway station"),
+  mixkitReel(49860, "Travel Diary", "Shohorer uchu skyscraper"),
+  mixkitReel(51791, "Nature Walk", "Pahar ar boner aerial view"),
+  mixkitReel(3308, "Nature Walk", "Borof paharer niche kuasha"),
+  mixkitReel(34583, "Nature Walk", "Paharer churai mountaineer"),
+  mixkitReel(51501, "Nature Walk", "Mangrove boner upor diye ura"),
+  mixkitReel(51505, "Nature Walk", "Beach-e dheu-er fena"),
+  mixkitReel(51500, "Nature Walk", "Turquoise somudro ar sada chata"),
+  pexelsReel("8760528-hd_720_1280_30fps", "Adda Moments", "Beach-e hashahashi"),
+  pexelsReel("8763656-hd_720_1280_25fps", "Travel Diary", "Nodir pare moja"),
+  pexelsReel("9187875-hd_720_1280_25fps", "Adda Moments", "Bondhuder adda"),
+  pexelsReel("7269639-hd_720_1280_25fps", "Adda Moments", "Raat-e adda"),
+  pexelsReel("8907678-hd_720_1280_24fps", "Travel Diary", "Beach walk"),
+  pexelsReel("5103270-hd_720_1280_50fps", "Travel Diary", "Shohore ghura"),
+  pexelsReel("6925814-hd_720_1280_25fps", "Daily Life", "Skin care routine"),
+  pexelsReel("8996179-hd_720_1280_25fps", "Daily Life", "Face cream lagano"),
+  pexelsReel("17880205-hd_720_1280_60fps", "Nature Walk", "Lomba ghasher mathe bosha"),
+  { id: "direct-v110-pexels-41306002",
+    embedUrl: "https://videos.pexels.com/video-files/41306002/17702901_720_1280_30fps.mp4",
+    creatorName: "Daily Life", caption: "Stylish restaurant-e pose" },
+];
+let directCatalogDone = false;
+// One-time swap: branded-provider rows delete (player logo problem
+// shesh), direct catalog insert-or-ignore deterministic ID diye.
+// Marker app_meta-te; force=true hole admin refresh-e abar chole.
+// User upload (provider direct/file) kokhono delete hoy na.
+async function ensureDirectReelCatalog(env, { force = false } = {}) {
+  if (directCatalogDone && !force) return { removed: 0, catalog: DIRECT_REELS.length, skipped: true };
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)").run();
+  if (!force) {
+    const mark = await env.DB.prepare("SELECT value FROM app_meta WHERE key='reels_direct_v110'").first();
+    if (mark && mark.value === "1") { directCatalogDone = true; return { removed: 0, catalog: DIRECT_REELS.length, skipped: true }; }
+  }
+  const admin = await env.DB.prepare("SELECT id FROM users WHERE is_admin=1 ORDER BY created_at ASC LIMIT 1").first();
+  if (!admin) return { removed: 0, catalog: DIRECT_REELS.length, skipped: true };
+  const before = await env.DB.prepare(`SELECT COUNT(*) AS n FROM reels WHERE ${REEL_BRANDED_SQL}`).first();
+  await env.DB.prepare(`DELETE FROM reels WHERE ${REEL_BRANDED_SQL}`).run();
+  const t = now();
+  for (let i = 0; i < DIRECT_REELS.length; i += 50) {
+    await env.DB.batch(DIRECT_REELS.slice(i, i + 50).map((r, j) =>
+      env.DB.prepare("INSERT OR IGNORE INTO reels(id,embed_url,provider,creator_name,creator_profile_url,caption,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)")
+        .bind(r.id, r.embedUrl, "file", r.creatorName, "https://dnjbook.pages.dev/#/reels", r.caption, admin.id, t - (i + j) * 1000)));
+  }
+  await env.DB.prepare("INSERT INTO app_meta(key,value) VALUES('reels_direct_v110','1') ON CONFLICT(key) DO UPDATE SET value=excluded.value").run();
+  directCatalogDone = true;
+  return { removed: before ? before.n : 0, catalog: DIRECT_REELS.length, skipped: false };
+}
 
 // Seeded shuffle: same seed -> same order (stable pagination within one
 // viewing session), new seed (each refresh/open) -> new random order.
@@ -3445,7 +3406,9 @@ async function ensureSchema(env) {
   if (marker === SCHEMA_VERSION) {
     // v92: marker sudhu verified shape-er porei lekha hoy (v72+), tai
     // proti cold isolate-e PRAGMA + CREATE INDEX write login slow/
-    // hang korto. Marker match holei done.
+    // hang korto. Marker match holei done — shudhu v110 direct reels
+    // swap-ta ekbar check hoy (nijer marker ache, pore skip).
+    try { await ensureDirectReelCatalog(env); } catch {}
     schemaDone = true;
     return;
   }
@@ -3460,20 +3423,8 @@ async function ensureSchema(env) {
   try { await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_users_is_ai ON users(is_ai, username)").run(); } catch {}
   try { await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_users_display_name ON users(display_name)").run(); } catch {}
   try { await seedAiProfiles(env); await refreshAiAvatars(env); await ensureAiFollowOwner(env); await ensureAiSocial(env); } catch {}
-  // Owner swap back: YouTube reels in, Facebook out (one-time, idempotent).
-  try {
-    const admin = await env.DB.prepare("SELECT id FROM users WHERE is_admin=1 LIMIT 1").first();
-    const yt = await env.DB.prepare("SELECT COUNT(*) AS n FROM reels WHERE provider='youtube'").first();
-    if (admin && yt && yt.n === 0) {
-      await env.DB.prepare("DELETE FROM reels WHERE provider='facebook'").run();
-      const t = Date.now();
-      for (let i = 0; i < RESTORE500.length; i += 50) {
-        await env.DB.batch(RESTORE500.slice(i, i + 50).map(([vid, name, profile, title], j) =>
-          env.DB.prepare("INSERT OR IGNORE INTO reels(id,embed_url,provider,creator_name,creator_profile_url,caption,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)")
-            .bind(crypto.randomUUID(), `https://www.youtube-nocookie.com/embed/${vid}?rel=0&modestbranding=1&playsinline=1&enablejsapi=1`, "youtube", name, profile, title, admin.id, t - i - j)));
-      }
-    }
-  } catch {}
+  // v110: branded reels out, direct catalog in (one-time, idempotent).
+  try { await ensureDirectReelCatalog(env); } catch {}
   // Marker LAST, only after ensureColumns verified the real shape.
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)").run();
   await env.DB.prepare("INSERT INTO app_meta(key,value) VALUES('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
@@ -4263,9 +4214,9 @@ async function route(req, env, url, method, seg, ctx) {
     // Public: videos this user uploaded/added (created_by), newest first.
     const u = await db.prepare("SELECT id FROM users WHERE id=? OR username = ? COLLATE NOCASE").bind(seg[1], seg[1]).first();
     if (!u) return err(404, "User not found");
-    const rows = (await db.prepare(`${REEL_SELECT} WHERE r.created_by=?
+    const rows = (await db.prepare(`${REEL_SELECT} WHERE r.created_by=? AND r.${REEL_VISIBLE_SQL}
       ORDER BY r.created_at DESC, r.id DESC LIMIT 60`).bind(me ? me.id : "", u.id).all()).results;
-    const total = await db.prepare("SELECT COUNT(*) AS n FROM reels WHERE created_by=?").bind(u.id).first();
+    const total = await db.prepare(`SELECT COUNT(*) AS n FROM reels WHERE created_by=? AND ${REEL_VISIBLE_SQL}`).bind(u.id).first();
     return json({ reels: rows.map(shapeReel), total: total ? total.n : rows.length });
   }
   if (method === "GET" && seg[0] === "users" && seg[1] && (seg[2] === "followers" || seg[2] === "following")) {
@@ -4352,7 +4303,7 @@ async function route(req, env, url, method, seg, ctx) {
               (SELECT COUNT(*) FROM follows WHERE followee_id=?) AS followers,
               (SELECT COUNT(*) FROM follows WHERE follower_id=?) AS following,
               (SELECT COUNT(*) FROM posts WHERE user_id=?) AS posts,
-              (SELECT COUNT(*) FROM reels WHERE created_by=?) AS videos`).bind(u.id, u.id, u.id, u.id, u.id, u.id).first();
+              (SELECT COUNT(*) FROM reels WHERE created_by=? AND provider IN ('file','direct','peertube','archive')) AS videos`).bind(u.id, u.id, u.id, u.id, u.id, u.id).first();
     const friendRows = (await db.prepare(
       `SELECT u.* FROM friendships f JOIN users u
          ON u.id = CASE WHEN f.requester_id=? THEN f.addressee_id ELSE f.requester_id END
@@ -4826,6 +4777,7 @@ async function route(req, env, url, method, seg, ctx) {
   // ---- reels: ONE global pool for everyone (guest + every account see
   // the same videos; only likedByMe is per-user). Admin adds/removes. ----
   if (method === "GET" && seg.join("/") === "reels") {
+    if (!directCatalogDone) { try { await ensureDirectReelCatalog(env); } catch {} }
     if (!me && !(await rateLimit(env, `pubreels:${clientIp(req)}`, 600, 3600, { memory: true })))
       return err(429, "Too many requests, try later");
     const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get("limit") || "20", 10) || 20));
@@ -4839,7 +4791,7 @@ async function route(req, env, url, method, seg, ctx) {
       const m = cursor.match(/^o:(\d+)(?::(\d+))?$/);
       if (m) { offset = Number(m[1]) || 0; snapshot = m[2] ? Number(m[2]) : null; }
       const idRows = (await db.prepare(
-        `SELECT id, created_at FROM reels ${snapshot ? "WHERE created_at <= ?" : ""}
+        `SELECT id, created_at FROM reels WHERE ${REEL_VISIBLE_SQL} ${snapshot ? "AND created_at <= ?" : ""}
          ORDER BY created_at DESC, id DESC LIMIT 5000`)
         .bind(...(snapshot ? [snapshot] : [])).all()).results;
       if (!snapshot) snapshot = idRows.length ? idRows[0].created_at : Date.now();
@@ -4858,21 +4810,21 @@ async function route(req, env, url, method, seg, ctx) {
         page = pageIds.map((id) => byId.get(id)).filter(Boolean);
       }
       const nextOffset = offset + limit;
-      const totalRow = await db.prepare("SELECT COUNT(*) AS n FROM reels").first();
+      const totalRow = await db.prepare(`SELECT COUNT(*) AS n FROM reels WHERE ${REEL_VISIBLE_SQL}`).first();
       return json({ reels: page.map(shapeReel), total: totalRow ? totalRow.n : order.length,
         nextCursor: nextOffset < order.length ? `o:${nextOffset}:${snapshot}` : null });
     }
     let rows;
     if (cursor.includes("_")) {
       const [ct, cid] = cursor.split(/_(.+)/);
-      rows = (await db.prepare(`${REEL_SELECT} WHERE r.created_at < ? OR (r.created_at = ? AND r.id < ?)
+      rows = (await db.prepare(`${REEL_SELECT} WHERE r.${REEL_VISIBLE_SQL} AND (r.created_at < ? OR (r.created_at = ? AND r.id < ?))
         ORDER BY r.created_at DESC, r.id DESC LIMIT ?`).bind(me ? me.id : "", Number(ct), Number(ct), cid, limit + 1).all()).results;
     } else {
-      rows = (await db.prepare(`${REEL_SELECT} ORDER BY r.created_at DESC, r.id DESC LIMIT ?`).bind(me ? me.id : "", limit + 1).all()).results;
+      rows = (await db.prepare(`${REEL_SELECT} WHERE r.${REEL_VISIBLE_SQL} ORDER BY r.created_at DESC, r.id DESC LIMIT ?`).bind(me ? me.id : "", limit + 1).all()).results;
     }
     const page = rows.slice(0, limit);
     const last = page[page.length - 1];
-    const totalRow = await db.prepare("SELECT COUNT(*) AS n FROM reels").first();
+    const totalRow = await db.prepare(`SELECT COUNT(*) AS n FROM reels WHERE ${REEL_VISIBLE_SQL}`).first();
     return json({ reels: page.map(shapeReel), total: totalRow ? totalRow.n : page.length,
       nextCursor: rows.length > limit && last ? `${last.created_at}_${last.id}` : null });
   }
@@ -5104,39 +5056,12 @@ async function route(req, env, url, method, seg, ctx) {
   }
   if (method === "POST" && seg.join("/") === "reels/repair") {
     if (!me.is_admin) return err(403, "Admin only");
-    if (!(await rateLimit(env, `reelrepair:${me.id}`, 100, 3600, { memory: true }))) return err(429, "Repairing too often, try later");
-    // Only rows whose stored embed still wraps a share link are touched;
-    // already-canonical rows never match, so re-running is safe/idempotent.
-    const rows = (await db.prepare(
-      `SELECT id, embed_url, creator_name, caption FROM reels
-       WHERE provider = 'facebook' AND (
-         embed_url LIKE '%share%2Fv%' OR embed_url LIKE '%share%2Fr%' OR
-         embed_url LIKE '%share/v%' OR embed_url LIKE '%share/r%' OR
-         embed_url LIKE '%fb.watch%')`).all()).results;
-    let fixed = 0, failed = 0;
-    for (let i = 0; i < rows.length; i += 8) {
-      await Promise.all(rows.slice(i, i + 8).map(async (row) => {
-        let shareUrl = "";
-        try { shareUrl = new URL(row.embed_url).searchParams.get("href") || ""; } catch {}
-        if (!shareUrl) { failed++; return; }
-        const canonical = await resolveFacebookShare(env, shareUrl);
-        if (!canonical) { failed++; return; }
-        const norm = normalizeReelUrl(canonical);
-        if (!norm || norm.embedUrl === row.embed_url) { failed++; return; }
-        // Fill in credit/caption from the real page only where the share-link
-        // add left them empty/fallback — never overwrite admin's own text.
-        let { creator_name, caption } = row;
-        if (!caption || creator_name === "Creator") {
-          const d = await detectReelMeta(env, canonical, norm);
-          if (!caption && d.caption) caption = d.caption;
-          if (creator_name === "Creator" && d.creatorName) creator_name = d.creatorName;
-        }
-        await db.prepare("UPDATE reels SET embed_url=?, creator_name=?, caption=? WHERE id=?")
-          .bind(norm.embedUrl, creator_name, caption, row.id).run();
-        fixed++;
-      }));
-    }
-    return json({ checked: rows.length, fixed, failed });
+    if (!(await rateLimit(env, `reelrepair:${me.id}`, 100, 3600, { memory: true }))) return err(429, "Refreshing too often, try later");
+    // v110 refresh: branded-provider row thakle delete, direct catalog
+    // missing thakle abar insert. Idempotent; user upload untouched.
+    const out = await ensureDirectReelCatalog(env, { force: true });
+    const totalRow = await db.prepare(`SELECT COUNT(*) AS n FROM reels WHERE ${REEL_VISIBLE_SQL}`).first();
+    return json({ removed: out.removed, catalog: out.catalog, total: totalRow ? totalRow.n : 0 });
   }
   if (method === "POST" && seg.join("/") === "reels/preview") {
     if (!me.is_admin) return err(403, "Admin only");
@@ -5162,6 +5087,9 @@ async function route(req, env, url, method, seg, ctx) {
   if (seg[0] === "reels" && seg[1]) {
     const reel = await db.prepare("SELECT * FROM reels WHERE id=?").bind(seg[1]).first();
     if (!reel) return err(404, "Reel not found");
+    if (!["file", "direct", "peertube", "archive"].includes(reel.provider) &&
+        !(method === "DELETE" && seg.length === 2 && me && me.is_admin))
+      return err(404, "Reel not found");
     if (method === "DELETE" && seg.length === 2) {
       if (!me.is_admin) return err(403, "Admin only");
       await db.prepare("DELETE FROM reels WHERE id=?").bind(reel.id).run();

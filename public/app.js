@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 109;
+const APP_VERSION = 110;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -1362,14 +1362,13 @@ function reelPosterUrl(embedUrl) {
   // Instant poster hotlink, zero storage: thumbnail derived client-side.
   try {
     const u = new URL(embedUrl);
-    if (u.hostname.includes("youtube")) {
-      const id = u.pathname.split("/").filter(Boolean).pop();
-      if (id) return `https://i.ytimg.com/vi/${encodeURIComponent(id)}/maxresdefault.jpg`;
-    }
     if (u.hostname === "archive.org") {
       const id = u.pathname.split("/").filter(Boolean).pop();
       if (id) return `https://archive.org/services/img/${encodeURIComponent(id)}`;
     }
+    const m = u.pathname.match(/^\/videos\/(\d+)\/\1-720\.mp4$/);
+    if (u.hostname === "assets.mixkit.co" && m)
+      return `https://assets.mixkit.co/videos/${m[1]}/${m[1]}-thumb-360-0.jpg`;
   } catch {}
   return "";
 }
@@ -1378,7 +1377,7 @@ function reelCard(r) {
   return `<article class="reel" data-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}">
     <div class="reel-stage">
       <div class="reel-placeholder" aria-hidden="true">
-        ${poster ? `<img class="reel-poster" src="${esc(poster)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src=this.src.replace('maxresdefault','hqdefault')}else this.remove()">` : ""}
+        ${poster ? `<img class="reel-poster" src="${esc(poster)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
         <span class="reel-spinner" hidden></span>
         <span class="reel-play-ic">${icon("play")}</span>
       </div>
@@ -1418,9 +1417,6 @@ function reelPlayerKind(embedUrl) {
   try {
     const u = new URL(embedUrl);
     const h = u.hostname;
-    if (h.includes("youtube")) return "yt";
-    if (h.includes("vimeo")) return "vm";
-    if (h.includes("facebook")) return "fb";
     if (h === "archive.org" || h.endsWith(".archive.org")) return "arc";
     if (/^\/videos\/embed\//.test(u.pathname)) return "pt"; // federated instance player
   } catch {}
@@ -1430,27 +1426,9 @@ function reelAutoplaySrc(r) {
   const url = new URL(r.embedUrl);
   const kind = reelPlayerKind(r.embedUrl);
   const muted = reelsEffectiveMuted();
-  if (kind === "yt") {
-    url.searchParams.set("autoplay", "1"); url.searchParams.set("mute", muted ? "1" : "0");
-    url.searchParams.set("playsinline", "1"); url.searchParams.set("enablejsapi", "1"); url.searchParams.set("vq", "hd1080");
-    url.searchParams.set("controls", "0"); url.searchParams.set("modestbranding", "1"); url.searchParams.set("rel", "0"); url.searchParams.set("iv_load_policy", "3"); url.searchParams.set("fs", "0"); url.searchParams.set("disablekb", "1");
-    url.searchParams.set("origin", location.origin);
-    const vid = url.pathname.split("/").filter(Boolean).pop();
-    if (vid) { url.searchParams.set("loop", "1"); url.searchParams.set("playlist", vid); }
-  }
-  else if (kind === "vm") { url.searchParams.set("autoplay", "1"); url.searchParams.set("muted", muted ? "1" : "0"); url.searchParams.set("loop", "1"); }
-  else if (kind === "pt") { url.searchParams.set("autoplay", "1"); url.searchParams.set("muted", muted ? "1" : "0"); }
-  else if (kind === "arc") { url.searchParams.set("autoplay", "1"); url.searchParams.set("muted", muted ? "1" : "0"); }
-  else if (kind === "fb") {
-    // Documented plugin params: autoplay=true starts MUTED (desktop;
-    // mobile ignores it — one tap on the player then plays with sound).
-    // Undocumented mute=1/0 can disable autoplay, so it is not sent.
-    url.searchParams.set("autoplay", "true");
-    url.searchParams.set("allowfullscreen", "true");
-    url.searchParams.set("show_text", "false");
-    if (!url.searchParams.get("width")) url.searchParams.set("width", "720");
-    if (!url.searchParams.get("height")) url.searchParams.set("height", "1280");
-    url.searchParams.delete("mute");
+  if (kind === "pt" || kind === "arc") {
+    url.searchParams.set("autoplay", "1");
+    url.searchParams.set("muted", muted ? "1" : "0");
   }
   return url.href;
 }
@@ -1468,15 +1446,12 @@ function reloadReelIframe(card) {
   f.src = reelAutoplaySrc({ embedUrl: card.dataset.embed });
 }
 // Preloaded next reel: player present but guaranteed muted + paused.
-// Only API players (yt/vm) and direct files may preload; FB/IG/TikTok
-// embeds have no pause API and some self-autoplay on load, so they are
-// never preloaded — poster only until they become the active reel.
+// Direct files and PeerTube/Archive embeds (autoplay=0) may preload;
+// anything else stays poster-only until it becomes the active reel.
 function reelPreloadSrc(embedUrl) {
   const url = new URL(embedUrl);
-  const kind = reelPlayerKind(embedUrl);
   url.searchParams.set("autoplay", "0");
-  if (kind === "yt") url.searchParams.set("mute", "1");
-  if (kind === "vm") url.searchParams.set("muted", "1");
+  url.searchParams.set("muted", "1");
   return url.href;
 }
 function loadReelPlayer(card, autoplay) {
@@ -1485,17 +1460,17 @@ function loadReelPlayer(card, autoplay) {
     if (autoplay) {
       const kind = reelPlayerKind(card.dataset.embed);
       const f = box.querySelector("iframe");
-      // Players without a JS API only autoplay from their URL params, so a
-      // preloaded (paused) embed must reload with autoplay params on activation.
-      if (f && !["yt", "vm"].includes(kind) && !/autoplay=(1|true)/.test(f.src)) reloadReelIframe(card);
+      // Embeds only autoplay from their URL params, so a preloaded
+      // (paused) embed must reload with autoplay params on activation.
+      if (f && ["pt", "arc"].includes(kind) && !/autoplay=1/.test(f.src)) reloadReelIframe(card);
       else playReel(card);
     }
     return;
   }
   const embedUrl = card.dataset.embed;
-  // No-API embeds are never preloaded: they cannot be reliably paused/muted.
+  // Unknown embeds are never preloaded: they cannot be reliably paused/muted.
   if (!autoplay && card.dataset.kind !== "video" &&
-      !["yt", "vm"].includes(reelPlayerKind(embedUrl))) return;
+      !["pt", "arc"].includes(reelPlayerKind(embedUrl))) return;
   const spinner = card.querySelector(".reel-spinner");
   if (spinner && autoplay) spinner.hidden = false;
   const ready = () => { card.classList.add("ready"); if (spinner) spinner.hidden = true; };
@@ -1526,7 +1501,7 @@ function loadReelPlayer(card, autoplay) {
       // Sound-on autoplay blocked (paused poster): reload muted so it
       // still auto-plays, and show the Sound pill. Never click-to-play
       // when muted autoplay is possible.
-      if (!reelsEffectiveMuted() && ["yt", "vm"].includes(reelPlayerKind(embedUrl))) {
+      if (!reelsEffectiveMuted() && ["pt", "arc"].includes(reelPlayerKind(embedUrl))) {
         delete card.dataset.playing;
         setTimeout(() => {
           if (card.classList.contains("active") && !document.hidden && !card.dataset.playing) {
@@ -1558,7 +1533,7 @@ function unloadReelPlayer(card) {
   if (spinner) spinner.hidden = true;
 }
 // One video, one sound — guaranteed by destruction, not by pause commands
-// (which can be lost before a player is ready, and FB/IG/TikTok have none).
+// (which can be lost before a player is ready).
 // Every non-active reel's player is fully unloaded before the next starts.
 function stopAllReels(except = null) {
   clearTimeout(reelsPreloadTimer);
@@ -1570,7 +1545,7 @@ function postToPlayer(card, msg) {
   const f = card.querySelector("iframe");
   if (f && f.contentWindow) f.contentWindow.postMessage(msg, "*");
 }
-// Player state reports (YouTube/Vimeo) confirm unmute actually took effect.
+// Player state reports (when an embed sends them) confirm playback.
 window.addEventListener("message", (e) => {
   let d = e.data;
   try { if (typeof d === "string") d = JSON.parse(d); } catch { return; }
@@ -1585,18 +1560,8 @@ window.addEventListener("message", (e) => {
   if (d.event === "volumechange" && d.data && d.data.volume > 0) active.dataset.soundConfirmed = "1";
 });
 function sendPlayCommands(card) {
-  const kind = reelPlayerKind(card.dataset.embed);
-  const muted = reelsEffectiveMuted();
-  if (kind === "yt") {
-    postToPlayer(card, JSON.stringify({ event: "command", func: "setPlaybackQualityRange", args: ["hd1080", "hd1080"] }));
-    postToPlayer(card, JSON.stringify({ event: "command", func: "setPlaybackQuality", args: ["hd1080"] }));
-    postToPlayer(card, JSON.stringify({ event: "command", func: muted ? "mute" : "unMute", args: [] }));
-    if (!muted) postToPlayer(card, JSON.stringify({ event: "command", func: "setVolume", args: [100] }));
-    postToPlayer(card, JSON.stringify({ event: "command", func: "playVideo", args: [] }));
-  } else if (kind === "vm") {
-    postToPlayer(card, JSON.stringify({ method: "setVolume", value: muted ? 0 : 1 }));
-    postToPlayer(card, JSON.stringify({ method: "play" }));
-  }
+  // Direct files are controlled natively in playReel(); PeerTube/Archive
+  // embeds autoplay from URL params (reelAutoplaySrc) — no JS API needed.
 }
 function playReel(card) {
   if (!card.classList.contains("active") || document.hidden) return;
@@ -1618,10 +1583,9 @@ function playReel(card) {
   }, ms));
 }
 function pauseReel(card) {
-  // Hard stop: unload the player entirely. A pause postMessage can be lost
-  // (player not ready yet) and FB/IG/TikTok have no pause API at all — the
-  // only way to guarantee the previous sound is gone before the next reel
-  // starts is to destroy its iframe/video element.
+  // Hard stop: unload the player entirely — the only way to guarantee
+  // the previous sound is gone before the next reel starts is to
+  // destroy its iframe/video element.
   unloadReelPlayer(card);
 }
 function syncReelSoundUI() {
@@ -1632,11 +1596,11 @@ function syncReelSoundUI() {
     const pill = card.querySelector("[data-reel-sound-pill]");
     if (pill) pill.hidden = !show;
     const tap = card.querySelector("[data-reel-tap]");
-    // Tap layer only for players we control (yt/vm/direct). FB/IG/TikTok
-    // have no autoplay/sound API: a tap must reach their player directly
-    // (that tap plays with sound), so never cover them.
+    // Tap layer only for players we control (direct file, or embed we
+    // can reload with sound-on params). Unknown embeds stay uncovered
+    // so a tap reaches their player directly.
     const controllable = card.dataset.kind === "video" ||
-      ["yt", "vm"].includes(reelPlayerKind(card.dataset.embed));
+      ["pt", "arc"].includes(reelPlayerKind(card.dataset.embed));
     if (tap) tap.hidden = !(controllable && card.classList.contains("active") &&
       (reelsEffectiveMuted() || card.classList.contains("blocked")));
   });
@@ -1645,22 +1609,11 @@ function applyReelSound(card) {
   const v = card.querySelector("video");
   if (v) { playReel(card); return; }
   const kind = reelPlayerKind(card.dataset.embed);
-  if (kind === "yt" || kind === "vm") {
-    delete card.dataset.soundConfirmed;
-    sendPlayCommands(card);
-    if (!reelsEffectiveMuted()) setTimeout(() => {
-      // No confirmation the unmute landed -> reload with sound-on params.
-      if (card.classList.contains("active") && !card.dataset.soundConfirmed) reloadReelIframe(card);
-    }, 600);
-  } else if (["pt", "arc"].includes(kind) && card.querySelector("iframe")) {
+  if (["pt", "arc"].includes(kind) && card.querySelector("iframe")) {
     // No sound API: reload the player with the new muted param so the
-    // sound tap actually unmutes (restarts that reel, like FB unmute).
+    // sound tap actually unmutes (restarts that reel).
     reloadReelIframe(card);
   } else if (card.querySelector("iframe")) {
-    // Facebook/Instagram/TikTok: no sound/autoplay API and reload would
-    // restart muted. Just clear our overlays; the next tap reaches the
-    // player itself and plays with sound. If currently paused with
-    // autoplay params already set, leave the player untouched.
     syncReelSoundUI();
   }
 }
@@ -2138,14 +2091,14 @@ function openAddReel() {
     <div class="fb-sheet add-reel-sheet">
       <div class="sheet-grab" aria-hidden="true"></div>
       <div class="sheet-head"><span class="sheet-ic grad">${icon("play")}</span>
-        <div><h3>Add reels</h3><p>Just paste a video link — creator and caption are detected automatically.</p></div>
+        <div><h3>Add reels</h3><p>Paste a direct MP4/WebM file link, a PeerTube link, or an Archive link.</p></div>
         <button type="button" class="iconbtn sheet-close" aria-label="Close">${icon("x")}</button></div>
       <div class="seg add-reel-seg" style="--seg-n:2;--seg-i:0" role="tablist" aria-label="Add mode">
         <button type="button" class="active" data-reel-mode="single" role="tab" aria-selected="true">Single</button>
         <button type="button" data-reel-mode="bulk" role="tab" aria-selected="false">Bulk add</button>
       </div>
       <div class="reel-repair">
-        <button type="button" class="btn gray" id="reel-repair-btn">${icon("check")} Fix old video links</button>
+        <button type="button" class="btn gray" id="reel-repair-btn">${icon("check")} Refresh reels library</button>
         <div id="reel-repair-result" class="bulk-result" hidden></div>
       </div>
       <form id="add-reel-form" novalidate>
@@ -2170,7 +2123,7 @@ function openAddReel() {
         <label class="flabel" for="bulk-links">Video links <span class="field-count" id="bulk-count">one per line, up to 200</span></label>
         <textarea class="field bulk-links" id="bulk-links" rows="7" autocomplete="off" spellcheck="false"
           placeholder="Paste one video link per line (up to 200)&#10;https://…&#10;https://…"></textarea>
-        <p class="bulk-note">Just paste links — creator and caption are auto-detected for each one.
+        <p class="bulk-note">Paste direct MP4/WebM, PeerTube, or Archive links — creator and caption are auto-detected where possible.
           Optional override per line: <code>link | creator name | caption</code></p>
         <label class="flabel" for="bulk-creator">Creator override <span class="field-count">optional, for all links</span></label>
         <input class="field" id="bulk-creator" maxlength="80" placeholder="Who made these videos?" autocomplete="off">
@@ -2203,21 +2156,20 @@ function openAddReel() {
   });
   bd.querySelector("#reel-repair-btn").onclick = async (e) => {
     const btn = e.currentTarget;
-    const done = setBusy(btn, "Fixing old links…"); if (!done) return;
+    const done = setBusy(btn, "Refreshing library…"); if (!done) return;
     const box = bd.querySelector("#reel-repair-result");
     box.hidden = false;
-    box.innerHTML = `<p class="bulk-note">Checking old reels and fixing their video links…</p>`;
+    box.innerHTML = `<p class="bulk-note">Refreshing the direct reels library…</p>`;
     try {
       const d = await postJson("/api/reels/repair", {});
       box.innerHTML = `
         <div class="bulk-summary">
-          <span class="bulk-stat"><b>${d.checked}</b> checked</span>
-          <span class="bulk-stat ok"><b>${d.fixed}</b> fixed</span>
-          <span class="bulk-stat ${d.failed ? "bad" : ""}"><b>${d.failed}</b> could not fix</span>
-        </div>
-        ${d.failed ? `<p class="bulk-note">Some links could not be opened automatically. Re-add those videos with their direct video link.</p>` : ""}`;
-      if (d.fixed) {
-        toast(`${d.fixed} reel${d.fixed === 1 ? "" : "s"} fixed ✓`);
+          <span class="bulk-stat"><b>${d.removed}</b> old removed</span>
+          <span class="bulk-stat ok"><b>${d.catalog}</b> direct catalog</span>
+          <span class="bulk-stat"><b>${d.total}</b> total reels</span>
+        </div>`;
+      if (d.removed) {
+        toast("Reels library refreshed ✓");
         if (location.hash.startsWith("#/reels")) route(true);
       }
     } catch (err) {
@@ -2332,7 +2284,7 @@ function homePosterImg(r, cls) {
   const poster = reelPosterUrl(r.embedUrl);
   const hue = hueOf({ displayName: r.creatorName });
   return `<span class="${cls}" style="background:linear-gradient(160deg,hsl(${hue},62%,42%),hsl(${(hue + 70) % 360},68%,30%))">
-    ${poster ? `<img src="${esc(poster)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src=this.src.replace('maxresdefault','hqdefault')}else this.remove()">` : `<span class="home-reel-initial" aria-hidden="true">${esc((r.caption || r.creatorName || "?").trim()[0] || "?").toUpperCase()}</span>`}
+    ${poster ? `<img src="${esc(poster)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : `<span class="home-reel-initial" aria-hidden="true">${esc((r.caption || r.creatorName || "?").trim()[0] || "?").toUpperCase()}</span>`}
   </span>`;
 }
 function profileVideoCard(r) {
@@ -2401,16 +2353,9 @@ function homeInlineCard(r) {
 function homeMutedSrc(r) {
   const url = new URL(r.embedUrl);
   const kind = reelPlayerKind(r.embedUrl);
-  if (kind === "yt") {
-    url.searchParams.set("autoplay", "1"); url.searchParams.set("mute", "1");
-    url.searchParams.set("playsinline", "1"); url.searchParams.set("enablejsapi", "1");
-    url.searchParams.set("vq", "hd1080"); url.searchParams.set("origin", location.origin);
-    const vid = url.pathname.split("/").filter(Boolean).pop();
-    if (vid) { url.searchParams.set("loop", "1"); url.searchParams.set("playlist", vid); }
-  } else if (kind === "vm") {
-    url.searchParams.set("autoplay", "1"); url.searchParams.set("muted", "1"); url.searchParams.set("loop", "1");
-  } else if (kind === "pt") {
-    url.searchParams.set("autoplay", "1"); url.searchParams.set("muted", "1");
+  if (kind === "pt" || kind === "arc") {
+    url.searchParams.set("autoplay", "1");
+    url.searchParams.set("muted", "1");
   }
   return url.href;
 }
@@ -2433,7 +2378,7 @@ function activateHomeReel(card) {
   const kind = reelPlayerKind(card.dataset.embed);
   // Only players we can guarantee muted autoplay inline; others keep the
   // poster + tap-to-open-Reels (their tap plays with sound there).
-  if (card.dataset.kind !== "video" && !["yt", "vm", "pt"].includes(kind)) return;
+  if (card.dataset.kind !== "video" && !["pt", "arc"].includes(kind)) return;
   stopHomeReels(card);
   const box = card.querySelector(".home-video-player");
   if (!box.firstElementChild) {
@@ -2685,7 +2630,7 @@ async function playStoryMusic(music, { loop = false } = {}) {
   if (token !== storyAudioToken) return false;
   // Shesh chesta: proxy cache-bust (purano cached 401/error atke thakle)
   if (String(src).startsWith("/api/story-audio/"))
-    return attempt(src + (src.includes("?") ? "&" : "?") + "v=109");
+    return attempt(src + (src.includes("?") ? "&" : "?") + "v=110");
   return false;
 }
 function stopStoryMedia() {

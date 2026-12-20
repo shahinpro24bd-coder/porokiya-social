@@ -180,57 +180,62 @@ r = await call("GET", "/api/messages/conversations", { cookie: rinaCookie });
 check("conversations list", r.data.conversations.some((c) => c.user.username === "shahin"));
 
 
-// --- reels: external embeds, creator credit, zero storage, unlimited ---
+// --- reels v110: direct/PeerTube/Archive only, branded player nai ---
 r = await call("GET", "/api/reels");
-check("reels list open for everyone (guest)", r.status === 200 && Array.isArray(r.data.reels));
-r = await call("POST", "/api/reels", { cookie: rinaCookie, body: { url: "https://youtu.be/dQw4w9WgXcQ", creatorName: "X", creatorProfileUrl: "https://example.com/x" } });
+check("reels list open for everyone (guest) + direct catalog seeded", r.status === 200 &&
+  Array.isArray(r.data.reels) && r.data.total === 53 && r.data.reels.length === 20 &&
+  r.data.reels.every((x) => x.kind === "video" && /\.(mp4|webm)$/i.test(x.embedUrl) &&
+    !/youtube|youtu\.be|facebook|instagram|tiktok|vimeo/i.test(x.embedUrl)),
+  JSON.stringify({ total: r.data.total, first: r.data.reels[0] }));
+r = await call("POST", "/api/reels", { cookie: rinaCookie, body: { url: "https://cdn.example.com/member.mp4", creatorName: "X", creatorProfileUrl: "https://example.com/x" } });
 check("non-admin cannot add reel", r.status === 403);
-r = await call("POST", "/api/reels/preview", { cookie: rinaCookie, body: { url: "https://youtu.be/dQw4w9WgXcQ" } });
+r = await call("POST", "/api/reels/preview", { cookie: rinaCookie, body: { url: "https://cdn.example.com/member.mp4" } });
 check("non-admin cannot preview reel", r.status === 403);
 const reelBody = (url) => ({ url, creatorName: "Creator One", creatorProfileUrl: "https://example.com/@creatorone", caption: "nice" });
-r = await call("POST", "/api/reels", { cookie: shahinCookie, body: reelBody("https://www.youtube.com/shorts/dQw4w9WgXcQ") });
-check("youtube shorts normalized to nocookie embed + branding params", r.status === 201 &&
-  r.data.reel.embedUrl.startsWith("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ") &&
-  r.data.reel.embedUrl.includes("modestbranding=1") && r.data.reel.embedUrl.includes("rel=0"), JSON.stringify(r.data));
-check("provider never sent to client", !("provider" in r.data.reel) && r.data.reel.kind === "embed");
+r = await call("POST", "/api/reels", { cookie: shahinCookie, body: reelBody("https://cdn.example.com/direct-one.mp4") });
+check("direct mp4 added as native video (no player branding)", r.status === 201 &&
+  r.data.reel.embedUrl === "https://cdn.example.com/direct-one.mp4" && r.data.reel.kind === "video",
+  JSON.stringify(r.data));
+check("provider never sent to client", !("provider" in r.data.reel));
 check("creator credit plain, profile URL client-e na", r.data.reel.creatorName === "Creator One" && !("creatorProfileUrl" in r.data.reel));
 const reel1 = r.data.reel.id;
-r = await call("POST", "/api/reels/preview", { cookie: shahinCookie, body: { url: "https://vimeo.com/123456789" } });
-check("vimeo preview embed hides title/byline/portrait", r.status === 200 &&
-  r.data.embedUrl.startsWith("https://player.vimeo.com/video/123456789") &&
-  r.data.embedUrl.includes("title=0") && r.data.embedUrl.includes("byline=0") && r.data.embedUrl.includes("portrait=0"), JSON.stringify(r.data));
-for (const [name, url, expect] of [
-  ["instagram reel", "https://www.instagram.com/reel/ABC123xyz_/", "https://www.instagram.com/reel/ABC123xyz_/embed/"],
-  ["facebook reel", "https://www.facebook.com/reel/1234567890", "https://www.facebook.com/plugins/video.php?href="],
-  ["tiktok video", "https://www.tiktok.com/@creator/video/7234567890123456789", "https://www.tiktok.com/embed/v2/7234567890123456789"],
-  ["direct mp4", "https://cdn.example.com/clip.mp4", "https://cdn.example.com/clip.mp4"],
+for (const [name, url, expect, kind] of [
+  ["peertube /w/", "https://peertube.example.org/w/abc123XYZ_9", "https://peertube.example.org/videos/embed/abc123XYZ_9", "embed"],
+  ["archive details", "https://archive.org/details/funny-cat-video", "https://archive.org/embed/funny-cat-video", "embed"],
+  ["direct webm", "https://cdn.example.com/clip.webm", "https://cdn.example.com/clip.webm", "video"],
 ]) {
   r = await call("POST", "/api/reels/preview", { cookie: shahinCookie, body: { url } });
-  check(`normalize ${name}`, r.status === 200 && r.data.embedUrl.startsWith(expect), JSON.stringify(r.data));
+  check(`normalize ${name}`, r.status === 200 && r.data.embedUrl === expect && r.data.kind === kind, JSON.stringify(r.data));
 }
 for (const [name, url] of [
+  ["youtube shorts", "https://www.youtube.com/shorts/dQw4w9WgXcQ"],
+  ["youtube watch", "https://youtu.be/dQw4w9WgXcQ"],
+  ["vimeo", "https://vimeo.com/123456789"],
+  ["instagram reel", "https://www.instagram.com/reel/ABC123xyz_/"],
+  ["facebook reel", "https://www.facebook.com/reel/1234567890"],
+  ["facebook share", "https://www.facebook.com/share/v/abc123/"],
+  ["fb.watch", "https://fb.watch/xyz789/"],
+  ["tiktok video", "https://www.tiktok.com/@creator/video/7234567890123456789"],
   ["unknown host", "https://evil.example.com/watch?v=dQw4w9WgXcQ"],
-  ["http not https", "http://youtu.be/dQw4w9WgXcQ"],
-  ["short link without id", "https://vm.tiktok.com/ABC123/"],
+  ["http not https", "http://cdn.example.com/clip.mp4"],
   ["localhost file", "https://localhost/clip.mp4"],
-  ["not a video page", "https://www.youtube.com/@somechannel"],
 ]) {
   r = await call("POST", "/api/reels", { cookie: shahinCookie, body: reelBody(url) });
-  check(`reject ${name}`, r.status === 400, JSON.stringify(r.data));
+  check(`reject branded/unsupported ${name}`, r.status === 400, JSON.stringify(r.data));
 }
-// link-only add: no creator/caption given, detection offline -> fallback credit, still posts
-r = await call("POST", "/api/reels", { cookie: shahinCookie, body: { url: "https://youtu.be/dQw4w9WgXcQ" } });
-check("link-only reel posts with fallback credit", r.status === 201 && !!r.data.reel.creatorName &&
-  !("creatorProfileUrl" in r.data.reel), JSON.stringify(r.data));
-// oEmbed auto-detect: mocked official endpoint returns title/author
+// link-only direct add: caption filename theke, fallback credit, still posts
+r = await call("POST", "/api/reels", { cookie: shahinCookie, body: { url: "https://cdn.example.com/link-only-moment.mp4" } });
+check("link-only direct reel posts with fallback credit", r.status === 201 && !!r.data.reel.creatorName &&
+  r.data.reel.caption === "link only moment" && !("creatorProfileUrl" in r.data.reel), JSON.stringify(r.data));
+// PeerTube oEmbed auto-detect: mocked official endpoint returns title/author
 env.__fetch = async (url) => String(url).includes("oembed")
   ? { ok: true, json: async () => ({ title: "Auto Caption Title", author_name: "Auto Creator",
-      author_url: "https://example.com/@autocreator", thumbnail_url: "https://i.ytimg.com/vi/x/hqdefault.jpg" }) }
+      author_url: "https://example.com/@autocreator", thumbnail_url: "https://example.com/thumb.jpg" }) }
   : { ok: false };
-r = await call("POST", "/api/reels/preview", { cookie: shahinCookie, body: { url: "https://youtu.be/autoDetect1" } });
+r = await call("POST", "/api/reels/preview", { cookie: shahinCookie, body: { url: "https://peertube.example.org/w/autoDetect1" } });
 check("preview auto-detects creator + caption", r.status === 200 && r.data.creatorName === "Auto Creator" &&
   r.data.caption === "Auto Caption Title" && !!r.data.thumbnailUrl, JSON.stringify(r.data));
-r = await call("POST", "/api/reels", { cookie: shahinCookie, body: { url: "https://youtu.be/autoDetect1" } });
+r = await call("POST", "/api/reels", { cookie: shahinCookie, body: { url: "https://peertube.example.org/w/autoDetect1" } });
 check("link-only add stores detected credit + caption", r.status === 201 &&
   r.data.reel.creatorName === "Auto Creator" && r.data.reel.caption === "Auto Caption Title", JSON.stringify(r.data));
 env.__fetch = async () => { throw new Error("offline in tests"); };
@@ -242,7 +247,7 @@ r = await call("POST", `/api/reels/${reel1}/comments`, { cookie: rinaCookie, bod
 check("reel comment", r.status === 201 && r.data.comment.author.username === "rina");
 r = await call("DELETE", `/api/reels/${reel1}`, { cookie: rinaCookie });
 check("non-admin cannot delete reel", r.status === 403);
-// unlimited: add 25 more, paginate 20 + rest, no count cap
+// unlimited: add 25 more, paginate, no count cap
 let added = 0;
 for (let i = 0; i < 25; i++) {
   r = await call("POST", "/api/reels", { cookie: shahinCookie, body: reelBody(`https://cdn.example.com/clip${i}.mp4`) });
@@ -253,12 +258,12 @@ r = await call("GET", "/api/reels?limit=20", { cookie: rinaCookie });
 check("reels page 1 = 20 with cursor", r.status === 200 && r.data.reels.length === 20 && !!r.data.nextCursor, JSON.stringify({ n: r.data.reels?.length, c: !!r.data.nextCursor }));
 const page1Ids = new Set(r.data.reels.map((x) => x.id));
 r = await call("GET", `/api/reels?limit=20&cursor=${encodeURIComponent(r.data.nextCursor)}`, { cookie: rinaCookie });
-check("reels page 2 = rest, no overlap", r.status === 200 && r.data.reels.length === 8 &&
+check("reels page 2 = 20, no overlap", r.status === 200 && r.data.reels.length === 20 &&
   r.data.reels.every((x) => !page1Ids.has(x.id)), JSON.stringify({ n: r.data.reels?.length }));
 r = await call("DELETE", `/api/reels/${reel1}`, { cookie: shahinCookie });
 check("admin can delete reel", r.status === 200);
-// --- bulk reel import (admin paste, duplicates skipped, zero storage) ---
-r = await call("POST", "/api/reels/bulk", { cookie: rinaCookie, body: { items: [reelBody("https://youtu.be/bulkVideo01")] } });
+// --- bulk reel import (direct/PeerTube/Archive only, duplicates skipped) ---
+r = await call("POST", "/api/reels/bulk", { cookie: rinaCookie, body: { items: [reelBody("https://cdn.example.com/bulk-one.mp4")] } });
 check("non-admin cannot bulk add reels", r.status === 403);
 r = await call("POST", "/api/reels/bulk", { cookie: shahinCookie, body: { items: [] } });
 check("bulk add rejects empty list", r.status === 400);
@@ -266,93 +271,56 @@ r = await call("POST", "/api/reels/bulk", { cookie: shahinCookie, body: { items:
   Array.from({ length: 201 }, (_, i) => reelBody(`https://cdn.example.com/over${i}.mp4`)) } });
 check("bulk add rejects over 200 cap", r.status === 400 && /200/.test(r.data.error), JSON.stringify(r.data));
 r = await call("POST", "/api/reels/bulk", { cookie: shahinCookie, body: { items: [
-  reelBody("https://www.youtube.com/shorts/bulkVideo01"),                       // valid, new
-  { url: "https://vimeo.com/987654321", creatorName: "Creator Two",
-    creatorProfileUrl: "https://example.com/@creatortwo", caption: "mixed" }, // valid, mixed creator
-  reelBody("https://youtu.be/bulkVideo01"),                                      // duplicate in batch
+  reelBody("https://cdn.example.com/bulk-one.mp4"),                              // valid, new
+  { url: "https://peertube.example.org/w/bulkPeer123", creatorName: "Creator Two",
+    creatorProfileUrl: "https://example.com/@creatortwo", caption: "mixed" },   // valid, mixed creator
+  reelBody("https://cdn.example.com/bulk-one.mp4"),                              // duplicate in batch
   reelBody("https://cdn.example.com/clip0.mp4"),                                 // duplicate already stored
   reelBody("https://example.com/not-a-video"),                                   // unsupported link
-  { url: "https://youtu.be/noCreator01" }, // link-only, auto-detected fallback
+  reelBody("https://youtu.be/bulkVideo01"),                                      // branded, rejected
+  { url: "https://cdn.example.com/bulk-link-only.mp4" },                         // link-only fallback
 ] } });
-check("bulk add: added/skipped/failed summary (link-only auto-adds)", r.status === 201 && r.data.added === 3 &&
-  r.data.skippedDuplicates === 2 && r.data.failed.length === 1, JSON.stringify(r.data));
+check("bulk add: added/skipped/failed summary (branded rejected)", r.status === 201 && r.data.added === 3 &&
+  r.data.skippedDuplicates === 2 && r.data.failed.length === 2, JSON.stringify(r.data));
 check("bulk failures list url + reason", r.data.failed.every((f) => f.url && f.error), JSON.stringify(r.data.failed));
 check("bulk response has no provider labels", !JSON.stringify(r.data).includes("provider"));
-r = await call("POST", "/api/reels/bulk", { cookie: shahinCookie, body: { items: [reelBody("https://youtu.be/bulkVideo01")] } });
+r = await call("POST", "/api/reels/bulk", { cookie: shahinCookie, body: { items: [reelBody("https://cdn.example.com/bulk-one.mp4")] } });
 check("re-adding same reel is skipped, not duplicated", r.status === 200 && r.data.added === 0 && r.data.skippedDuplicates === 1);
 r = await call("GET", "/api/reels?limit=20", { cookie: rinaCookie });
 check("pagination still works after bulk (page 1)", r.status === 200 && r.data.reels.length === 20 && !!r.data.nextCursor);
 check("bulk reels carry creator credit", r.data.reels.some((x) => x.creatorName === "Creator Two" && x.caption === "mixed"));
 r = await call("GET", `/api/reels?limit=20&cursor=${encodeURIComponent(r.data.nextCursor)}`, { cookie: rinaCookie });
-check("pagination still works after bulk (page 2 = 10)", r.status === 200 && r.data.reels.length === 10,
+check("pagination still works after bulk (page 2 = 20)", r.status === 200 && r.data.reels.length === 20,
   JSON.stringify({ n: r.data.reels?.length }));
-// --- FB share links: resolve to canonical before storing + repair old rows ---
-// Mocked redirect resolution: share/fb.watch hops land on canonical pages,
-// canonical pages serve og meta; "broken" share links never resolve.
-env.__fetch = async (url) => {
-  const s = String(url);
-  const page = (finalUrl, title) => ({ ok: true, url: finalUrl,
-    text: async () => `<meta property="og:title" content="${title}">` });
-  if (s.includes("/share/v/abc123")) return page("https://www.facebook.com/reel/1234567890123/?mibextid=x", "Share Caption");
-  if (s.includes("/share/r/bulk999")) return page("https://www.facebook.com/somepage/videos/555000111222/", "Bulk Share Caption");
-  if (s.includes("/share/v/repair1")) return page("https://www.facebook.com/reel/777000111222/", "Repaired Caption");
-  if (s.includes("fb.watch/xyz789")) return page("https://www.facebook.com/watch/?v=987654321098&ref=share", "Watch Caption");
-  if (s.includes("fb.watch/repair2")) return page("https://www.facebook.com/otherpage/videos/888000111222/", "Repaired Watch");
-  if (s.includes("/share/")) return { ok: true, url: "https://www.facebook.com/login/?next=%2Fshare%2Fv%2Fbroken",
-    text: async () => "<html>login wall</html>" };
-  if (s.includes("facebook.com/reel/1234567890123")) return page(s, "Share Caption");
-  if (s.includes("facebook.com/reel/777000111222")) return page(s, "Repaired Caption");
-  if (s.includes("facebook.com/watch")) return page(s, "Watch Caption");
-  if (s.includes("facebook.com/somepage/videos/")) return page(s, "Bulk Share Caption");
-  return { ok: false, url: s, text: async () => "" };
-};
-r = await call("POST", "/api/reels/preview", { cookie: shahinCookie, body: { url: "https://www.facebook.com/share/v/abc123/" } });
-check("share link preview resolves to canonical reel embed + auto caption", r.status === 200 &&
-  decodeURIComponent(r.data.embedUrl).includes("href=https://www.facebook.com/reel/1234567890123") &&
-  !r.data.embedUrl.includes("share") && r.data.caption === "Share Caption", JSON.stringify(r.data));
-r = await call("POST", "/api/reels", { cookie: shahinCookie, body: { url: "https://fb.watch/xyz789/" } });
-check("fb.watch add stores canonical watch embed, never the share link", r.status === 201 &&
-  decodeURIComponent(r.data.reel.embedUrl).includes("href=https://www.facebook.com/watch?v=987654321098") &&
-  !r.data.reel.embedUrl.includes("fb.watch"), JSON.stringify(r.data));
-r = await call("POST", "/api/reels/preview", { cookie: shahinCookie, body: { url: "https://www.facebook.com/share/r/broken1/" } });
-check("unresolvable share link rejected with direct-link guidance", r.status === 400 &&
-  /direct video link/i.test(r.data.error), JSON.stringify(r.data));
-r = await call("POST", "/api/reels/bulk", { cookie: shahinCookie, body: { items: [
-  { url: "https://www.facebook.com/share/r/bulk999/" },
-  { url: "https://www.facebook.com/share/v/broken2/" },
-] } });
-check("bulk share links: resolved added, unresolvable failed with reason", r.status === 201 &&
-  r.data.added === 1 && r.data.failed.length === 1 && /direct video link/i.test(r.data.failed[0].error),
-  JSON.stringify(r.data));
-// repair: seed pre-fix rows exactly as production stored them
-const fbEmbed = (href) => `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(href)}&show_text=false`;
-const seedReel = (id, embedUrl, caption = "") =>
+// --- v110 cleanup: purano branded row thakleo list/total/detail-e ashbe na,
+// refresh (repair) segulo delete kore, direct upload untouched thake ---
+const seedReel = (id, embedUrl, provider, caption = "") =>
   DB.prepare("INSERT INTO reels(id,embed_url,provider,creator_name,creator_profile_url,creator_avatar_url,caption,created_by,created_at) VALUES(?,?,?,?,?,NULL,?,?,?)")
-    .bind(id, embedUrl, "facebook", "Creator", "https://example.com/@creator", caption, shahinId, Date.now()).run();
-await seedReel("old-share-1", fbEmbed("https://www.facebook.com/share/v/repair1/"));
-await seedReel("old-share-2", fbEmbed("https://fb.watch/repair2/"), "keep me");
-await seedReel("old-share-3", fbEmbed("https://www.facebook.com/share/v/broken3/"));
-await seedReel("old-canon-1", fbEmbed("https://www.facebook.com/reel/1234567890123"), "already fine");
+    .bind(id, embedUrl, provider, "Creator", "https://example.com/@creator", caption, shahinId, Date.now()).run();
+await seedReel("old-yt-1", "https://www.youtube-nocookie.com/embed/abc123XYZ_9?rel=0", "youtube");
+await seedReel("old-fb-1", "https://www.facebook.com/plugins/video.php?href=x", "facebook");
+await seedReel("old-ig-1", "https://www.instagram.com/reel/ABC123xyz_/embed/", "instagram");
+await seedReel("old-tt-1", "https://www.tiktok.com/embed/v2/7234567890123456789", "tiktok");
+await seedReel("old-vm-1", "https://player.vimeo.com/video/123456789", "vimeo");
+await seedReel("keep-direct-1", "https://cdn.example.com/keep-me.mp4", "direct", "keep me");
+r = await call("GET", "/api/reels?limit=50&seed=branded-check", { cookie: rinaCookie });
+check("branded rows hidden from list + total", r.status === 200 && r.data.total === 84 &&
+  r.data.reels.every((x) => !/youtube|youtu\.be|facebook|instagram|tiktok|vimeo/i.test(x.embedUrl)),
+  JSON.stringify({ total: r.data.total }));
+r = await call("POST", "/api/reels/old-yt-1/like", { cookie: rinaCookie, body: {} });
+check("branded reel detail action 404", r.status === 404, JSON.stringify(r.data));
 r = await call("POST", "/api/reels/repair", { cookie: rinaCookie, body: {} });
-check("non-admin cannot repair reels", r.status === 403);
+check("non-admin cannot refresh reels library", r.status === 403);
 r = await call("POST", "/api/reels/repair", { cookie: shahinCookie, body: {} });
-check("repair fixes share rows, honest failed count", r.status === 200 &&
-  r.data.checked === 3 && r.data.fixed === 2 && r.data.failed === 1, JSON.stringify(r.data));
-const repaired1 = sqlite.prepare("SELECT embed_url, caption FROM reels WHERE id='old-share-1'").get();
-const repaired2 = sqlite.prepare("SELECT embed_url, caption FROM reels WHERE id='old-share-2'").get();
-const untouched = sqlite.prepare("SELECT embed_url, caption FROM reels WHERE id='old-canon-1'").get();
-check("repair rewrites embed to canonical + fills empty caption",
-  decodeURIComponent(repaired1.embed_url).includes("href=https://www.facebook.com/reel/777000111222") &&
-  repaired1.caption === "Repaired Caption", JSON.stringify(repaired1));
-check("repair keeps admin caption, canonicalizes fb.watch row",
-  decodeURIComponent(repaired2.embed_url).includes("href=https://www.facebook.com/otherpage/videos/888000111222") &&
-  repaired2.caption === "keep me", JSON.stringify(repaired2));
-check("repair never touches already-canonical rows",
-  untouched.embed_url === fbEmbed("https://www.facebook.com/reel/1234567890123") && untouched.caption === "already fine");
+check("refresh deletes branded rows, catalog + total honest", r.status === 200 &&
+  r.data.removed === 5 && r.data.catalog === 53 && r.data.total === 84, JSON.stringify(r.data));
+const brandedLeft = sqlite.prepare("SELECT COUNT(*) AS n FROM reels WHERE provider IN ('youtube','facebook','instagram','tiktok','vimeo')").get();
+const keptDirect = sqlite.prepare("SELECT embed_url, caption FROM reels WHERE id='keep-direct-1'").get();
+check("branded rows gone from DB, direct upload untouched",
+  brandedLeft.n === 0 && keptDirect.embed_url === "https://cdn.example.com/keep-me.mp4" && keptDirect.caption === "keep me");
 r = await call("POST", "/api/reels/repair", { cookie: shahinCookie, body: {} });
-check("repair is idempotent (only unfixable row rechecked)", r.status === 200 &&
-  r.data.checked === 1 && r.data.fixed === 0 && r.data.failed === 1, JSON.stringify(r.data));
-env.__fetch = async () => { throw new Error("offline in tests"); };
+check("refresh idempotent (removed 0 second time)", r.status === 200 &&
+  r.data.removed === 0 && r.data.catalog === 53 && r.data.total === 84, JSON.stringify(r.data));
 
 // portrait centering + stale preview regression guards (CSS/JS specificity)
 const cssText = readFileSync(root + "public/styles.css", "utf8");
@@ -362,15 +330,17 @@ check("portrait photo centered, caps removed, hidden preview really hidden",
   cssText.includes(".post-photo-wrap[hidden]{display:none"));
 check("composer clears stale preview state", appJsText.includes("clearPhoto(); // never restore a stale preview") &&
   appJsText.includes('preview.removeAttribute("src")'));
-check("reels full-screen stage + instant poster facade + delayed preload",
+check("reels full-screen stage + direct poster facade + delayed preload, branded player code nai",
   cssText.includes(".reels-screen{position:fixed;inset:0") &&
   cssText.includes("height:100dvh") && cssText.includes("content-visibility:auto") &&
-  appJsText.includes("i.ytimg.com/vi/") && appJsText.includes("reelsPreloadTimer") &&
-  appJsText.includes('f.loading = autoplay ? "eager" : "lazy"'));
+  appJsText.includes("-thumb-360-0.jpg") && appJsText.includes("reelsPreloadTimer") &&
+  appJsText.includes('f.loading = autoplay ? "eager" : "lazy"') &&
+  !appJsText.includes("ytimg") && !appJsText.includes("youtube") &&
+  !appJsText.includes("vimeo") && !appJsText.includes("facebook.com/plugins"));
 check("reels UI has creator credit, no platform promotion labels",
   appJsText.includes("Original creator") && !appJsText.includes("View profile") &&
   !appJsText.includes('href="${esc(r.creatorProfileUrl)}"') &&
-  appJsText.includes("Fix old video links") && appJsText.includes("/api/reels/repair") &&
+  appJsText.includes("Refresh reels library") && appJsText.includes("/api/reels/repair") &&
   !/watch on (youtube|facebook|instagram|tiktok|vimeo)/i.test(appJsText));
 
 // --- admin guard ---
@@ -482,7 +452,7 @@ check("reels sound preference persists", appJs.includes('localStorage.getItem("d
   appJs.includes('localStorage.setItem("dnjbook-reels-muted"'));
 check("tap-for-sound pill present", appJs.includes("Sound chalaw") && appJs.includes("data-reel-sound-pill"));
 check("autoplay muted until first sound tap", appJs.includes("reelsSoundUnlocked") && appJs.includes("reelsEffectiveMuted"));
-check("youtube loop params", appJs.includes('"loop", "1"') && appJs.includes('"playlist", vid'));
+check("direct video loop native", appJs.includes("v.loop = true") && appJs.includes("v.playsInline = true"));
 check("unmute reload fallback", appJs.includes("soundConfirmed") && appJs.includes("reloadReelIframe"));
 check("visibility pause/resume", appJs.includes('addEventListener("visibilitychange"'));
 check("observer active threshold 0.6", appJs.includes("intersectionRatio >= 0.6"));
@@ -490,21 +460,24 @@ check("observer active threshold 0.6", appJs.includes("intersectionRatio >= 0.6"
 check("scroll destroys previous player before starting next",
   appJs.includes("stopAllReels(card)") &&
   appJs.indexOf("stopAllReels(card)") < appJs.indexOf("loadReelPlayer(card, true);\n  // Preload next"));
-check("non-active iframe src removed (FB/IG/TikTok fully unloaded)",
+check("non-active iframe src removed (embed fully unloaded)",
   appJs.includes('f.removeAttribute("src")') && appJs.includes("box.innerHTML = \"\""));
-check("no-API embeds never preloaded, preload stays muted+paused",
+check("unknown embeds never preloaded, pt/arc preload stays muted+paused",
   appJs.includes("reelPreloadSrc") && appJs.includes('url.searchParams.set("autoplay", "0")') &&
-  appJs.includes('!["yt", "vm"].includes(reelPlayerKind(embedUrl))) return'));
+  appJs.includes('url.searchParams.set("muted", "1")') &&
+  appJs.includes('!["pt", "arc"].includes(reelPlayerKind(embedUrl))) return'));
 check("hidden tab / pagehide / route-away stop all reel audio",
   appJs.includes("unloadReelPlayer(active)") &&
   appJs.includes('addEventListener("pagehide", () => stopAllReels())') &&
   appJs.includes("stopAllReels();\n  stopHomeReels();"));
 
-// --- reels autoplay params (per provider) ---
-check("FB autoplay=true documented param, no undocumented mute", appJs.includes('url.searchParams.set("autoplay", "true")') && appJs.includes('url.searchParams.delete("mute")') && appJs.includes('"allowfullscreen", "true"'));
-check("YT muted autoplay params", appJs.includes('url.searchParams.set("autoplay", "1"); url.searchParams.set("mute", muted ? "1" : "0")') && appJs.includes('"playsinline", "1"'));
+// --- reels autoplay params (direct + PeerTube/Archive) ---
+check("pt/arc muted autoplay params, branded params nai",
+  appJs.includes('url.searchParams.set("autoplay", "1")') &&
+  appJs.includes('url.searchParams.set("muted", muted ? "1" : "0")') &&
+  !appJs.includes("modestbranding") && !appJs.includes("enablejsapi"));
 check("iframe allow autoplay, web-share/clipboard na", appJs.includes("autoplay; encrypted-media") && !appJs.includes("web-share") && !appJs.includes("clipboard-write") && appJs.includes("f.allowFullscreen = true"));
-check("tap layer never covers FB/IG/TikTok player", appJs.includes("const controllable") && appJs.includes('["yt", "vm"].includes(reelPlayerKind(card.dataset.embed))'));
+check("tap layer controllable direct/pt/arc only", appJs.includes("const controllable") && appJs.includes('["pt", "arc"].includes(reelPlayerKind(card.dataset.embed))'));
 check("sound-on blocked falls back to muted autoplay in 1.2s", appJs.includes("reelsSoundUnlocked = false; // back to muted-first") && appJs.includes("}, 1200);"));
 check("direct video muted playsInline autoplay", appJs.includes("v.autoplay = !!autoplay") && appJs.includes("v.playsInline = true"));
 check("first activation muted (per-session unlock)", appJs.includes("let reelsMuted = true, reelsSoundUnlocked = false"));
@@ -569,15 +542,17 @@ check("home: no reels shelf section, inline pool shuffled limit 12",
   appJs.includes("insertInlineReels();"));
 check("home inline video post every 4 posts, muted-only, one at a time",
   appJs.includes("insertInlineReels") && appJs.includes("(homeInlineIdx + 1) * 4") &&
-  appJs.includes('url.searchParams.set("mute", "1")') && appJs.includes("stopHomeReels(card)") &&
+  appJs.includes('url.searchParams.set("muted", "1")') && appJs.includes("stopHomeReels(card)") &&
   appJs.includes("intersectionRatio >= 0.6"));
 check("creator credit is plain text everywhere, never a link",
   !appJs.includes("View profile") && !appJs.includes('href="${esc(r.creatorProfileUrl)}"') &&
   appJs.includes('<span class="reel-creator-main">'));
-check("quality: hd1080 request + maxres poster + preconnect",
-  appJs.includes('url.searchParams.set("vq", "hd1080")') &&
-  appJs.includes("setPlaybackQuality") && appJs.includes("maxresdefault.jpg") &&
-  appJs.includes("reelsPreloadTimer = setTimeout") );
+check("quality: direct 720 catalog + poster thumb + preload, branded quality hack nai", (() => {
+  const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
+  return srv.includes("-720.mp4") && srv.includes("hd_720_1280") &&
+    appJs.includes("-thumb-360-0.jpg") && appJs.includes("reelsPreloadTimer = setTimeout") &&
+    !appJs.includes("setPlaybackQuality") && !appJs.includes("maxresdefault");
+})());
 
 
 // --- guest videos: open for everyone, actions need login ---
@@ -590,7 +565,7 @@ check("guest view counts", r.status === 200 && typeof r.data.viewCount === "numb
 for (const [label, method, path, body] of [
   ["like", "POST", `/api/reels/${guestReelId}/like`, {}],
   ["comment", "POST", `/api/reels/${guestReelId}/comments`, { body: "hi" }],
-  ["add", "POST", "/api/reels", { url: "https://youtu.be/dQw4w9WgXcQ" }],
+  ["add", "POST", "/api/reels", { url: "https://cdn.example.com/guest.mp4" }],
   ["feed", "GET", "/api/feed", undefined],
 ]) {
   r = await call(method, path, body ? { body } : {});
@@ -786,8 +761,8 @@ check("cache: shell no-cache, versioned code immutable + SW v89/assets v89",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v109") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=109"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v110") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=110"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -2195,7 +2170,7 @@ check("v86 boot splash in index: logo/spinner/watchdog reload, never blank", (()
   const idx = readFileSync(root + "public/index.html", "utf8");
   return idx.includes('id="boot-splash"') && idx.includes("boot-spin") &&
     idx.includes("__dnjBootTimer") && idx.includes('id="boot-reload"') &&
-    idx.includes("styles.css?v=109") && idx.includes("config.js?v=109");
+    idx.includes("styles.css?v=110") && idx.includes("config.js?v=110");
 })());
 check("v86 api timeout + me retry + booted flag on first paint", (() => {
   return appJs.includes("AbortController") && appJs.includes("timeoutMs = 15000") &&
@@ -2209,8 +2184,8 @@ check("v86 guest reels: retry, error+Retry, No videos only on true empty", (() =
 })());
 check("v86 SW resilient install + navigation falls back to cached shell", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
-  return sw.includes("dnjbook-shell-v109") && sw.includes("Promise.allSettled") &&
-    sw.includes('caches.match("/index.html")') && sw.includes("/app.js?v=109");
+  return sw.includes("dnjbook-shell-v110") && sw.includes("Promise.allSettled") &&
+    sw.includes('caches.match("/index.html")') && sw.includes("/app.js?v=110");
 })());
 check("v86 server cold-start: parallel PRAGMA, marker stays 85 (no full reseed)", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
@@ -2230,7 +2205,7 @@ check("v87 SW photo+image runtime cache, shell v108", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
   return sw.includes("dnjbook-img-v90") && sw.includes('url.pathname.startsWith("/api/photo/")') &&
     sw.includes('e.request.destination === "image"') && sw.includes("trimImgCache") &&
-    sw.includes("/app.js?v=109") && sw.includes("/styles.css?v=109");
+    sw.includes("/app.js?v=110") && sw.includes("/styles.css?v=110");
 })());
 check("v87 cached feed instant paint + save", (() =>
   appJs.includes("dnjbook-feed-cache") && appJs.includes("cached.userId === me.id"))());
@@ -2245,7 +2220,7 @@ check("v87 lazy images + smaller avatar/photo on slow net", (() =>
 check("v87 preload + headers long-cache static", (() => {
   const idx = readFileSync(root + "public/index.html", "utf8");
   const hdrs = readFileSync(root + "public/_headers", "utf8");
-  return idx.includes('rel="preload" href="/app.js?v=109"') &&
+  return idx.includes('rel="preload" href="/app.js?v=110"') &&
     hdrs.includes("/icons/*") && hdrs.includes("max-age=604800");
 })());
 r = await call("GET", "/api/me?lite=1", { cookie: shahinCookie });
@@ -2298,8 +2273,8 @@ check("v88 daily posts: mundane FB style, motivational poster na",
   new Set(v88daily).size >= 15,
   JSON.stringify(v88daily.slice(0, 5)));
 check("v89 guards: SW/assets v105 + comment version v88 (no replace flood) + audit rule",
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v109") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=109") &&
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v110") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=110") &&
   readFileSync(root + "functions/_lib/app.js", "utf8").includes('AI_COMMENT_VERSION = "v88"') &&
   readFileSync(root + "README.md", "utf8").includes("Human audit (v88)"));
 
@@ -2348,21 +2323,21 @@ check("v89 budget reported in activity response",
 check("v91 force update: SW skipWaiting/claim/postMessage + version.json", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
   const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
-  return sw.includes("const VERSION = 109") && sw.includes("self.skipWaiting()") &&
+  return sw.includes("const VERSION = 110") && sw.includes("self.skipWaiting()") &&
     sw.includes("self.clients.claim()") && sw.includes('"dnjbook-update"') &&
     sw.includes('e.data.type === "SKIP_WAITING"') &&
-    sw.includes('cache: "reload"') && ver.version === 109;
+    sw.includes('cache: "reload"') && ver.version === 110;
 })());
 check("v91 force update: inline version check + cache-bust reload guard", (() => {
   const idx = readFileSync(root + "public/index.html", "utf8");
-  return idx.includes("window.__dnjVersion=109") &&
+  return idx.includes("window.__dnjVersion=110") &&
     idx.includes('fetch("/version.json?ts="') && idx.includes('cache:"no-store"') &&
     idx.includes("dnjbook-force-") && idx.includes('location.replace("/?v="') &&
     idx.includes('updateViaCache:"none"') &&
-    idx.indexOf("__dnjVersion") < idx.indexOf('<script src="/app.js?v=109">');
+    idx.indexOf("__dnjVersion") < idx.indexOf('<script src="/app.js?v=110">');
 })());
 check("v91 force update: app.js updateViaCache none + periodic version check", (() =>
-  appJs.includes("const APP_VERSION = 109") &&
+  appJs.includes("const APP_VERSION = 110") &&
   appJs.includes('register("/sw.js", { updateViaCache: "none" })') &&
   appJs.includes("updatefound") && appJs.includes('postMessage({ type: "SKIP_WAITING" })') &&
   appJs.includes("Number(d.version) > APP_VERSION"))());
@@ -2410,10 +2385,10 @@ check("v98 guards: SW/assets/version 104", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
   const idx = readFileSync(root + "public/index.html", "utf8");
   const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
-  return sw.includes("const VERSION = 109") && sw.includes("dnjbook-shell-v109") &&
-    sw.includes("/styles.css?v=109") && sw.includes("/app.js?v=109") &&
-    idx.includes("window.__dnjVersion=109") && idx.includes("styles.css?v=109") &&
-    appJs.includes("const APP_VERSION = 109") && ver.version === 109;
+  return sw.includes("const VERSION = 110") && sw.includes("dnjbook-shell-v110") &&
+    sw.includes("/styles.css?v=110") && sw.includes("/app.js?v=110") &&
+    idx.includes("window.__dnjVersion=110") && idx.includes("styles.css?v=110") &&
+    appJs.includes("const APP_VERSION = 110") && ver.version === 110;
 })());
 
 // --- v95: ager UI back (owner: "Ager Ui back an") ---
@@ -2517,14 +2492,14 @@ check("v98 profile premium scoped + SW/assets/version 104", (() => {
   const idx = readFileSync(root + "public/index.html", "utf8");
   const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
   return appJs.includes("profile-hero profile-premium") &&
-    appJs.includes("profile-premium-seg") && appJs.includes("const APP_VERSION = 109") &&
+    appJs.includes("profile-premium-seg") && appJs.includes("const APP_VERSION = 110") &&
     css.includes(".profile-premium .cover{height:296px") &&
     css.includes(".profile-premium .stat-row{grid-template-columns:repeat(5,1fr)") &&
     css.includes(".profile-premium .ai-badge-profile{font-size:10px") &&
     css.includes(".profile-premium-seg button.active{color:#fff}") &&
-    sw.includes("const VERSION = 109") && sw.includes("dnjbook-shell-v109") &&
-    sw.includes("/styles.css?v=109") && idx.includes("/app.js?v=109") &&
-    idx.includes("window.__dnjVersion=109") && ver.version === 109;
+    sw.includes("const VERSION = 110") && sw.includes("dnjbook-shell-v110") &&
+    sw.includes("/styles.css?v=110") && idx.includes("/app.js?v=110") &&
+    idx.includes("window.__dnjVersion=110") && ver.version === 110;
 })());
 // --- v99: whole UI decent photo-first (inspired style, no brand) ---
 check("v99 whole UI decent + readable AI badge + no share + SW/assets/version 104", (() => {
@@ -2559,11 +2534,11 @@ check("v99 whole UI decent + readable AI badge + no share + SW/assets/version 10
     !layer.includes("Instagram") && !appJs.includes(">Instagram<") &&
     !appJs.includes("data-share") && !appJs.includes('data-act="share"') &&
     !appJs.includes("navigator.share") && !appJs.includes('icon("share")') &&
-    appJs.includes("const APP_VERSION = 109") &&
-    sw.includes("const VERSION = 109") && sw.includes("dnjbook-shell-v109") &&
-    sw.includes("/styles.css?v=109") && sw.includes("/app.js?v=109") &&
-    idx.includes("window.__dnjVersion=109") && idx.includes("styles.css?v=109") &&
-    idx.includes("app.js?v=109") && ver.version === 109;
+    appJs.includes("const APP_VERSION = 110") &&
+    sw.includes("const VERSION = 110") && sw.includes("dnjbook-shell-v110") &&
+    sw.includes("/styles.css?v=110") && sw.includes("/app.js?v=110") &&
+    idx.includes("window.__dnjVersion=110") && idx.includes("styles.css?v=110") &&
+    idx.includes("app.js?v=110") && ver.version === 110;
 })());
 // --- v100: newsfeed photo-first, no reels shelf, inline video post ---
 check("v100 newsfeed: stories circle + full-width post + no shelf + inline video + SW/assets/version 104", (() => {
@@ -2591,11 +2566,11 @@ check("v100 newsfeed: stories circle + full-width post + no shelf + inline video
     appJs.includes('class="card post home-video-post"') &&
     appJs.includes("(homeInlineIdx + 1) * 4") &&
     !appJs.includes("data-share") && !appJs.includes('icon("share")') &&
-    appJs.includes("const APP_VERSION = 109") &&
-    sw.includes("const VERSION = 109") && sw.includes("dnjbook-shell-v109") &&
-    sw.includes("/styles.css?v=109") && sw.includes("/app.js?v=109") &&
-    idx.includes("window.__dnjVersion=109") && idx.includes("styles.css?v=109") &&
-    idx.includes("app.js?v=109") && ver.version === 109;
+    appJs.includes("const APP_VERSION = 110") &&
+    sw.includes("const VERSION = 110") && sw.includes("dnjbook-shell-v110") &&
+    sw.includes("/styles.css?v=110") && sw.includes("/app.js?v=110") &&
+    idx.includes("window.__dnjVersion=110") && idx.includes("styles.css?v=110") &&
+    idx.includes("app.js?v=110") && ver.version === 110;
 })());
 
 // --- v101: stories kom + status post clean, color combo same ---
@@ -2627,11 +2602,11 @@ check("v101 newsfeed: stories 6ta chhoto + status plain text + label action + SW
     layer.includes(".feed-composer .composer-photo-btn svg") &&
     layer.includes(".feed-stories .story-plus{background:var(--blue);color:#fff}") &&
     !layer.includes("Instagram") && !appJs.includes("data-share") &&
-    appJs.includes("const APP_VERSION = 109") &&
-    sw.includes("const VERSION = 109") && sw.includes("dnjbook-shell-v109") &&
-    sw.includes("/styles.css?v=109") && sw.includes("/app.js?v=109") &&
-    idx.includes("window.__dnjVersion=109") && idx.includes("styles.css?v=109") &&
-    idx.includes("app.js?v=109") && ver.version === 109;
+    appJs.includes("const APP_VERSION = 110") &&
+    sw.includes("const VERSION = 110") && sw.includes("dnjbook-shell-v110") &&
+    sw.includes("/styles.css?v=110") && sw.includes("/app.js?v=110") &&
+    idx.includes("window.__dnjVersion=110") && idx.includes("styles.css?v=110") &&
+    idx.includes("app.js?v=110") && ver.version === 110;
 })());
 // --- v102: AI lekha normal text, badge/chip background na ---
 check("v102 AI normal text: no chip/background/border + SW/assets/version 104", (() => {
@@ -2647,11 +2622,11 @@ check("v102 AI normal text: no chip/background/border + SW/assets/version 104", 
     layer.includes("font-weight:600") && !layer.includes("border-radius:999px") &&
     !layer.includes("background:var(--surface-2)") &&
     appJs.includes('>AI</span>') && !appJs.includes('>AI profile</span>') &&
-    appJs.includes("const APP_VERSION = 109") &&
-    sw.includes("const VERSION = 109") && sw.includes("dnjbook-shell-v109") &&
-    sw.includes("/styles.css?v=109") && sw.includes("/app.js?v=109") &&
-    idx.includes("window.__dnjVersion=109") && idx.includes("styles.css?v=109") &&
-    idx.includes("app.js?v=109") && ver.version === 109;
+    appJs.includes("const APP_VERSION = 110") &&
+    sw.includes("const VERSION = 110") && sw.includes("dnjbook-shell-v110") &&
+    sw.includes("/styles.css?v=110") && sw.includes("/app.js?v=110") &&
+    idx.includes("window.__dnjVersion=110") && idx.includes("styles.css?v=110") &&
+    idx.includes("app.js?v=110") && ver.version === 110;
 })());
 
 // --- v103: AI same reply fix + infinite scroll + stable router ---
@@ -2704,11 +2679,11 @@ check("v103 stable router: persistent shell + token + skeleton skip + loading ba
     appJs.includes("key === currentRouteKey") &&
     !appJs.includes('view.classList.add("view-enter")') &&
     css.includes(".route-loading{") &&
-    appJs.includes("const APP_VERSION = 109") &&
-    sw.includes("const VERSION = 109") && sw.includes("dnjbook-shell-v109") &&
-    sw.includes("/styles.css?v=109") && sw.includes("/app.js?v=109") &&
-    idx.includes("window.__dnjVersion=109") && idx.includes("styles.css?v=109") &&
-    idx.includes("app.js?v=109") && ver.version === 109;
+    appJs.includes("const APP_VERSION = 110") &&
+    sw.includes("const VERSION = 110") && sw.includes("dnjbook-shell-v110") &&
+    sw.includes("/styles.css?v=110") && sw.includes("/app.js?v=110") &&
+    idx.includes("window.__dnjVersion=110") && idx.includes("styles.css?v=110") &&
+    idx.includes("app.js?v=110") && ver.version === 110;
 })());
 
 // --- v104 NEW stories: real photo/video, 1000 song, effects, size ---
@@ -2874,7 +2849,7 @@ check("v103 stable router: persistent shell + token + skeleton skip + loading ba
     appJs.includes("story-music-cover") && appJs.includes("story-trend") &&
     appJs.includes("0:30 preview") && appJs.includes("musicCategory") &&
     css106.includes(".se-music-cats{") && css106.includes(".story-music-cover{") &&
-    appJs.includes("const APP_VERSION = 109"));
+    appJs.includes("const APP_VERSION = 110"));
   const jpeg3 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xd9]);
   const up3 = await call("POST", "/api/photos", { cookie: shahinCookie, raw: jpeg3, headers: { "content-type": "image/jpeg" } });
   const posted106 = await call("POST", "/api/stories", { cookie: shahinCookie,
@@ -2918,7 +2893,7 @@ check("v103 stable router: persistent shell + token + skeleton skip + loading ba
     !appJs.includes("loadedmetadata") &&
     appJs.includes("audio: false") && appJs.includes("micStream") &&
     sw107.includes('destination === "audio"') && sw107.includes("/api/story-audio/") &&
-    appJs.includes("const APP_VERSION = 109"));
+    appJs.includes("const APP_VERSION = 110"));
 }
 
 // --- v108 reels: onno site promotion na + size perfect ---
@@ -2959,7 +2934,7 @@ check("v103 stable router: persistent shell + token + skeleton skip + loading ba
     appJs.includes('document.createElement("audio")') &&
     appJs.includes("document.body.appendChild(storyAudio)") &&
     appJs.includes("storyAudioToken") && appJs.includes("a.readyState >= 2") &&
-    appJs.includes('src + (src.includes("?") ? "&" : "?") + "v=109"') &&
+    appJs.includes('src + (src.includes("?") ? "&" : "?") + "v=110"') &&
     appJs.includes("function openMusic() {\n    stopCam();"));
   check("v108 reels size exact 9:16 contain, crop/stretch na + version",
     css108.includes("width:min(100vw,calc(100dvh * 9 / 16),480px)") &&
@@ -2967,10 +2942,10 @@ check("v103 stable router: persistent shell + token + skeleton skip + loading ba
     css108.includes("aspect-ratio:9/16") &&
     css108.includes(".reel-poster,.reels-screen .reel-player iframe,.reels-screen .reel-player video{object-fit:contain}") &&
     css108.includes("width:min(100%,calc(78dvh * 9 / 16),430px)") &&
-    appJs.includes("const APP_VERSION = 109") &&
-    sw108.includes("const VERSION = 109") && sw108.includes("dnjbook-shell-v109") &&
-    sw108.includes("/styles.css?v=109") && idx108.includes("/app.js?v=109") &&
-    idx108.includes("window.__dnjVersion=109") && ver108.version === 109);
+    appJs.includes("const APP_VERSION = 110") &&
+    sw108.includes("const VERSION = 110") && sw108.includes("dnjbook-shell-v110") &&
+    sw108.includes("/styles.css?v=110") && idx108.includes("/app.js?v=110") &&
+    idx108.includes("window.__dnjVersion=110") && ver108.version === 110);
 }
 
 
@@ -2986,11 +2961,31 @@ check("v109 AI lekha 9px readable (12px theke choto, chip na) + version", (() =>
     !layer.includes("font-size:6px") && !layer.includes("font-size:12px") &&
     css.indexOf("v109 AI LEKHA CHOTO") > css.indexOf("v102 AI NORMAL TEXT") &&
     appJs.includes('>AI</span>') && !appJs.includes('>AI profile</span>') &&
-    appJs.includes("const APP_VERSION = 109") &&
-    sw.includes("const VERSION = 109") && sw.includes("dnjbook-shell-v109") &&
-    sw.includes("/styles.css?v=109") && sw.includes("/app.js?v=109") &&
-    idx.includes("window.__dnjVersion=109") && idx.includes("styles.css?v=109") &&
-    idx.includes("app.js?v=109") && ver.version === 109;
+    appJs.includes("const APP_VERSION = 110") &&
+    sw.includes("const VERSION = 110") && sw.includes("dnjbook-shell-v110") &&
+    sw.includes("/styles.css?v=110") && sw.includes("/app.js?v=110") &&
+    idx.includes("window.__dnjVersion=110") && idx.includes("styles.css?v=110") &&
+    idx.includes("app.js?v=110") && ver.version === 110;
+})());
+
+// --- v110: reels onno website theke direct, player-e logo/branding nai ---
+check("v110 direct reels swap + version 110, overlay/crop na", (() => {
+  const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
+  const sw = readFileSync(root + "public/sw.js", "utf8");
+  const idx = readFileSync(root + "public/index.html", "utf8");
+  const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
+  const css = readFileSync(root + "public/styles.css", "utf8");
+  return srv.includes("DIRECT_REELS") && srv.includes("ensureDirectReelCatalog") &&
+    srv.includes("BRANDED_REEL_HOSTS") && srv.includes("REEL_VISIBLE_SQL") &&
+    !srv.includes("restore500") && !srv.includes("restorefb") &&
+    !srv.includes("youtube-nocookie.com/embed") &&
+    !appJs.includes("ytimg") && !appJs.includes("modestbranding") &&
+    css.includes("object-fit:contain") &&
+    appJs.includes("const APP_VERSION = 110") &&
+    sw.includes("const VERSION = 110") && sw.includes("dnjbook-shell-v110") &&
+    sw.includes("/styles.css?v=110") && sw.includes("/app.js?v=110") &&
+    idx.includes("window.__dnjVersion=110") && idx.includes("styles.css?v=110") &&
+    idx.includes("app.js?v=110") && ver.version === 110;
 })());
 
 console.log(`\n${passed} passed, ${failed} failed`);

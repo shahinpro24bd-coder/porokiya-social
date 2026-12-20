@@ -632,3 +632,18 @@ sound. Migration purano bangla-v112/v113 + direct-v110/v111 +
 branded row delete kore, user upload untouched. Honest: egula
 trending-style vertical clip, branded platform-er trending
 video na (oigula-te logo thake). SW/assets/version v114.
+
+## v115 — Facebook chola moto Bangla natok/waaz/funny reels
+Owner: v114 stock clip "normally Facebook e chola reels er moto
+mal na". Stock trending catalog puropuri remove. Catalog ekhn
+**54 ready-made vertical short clip** — 18 Bangla natok, 18 waaz,
+18 funny — title shoho verify kora, mixed order-e sajano.
+Official player intact: overlay/crop/logo-dhaka nai; dnjbook
+UI-te source naam/logo/link/share nai, creator plain Bangla
+text ("বাংলা নাটক" / "ওয়াজ মাহফিল" / "বাংলা ফানি"), caption-e
+hashtag/platform naam nai. Background music nai, clip-er nijer
+sound-i bajbe. Migration purano trending-v114 stock + bangla-v112/
+v113 + direct-v110/v111 + Facebook/Instagram/TikTok/Vimeo row
+delete kore, user upload untouched. Honest: official player-er
+bhitore source branding thakte pare, lukano hoy na.
+SW/assets/version v115.

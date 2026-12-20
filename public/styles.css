@@ -3041,3 +3041,9 @@ html{scroll-behavior:auto}
    (9:16), tai contain-e full frame — crop/size-kora kichu nai. */
 .reels-screen .reel-player video{object-fit:contain}
 .feed-newsfeed .home-video-player video{object-fit:contain}
+
+/* v118 credit settings-only list */
+.credit-list{display:grid;gap:8px;margin-top:10px;max-height:420px;overflow:auto}
+.credit-row{display:grid;gap:2px;padding:10px 12px;border:1px solid var(--border);border-radius:12px}
+.credit-row strong{font-size:14px}
+.credit-row span,.credit-loading{font-size:13px;color:var(--muted)}

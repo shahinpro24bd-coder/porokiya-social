@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 117;
+const APP_VERSION = 118;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -1399,7 +1399,7 @@ async function startReelMusic(card) {
   if (token !== reelMusicToken) return false;
   if (card.dataset.musicDirect && await attempt(card.dataset.musicDirect)) return true;
   if (token !== reelMusicToken) return false;
-  return attempt(card.dataset.music + "?v=117");
+  return attempt(card.dataset.music + "?v=118");
 }
 const reelUrl = () => location.origin + location.pathname + "#/reels";
 function creatorAvatarHtml(r) {
@@ -1426,7 +1426,7 @@ function reelPosterUrl(embedUrl) {
 }
 function reelCard(r) {
   const poster = reelPosterUrl(r.embedUrl);
-  return `<article class="reel" data-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}" data-creator="${esc(r.creatorName)}" data-caption="${esc(r.caption || "")}"${r.music && r.music.url ? ` data-music="${esc(r.music.url)}" data-music-direct="${esc(r.music.directUrl || "")}"` : ""}>
+  return `<article class="reel" data-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}"${r.music && r.music.url ? ` data-music="${esc(r.music.url)}" data-music-direct="${esc(r.music.directUrl || "")}"` : ""}>
     <div class="reel-stage">
       <div class="reel-placeholder" aria-hidden="true">
         ${poster ? `<img class="reel-poster" src="${esc(poster)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
@@ -1444,8 +1444,6 @@ function reelCard(r) {
           <span class="reel-act-ic">${icon("comment")}</span><span data-reel-commentcount>${r.commentCount || ""}</span></button>
         <button type="button" class="reel-act" data-reel-mute aria-label="Toggle sound">
           <span class="reel-act-ic" data-reel-mute-ic>${icon(reelsMuted ? "mute" : "sound")}</span><span>Sound</span></button>
-        <button type="button" class="reel-act" data-reel-credit aria-label="Credit">
-          <span class="reel-act-ic">${icon("info")}</span><span>Credit</span></button>
       </div>
     </div>
   </article>`;
@@ -1790,25 +1788,11 @@ function wireReelCards(scope) {
     card.querySelector("[data-reel-sound-pill]").onclick = soundOn;
     card.querySelector("[data-reel-tap]").onclick = soundOn;
     card.querySelector("[data-reel-comments]").onclick = () => me ? openReelComments(card, id) : promptLogin();
-    card.querySelector("[data-reel-credit]").onclick = () => openReelCredit(card);
   });
 }
-// Credit alada tab/sheet-e: player-er upor credit overlay nai,
-// UI-te source logo/naam/link nai, player intact.
-function openReelCredit(card) {
-  const bd = openOverlay(`
-    <div class="fb-sheet reel-credit-sheet">
-      <div class="sheet-grab" aria-hidden="true"></div>
-      <div class="sheet-head"><div><h3>Credit</h3></div>
-        <button type="button" class="iconbtn sheet-close" aria-label="Close">${icon("x")}</button></div>
-      <div class="reel-creator"><span class="reel-creator-text">
-        <span class="reel-creator-name">${esc(card.dataset.creator || "Creator")}</span>
-        <span class="reel-creator-sub">Original creator</span>
-      </span></div>
-      ${card.dataset.caption ? `<p class="reel-caption">${esc(card.dataset.caption)}</p>` : ""}
-    </div>`);
-  bd.querySelector(".sheet-close").onclick = () => bd.remove();
-}
+// v118: credit shudhu Settings-er Credit tab-e. Reel rail/player-e
+// credit button, credit overlay, source logo/naam/link kichui nai.
+// Official player intact — overlay/crop diye branding dhaka hoy na.
 async function openReelComments(card, reelId) {
   const bd = openOverlay(`
     <div class="fb-sheet reel-comments-sheet">
@@ -2383,14 +2367,13 @@ function homePosterImg(r, cls) {
   </span>`;
 }
 function profileVideoCard(r) {
-  return `<button type="button" class="home-reel-card" data-open-reel="${r.id}" aria-label="Watch reel by ${esc(r.creatorName)}">
+  return `<button type="button" class="home-reel-card" data-open-reel="${r.id}" aria-label="Watch reel">
     ${homePosterImg(r, "home-reel-media")}
     <span class="home-reel-shade" aria-hidden="true"></span>
     <span class="home-reel-play" aria-hidden="true">${icon("play")}</span>
     <span class="home-reel-views">${icon("play")}<span>${fmtCount(r.viewCount)}</span></span>
     <span class="home-reel-text">
       ${r.caption ? `<span class="home-reel-caption">${esc(r.caption)}</span>` : ""}
-      <span class="home-reel-creator">${esc(r.creatorName)}</span>
     </span>
   </button>`;
 }
@@ -2419,11 +2402,11 @@ async function loadHomeReels() {
 function homeInlineCard(r) {
   // v100: inline video = normal feed post. Header, full-width media,
   // icon action row, likes, caption — alada section/card look nai.
-  return `<article class="card post home-video-post" data-home-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}" data-creator="${esc(r.creatorName)}" data-caption="${esc(r.caption || "")}">
+  return `<article class="card post home-video-post" data-home-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}">
     <div class="post-head home-video-head">
-      <span class="post-ava home-video-ava">${creatorAvatarHtml(r)}</span>
-      <div class="who"><div class="name">${esc(r.creatorName)}</div>
-      <div class="meta"><span>Original creator</span><span aria-hidden="true">·</span><span>${timeAgo(r.createdAt)}</span></div></div>
+      <span class="post-ava home-video-ava" aria-hidden="true">${icon("play")}</span>
+      <div class="who"><div class="name">Reels</div>
+      <div class="meta"><span>${timeAgo(r.createdAt)}</span></div></div>
       <button type="button" class="iconbtn subtle" data-open-reel="${r.id}" aria-label="Open in Reels">${icon("dots")}</button>
     </div>
     <div class="home-video-stage">
@@ -2442,7 +2425,7 @@ function homeInlineCard(r) {
       <span class="stats-left">${r.likeCount ? `${fmtCount(r.likeCount)} like${r.likeCount > 1 ? "s" : ""}` : ""}</span>
       <span class="stats-comments">${r.commentCount ? `${fmtCount(r.commentCount)} comment${r.commentCount > 1 ? "s" : ""}` : ""}</span>
     </div>
-    ${r.caption ? `<div class="home-video-caption"><b>${esc(r.creatorName)}</b> ${esc(r.caption)}</div>` : ""}
+    ${r.caption ? `<div class="home-video-caption">${esc(r.caption)}</div>` : ""}
   </article>`;
 }
 function homeMutedSrc(r) {
@@ -3402,9 +3385,9 @@ function settingsHtml() {
   </section>
   <section class="card settings-card" data-credit-tab>
     <div class="settings-head"><span class="settings-ic">${icon("info")}</span>
-      <div><h3>Credit</h3><p>Reel credit plain text-e alada tab-e thake, player-er upor overlay nai</p></div></div>
+      <div><h3>Credit</h3><p>Sob reel credit ekhanei, Settings-er vitore</p></div></div>
     <p>AI profile <span class="ai-badge" title="AI profile — fictional, not a real person">AI</span> lekha profile-e readable thakbe.</p>
-    <p>Original creator credit reels-er Credit button-e pawa jabe.</p>
+    <div class="credit-list" data-credit-list><p class="credit-loading">Loading credit…</p></div>
   </section>
   ${me.isAdmin ? `<section class="card settings-card"><button class="btn gray settings-wide" onclick="location.hash='#/admin'">${icon("shield")} Admin panel</button></section>` : ""}
   <section class="card settings-card"><button class="btn gray settings-wide danger-outline" id="settings-logout">${icon("logout")} Log out</button></section>`;
@@ -3413,6 +3396,24 @@ function wireSettings() {
   applyTheme(currentTheme());
   document.querySelector("[data-theme-switch]").onclick = toggleTheme;
   document.getElementById("settings-logout").onclick = logout;
+  // v118 credit settings-only: creator + caption plain text, kono
+  // source logo/naam/link na. Reel rail-e credit button nai.
+  const creditList = document.querySelector("[data-credit-list]");
+  if (creditList) (async () => {
+    try {
+      const rows = []; let cursor = "";
+      for (let page = 0; page < 4; page++) {
+        const d = await api(`/api/reels?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+        rows.push(...(d.reels || []));
+        cursor = d.nextCursor || "";
+        if (!cursor || rows.length >= (d.total || rows.length)) break;
+      }
+      creditList.innerHTML = rows.length ? rows.map((r) => `
+        <div class="credit-row"><strong>${esc(r.creatorName || "Original creator")}</strong>
+        <span>Original creator${r.caption ? ` · ${esc(r.caption)}` : ""}</span></div>`).join("")
+        : `<p>No reel credit yet.</p>`;
+    } catch { creditList.innerHTML = `<p>Credit load hoy nai, abar try koro.</p>`; }
+  })();
   const npBtn = document.getElementById("notif-perm-btn"), npState = document.getElementById("notif-perm-state");
   const syncNotifPerm = () => {
     if (!npBtn) return;

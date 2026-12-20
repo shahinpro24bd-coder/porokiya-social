@@ -680,3 +680,14 @@ nai permanent. Preload next reel muted+paused; activation-e
 bar bar load na, JS API play diye direct play, reload shudhu
 fallback. Credit tab Settings-er vitoreo ache, AI lekha
 credit tab-e + profile-e readable thakbe. SW/assets/version v117.
+
+## v118 — Credit settings-only, rail button remove
+Owner: "sob hide kore credit tab e dew" + tab Settings-er vitore.
+Reel rail-er Credit button remove, credit sheet/overlay nai, home
+inline + profile video card-e creator credit hide (caption thake).
+Sob reel credit ekhn shudhu Settings-er Credit tab-e list akare
+(creator plain text + Original creator + caption, kono source
+logo/naam/link na). dnjbook UI-te source logo/naam/credit nai;
+official player intact, overlay/crop diye in-player branding dhaka
+hoy na. AI lekha profile-e readable-i thake (9px). SW/assets/
+version v118.

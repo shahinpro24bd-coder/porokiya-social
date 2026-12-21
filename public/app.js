@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 120;
+const APP_VERSION = 121;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -1399,7 +1399,7 @@ async function startReelMusic(card) {
   if (token !== reelMusicToken) return false;
   if (card.dataset.musicDirect && await attempt(card.dataset.musicDirect)) return true;
   if (token !== reelMusicToken) return false;
-  return attempt(card.dataset.music + "?v=120");
+  return attempt(card.dataset.music + "?v=121");
 }
 const reelUrl = () => location.origin + location.pathname + "#/reels";
 function creatorAvatarHtml(r) {
@@ -1424,12 +1424,12 @@ function reelPosterUrl(embedUrl) {
   } catch {}
   return "";
 }
-function reelCard(r) {
+function reelCard(r, idx = 99) {
   const poster = reelPosterUrl(r.embedUrl);
   return `<article class="reel" data-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}"${r.music && r.music.url ? ` data-music="${esc(r.music.url)}" data-music-direct="${esc(r.music.directUrl || "")}"` : ""}>
     <div class="reel-stage">
-      <div class="reel-placeholder" aria-hidden="true">
-        ${poster ? `<img class="reel-poster" src="${esc(poster)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
+      <div class="reel-placeholder${poster ? " has-poster" : ""}" aria-hidden="true">
+        ${poster ? `<img class="reel-poster" src="${esc(poster)}" alt="" loading="${idx < 3 ? "eager" : "lazy"}"${idx < 3 ? ' fetchpriority="high"' : ""} decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
         <span class="reel-spinner" hidden></span>
         <span class="reel-play-ic">${icon("play")}</span>
       </div>
@@ -1479,6 +1479,9 @@ function reelAutoplaySrc(r) {
     url.searchParams.set("disablekb", "1");
     url.searchParams.set("loop", "1");
     if (id) url.searchParams.set("playlist", id);
+    // v121: JS API on thaklei preloaded player reload charai play hoy.
+    url.searchParams.set("enablejsapi", "1");
+    url.searchParams.set("origin", location.origin);
   } else if (kind === "pt" || kind === "arc") {
     url.searchParams.set("autoplay", "1");
     url.searchParams.set("muted", muted ? "1" : "0");
@@ -1490,11 +1493,11 @@ function reloadReelIframe(card) {
   if (!f) { loadReelPlayer(card, true); return; }
   const spinner = card.querySelector(".reel-spinner");
   card.classList.remove("ready");
-  if (spinner) spinner.hidden = false;
+  if (spinner) spinner.hidden = true; // v121: loading spinner na, poster thake
   f.addEventListener("load", () => {
     if (!card.classList.contains("active")) return; // scrolled away: stay silent
-    card.classList.add("ready"); if (spinner) spinner.hidden = true;
     sendPlayCommands(card);
+    revealReelWhenPlaying(card);
   }, { once: true });
   f.src = reelAutoplaySrc({ embedUrl: card.dataset.embed });
 }
@@ -1506,12 +1509,35 @@ function reelPreloadSrc(embedUrl) {
   url.searchParams.set("autoplay", "0");
   url.searchParams.set("muted", "1");
   if (reelPlayerKind(embedUrl) === "yt") {
+    // v121 ROOT FIX: age preload-e enablejsapi chilo na, tai activation-e
+    // playVideo command kaj korto na ar 1.5s por iframe RELOAD hoto —
+    // owner dekhto first load, tarpor abar load. Ekhn preload src
+    // autoplay src-er motoi (shudhu autoplay=0), activation-e JS API
+    // play diye direct play, kono reload na.
+    const id = url.pathname.split("/").filter(Boolean).pop();
     url.searchParams.set("mute", "1");
     url.searchParams.set("controls", "0");
     url.searchParams.set("playsinline", "1");
     url.searchParams.set("rel", "0");
+    url.searchParams.set("iv_load_policy", "3");
+    url.searchParams.set("fs", "0");
+    url.searchParams.set("disablekb", "1");
+    url.searchParams.set("loop", "1");
+    if (id) url.searchParams.set("playlist", id);
+    url.searchParams.set("enablejsapi", "1");
+    url.searchParams.set("origin", location.origin);
   }
   return url.href;
+}
+// Poster tokhon-i sore jokhon video sotti play hocche (state message /
+// video playing event). State na ashle fallback-e reveal, reload na.
+function revealReelWhenPlaying(card) {
+  const spinner = card.querySelector(".reel-spinner");
+  if (spinner) spinner.hidden = true;
+  setTimeout(() => {
+    if (card.classList.contains("active") && !document.hidden)
+      card.classList.add("ready");
+  }, 4500);
 }
 function loadReelPlayer(card, autoplay) {
   const box = card.querySelector(".reel-player");
@@ -1521,31 +1547,32 @@ function loadReelPlayer(card, autoplay) {
       const f = box.querySelector("iframe");
       // Embeds only autoplay from their URL params, so a preloaded
       // (paused) embed must reload with autoplay params on activation.
-      if (f && ["yt", "pt", "arc"].includes(kind) && !/autoplay=1/.test(f.src)) {
-        // Preloaded player: bar bar load na — JS API play diye direct
-        // play, reload shudhu fallback jodi play confirm na hoy.
+      if (f && kind === "yt" && !/autoplay=1/.test(f.src)) {
+        // v121: preloaded player JS API play diye DIRECT play.
+        // Reload fallback puropuri bad — oita-i chilo second load.
         delete card.dataset.playing;
         playReel(card);
-        setTimeout(() => {
-          if (card.classList.contains("active") && !document.hidden && !card.dataset.playing)
-            reloadReelIframe(card);
-        }, 1500);
+        revealReelWhenPlaying(card);
+      } else if (f && ["pt", "arc"].includes(kind) && !/autoplay=1/.test(f.src)) {
+        reloadReelIframe(card); // eder JS API nai; ekhn preload-o hoy na
       } else playReel(card);
     }
     return;
   }
   const embedUrl = card.dataset.embed;
-  // Unknown embeds are never preloaded: they cannot be reliably paused/muted.
+  // v121: shudhu direct file + JS-API player preload hoy. Baki embed
+  // preload korle activation-e reload lagto (double load), tai ogula
+  // poster-only thake, active hole ekbare autoplay load hoy.
   if (!autoplay && card.dataset.kind !== "video" &&
-      !["yt", "pt", "arc"].includes(reelPlayerKind(embedUrl))) return;
+      reelPlayerKind(embedUrl) !== "yt") return;
   const spinner = card.querySelector(".reel-spinner");
-  if (spinner && autoplay) spinner.hidden = false;
+  if (spinner) spinner.hidden = true; // loading part na, poster-i thake
   const ready = () => { card.classList.add("ready"); if (spinner) spinner.hidden = true; };
   if (card.dataset.kind === "video") {
     const v = document.createElement("video");
     v.src = embedUrl; v.playsInline = true; v.loop = true; v.autoplay = !!autoplay; v.setAttribute("playsinline", "");
     v.muted = true; v.volume = 1; // preload always muted; activation sets real state
-    v.preload = autoplay ? "auto" : "metadata";
+    v.preload = "auto"; // v121: next reel age thekei buffer, direct play
     v.setAttribute("aria-label", "Reel video");
     v.addEventListener("timeupdate", () => {
       const bar = card.querySelector(".reel-progress");
@@ -1554,28 +1581,32 @@ function loadReelPlayer(card, autoplay) {
     v.addEventListener("click", () => { v.paused ? v.play().catch(() => {}) : v.pause(); });
     v.addEventListener("pause", () => { if (card.classList.contains("active")) stopReelMusic(); });
     v.addEventListener("play", () => { if (card.classList.contains("active") && !reelsEffectiveMuted()) startReelMusic(card); });
-    v.addEventListener("loadeddata", ready, { once: true });
+    v.addEventListener("playing", ready, { once: true });
     box.appendChild(v);
-    if (autoplay) playReel(card);
+    if (autoplay) { playReel(card); revealReelWhenPlaying(card); }
   } else {
     const f = document.createElement("iframe");
     f.src = autoplay ? reelAutoplaySrc({ embedUrl }) : reelPreloadSrc(embedUrl);
     f.title = "Reel video";
     f.loading = autoplay ? "eager" : "lazy";
     f.addEventListener("load", () => {
-      ready();
+      // v121: iframe load manei video ready na — poster thake jotokkhon
+      // na playing state ashe, tai player-er loading part dekha jay na.
+      if (reelPlayerKind(embedUrl) !== "yt") ready();
       // Handshake so the player reports state (incl. muted) back to us.
       postToPlayer(card, JSON.stringify({ event: "listening", id: card.dataset.reel }));
-      if (card.classList.contains("active")) sendPlayCommands(card);
-      // Sound-on autoplay blocked (paused poster): reload muted so it
-      // still auto-plays, and show the Sound pill. Never click-to-play
-      // when muted autoplay is possible.
-      if (!reelsEffectiveMuted() && ["yt", "pt", "arc"].includes(reelPlayerKind(embedUrl))) {
+      if (card.classList.contains("active")) {
+        sendPlayCommands(card);
+        revealReelWhenPlaying(card);
+      }
+      // Sound-on autoplay blocked hole RELOAD na: mute command diye
+      // ek-i player-e muted play, Sound pill dekhabe.
+      if (!reelsEffectiveMuted() && reelPlayerKind(embedUrl) === "yt") {
         delete card.dataset.playing;
         setTimeout(() => {
           if (card.classList.contains("active") && !document.hidden && !card.dataset.playing) {
             reelsSoundUnlocked = false; // back to muted-first
-            reloadReelIframe(card); syncReelSoundUI();
+            sendPlayCommands(card); syncReelSoundUI();
           }
         }, 1200);
       }
@@ -1604,11 +1635,22 @@ function unloadReelPlayer(card) {
 // One video, one sound — guaranteed by destruction, not by pause commands
 // (which can be lost before a player is ready).
 // Every non-active reel's player is fully unloaded before the next starts.
-function stopAllReels(except = null) {
+function stopAllReels(except = null, keepPreloaded = null) {
   stopReelMusic();
   clearTimeout(reelsPreloadTimer);
   document.querySelectorAll(".reel[data-reel]").forEach((c) => {
-    if (c !== except) { c.classList.remove("active"); unloadReelPlayer(c); }
+    if (c === except) return;
+    c.classList.remove("active");
+    // v121: preloaded next reel (muted+paused, sound nai) destroy na —
+    // age destroy hoto bole scroll-e giye abar first theke load hoto.
+    if (c === keepPreloaded && c.querySelector(".reel-player").firstElementChild) {
+      delete c.dataset.playing;
+      const v = c.querySelector("video");
+      if (v) { v.pause(); v.muted = true; }
+      else postToPlayer(c, JSON.stringify({ event: "command", func: "pauseVideo", args: [] }));
+      return;
+    }
+    unloadReelPlayer(c);
   });
 }
 function postToPlayer(card, msg) {
@@ -1619,20 +1661,32 @@ function postToPlayer(card, msg) {
 window.addEventListener("message", (e) => {
   let d = e.data;
   try { if (typeof d === "string") d = JSON.parse(d); } catch { return; }
+  if (!d || typeof d !== "object") return;
+  const isPlaying = (d.event === "infoDelivery" && d.info && d.info.playerState === 1) ||
+    (d.event === "onStateChange" && d.info === 1) ||
+    d.event === "play" || d.event === "playing";
+  // Home inline player playing hole tokhon-i poster sore.
+  if (isPlaying) document.querySelectorAll("[data-home-reel] iframe").forEach((f) => {
+    if (f.contentWindow === e.source)
+      f.closest("[data-home-reel]").classList.add("playing");
+  });
   const active = document.querySelector(".reel.active");
-  if (!active || !d || typeof d !== "object") return;
-  if (d.event === "infoDelivery" && d.info) {
-    if (d.info.muted === false) active.dataset.soundConfirmed = "1";
-    if (d.info.playerState === 1) active.dataset.playing = "1";
+  if (!active) return;
+  if (d.event === "infoDelivery" && d.info && d.info.muted === false)
+    active.dataset.soundConfirmed = "1";
+  if (isPlaying) {
+    active.dataset.playing = "1";
+    active.classList.add("ready"); // v121: ekhn-i poster sore, direct play
+    const sp = active.querySelector(".reel-spinner");
+    if (sp) sp.hidden = true;
   }
-  if (d.event === "onStateChange" && d.info === 1) active.dataset.playing = "1";
-  if (d.event === "play" || d.event === "playing") active.dataset.playing = "1";
   if (d.event === "volumechange" && d.data && d.data.volume > 0) active.dataset.soundConfirmed = "1";
 });
 function sendPlayCommands(card) {
   // Direct files are controlled natively in playReel(). Official
   // short player: JS API diye play + mute/unmute, player intact.
   if (reelPlayerKind(card.dataset.embed) !== "yt") return;
+  postToPlayer(card, JSON.stringify({ event: "listening", id: card.dataset.reel }));
   const cmd = (func) => postToPlayer(card, JSON.stringify({ event: "command", func, args: [] }));
   cmd(reelsEffectiveMuted() ? "mute" : "unMute");
   cmd("playVideo");
@@ -1653,7 +1707,7 @@ function playReel(card) {
   }
   sendPlayCommands(card);
   // Commands sent before the player is ready get lost; retry while active.
-  [350, 1000].forEach((ms) => setTimeout(() => {
+  [300, 800, 1600, 3000].forEach((ms) => setTimeout(() => {
     if (card.classList.contains("active") && !document.hidden) sendPlayCommands(card);
   }, ms));
 }
@@ -1684,9 +1738,11 @@ function applyReelSound(card) {
   const v = card.querySelector("video");
   if (v) { playReel(card); return; }
   const kind = reelPlayerKind(card.dataset.embed);
-  if (["yt", "pt", "arc"].includes(kind) && card.querySelector("iframe")) {
-    // No sound API: reload the player with the new muted param so the
-    // sound tap actually unmutes (restarts that reel).
+  if (kind === "yt" && card.querySelector("iframe")) {
+    // v121: sound tap-e reload/restart na — unMute command-e ek-i
+    // player-e sound ashe, video jekhane chilo sekhan thekei chole.
+    sendPlayCommands(card);
+  } else if (["pt", "arc"].includes(kind) && card.querySelector("iframe")) {
     reloadReelIframe(card);
   } else if (card.querySelector("iframe")) {
     syncReelSoundUI();
@@ -1707,16 +1763,21 @@ function setActiveReel(card) {
   const idx = cards.indexOf(card);
   // FIRST destroy every other player (previous sound stops instantly),
   // THEN start this one — never two videos/sounds at the same time.
-  stopAllReels(card);
+  const next = cards[idx + 1];
+  stopAllReels(card, next);
   card.classList.add("active");
   countReelView(card.dataset.reel);
   loadReelPlayer(card, true);
-  // Preload next reel after active settles, so scrolling feels instant
-  // without competing with the active player's first load.
-  const next = cards[idx + 1];
+  // v121: next + next-next age thekei preload (muted+paused), scroll
+  // korlei direct play — first load / loading part dekha jabe na.
   if (next) reelsPreloadTimer = setTimeout(() => {
-    if (card.classList.contains("active")) loadReelPlayer(next, false);
-  }, 250);
+    if (!card.classList.contains("active")) return;
+    loadReelPlayer(next, false);
+    const next2 = cards[idx + 2];
+    if (next2) setTimeout(() => {
+      if (card.classList.contains("active")) loadReelPlayer(next2, false);
+    }, 900);
+  }, 120);
   syncReelSoundUI();
 }
 // Tab/app hidden: unload ALL players so no audio can continue in the
@@ -2441,11 +2502,43 @@ function homeMutedSrc(r) {
     url.searchParams.set("iv_load_policy", "3");
     url.searchParams.set("loop", "1");
     if (id) url.searchParams.set("playlist", id);
+    url.searchParams.set("enablejsapi", "1");
+    url.searchParams.set("origin", location.origin);
   } else if (kind === "pt" || kind === "arc") {
     url.searchParams.set("autoplay", "1");
     url.searchParams.set("muted", "1");
   }
   return url.href;
+}
+// v121: home inline video kachakachi ashle-i preload (muted+paused),
+// screen-e ashle JS API play — direct play, loading part na.
+function preloadHomeReel(card) {
+  if (document.hidden) return;
+  const kind = reelPlayerKind(card.dataset.embed);
+  if (card.dataset.kind !== "video" && kind !== "yt") return;
+  const box = card.querySelector(".home-video-player");
+  if (box.firstElementChild) return;
+  if (card.dataset.kind === "video") {
+    const v = document.createElement("video");
+    v.src = card.dataset.embed; v.muted = true; v.loop = true;
+    v.playsInline = true; v.preload = "auto";
+    v.setAttribute("playsinline", ""); v.setAttribute("aria-label", "Reel video");
+    v.addEventListener("playing", () => card.classList.add("playing"));
+    box.appendChild(v);
+  } else {
+    const f = document.createElement("iframe");
+    f.src = reelPreloadSrc(card.dataset.embed);
+    f.title = "Reel video"; f.loading = "eager";
+    f.allow = "accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen";
+    f.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation");
+    f.allowFullscreen = true;
+    f.referrerPolicy = "strict-origin-when-cross-origin";
+    f.addEventListener("load", () => {
+      if (f.contentWindow) f.contentWindow.postMessage(
+        JSON.stringify({ event: "listening", id: card.dataset.homeReel }), "*");
+    }, { once: true });
+    box.appendChild(f);
+  }
 }
 function unloadHomeReel(card) {
   const box = card.querySelector(".home-video-player");
@@ -2455,6 +2548,7 @@ function unloadHomeReel(card) {
   if (f) f.removeAttribute("src");
   box.innerHTML = "";
   card.classList.remove("playing");
+  delete card.dataset.activated;
 }
 function stopHomeReels(except = null) {
   document.querySelectorAll("[data-home-reel]").forEach((c) => {
@@ -2462,21 +2556,42 @@ function stopHomeReels(except = null) {
   });
 }
 function activateHomeReel(card) {
-  if (document.hidden || card.classList.contains("playing")) return;
+  if (document.hidden || card.dataset.activated) return;
   const kind = reelPlayerKind(card.dataset.embed);
   // Only players we can guarantee muted autoplay inline; others keep the
   // poster + tap-to-open-Reels (their tap plays with sound there).
   if (card.dataset.kind !== "video" && !["yt", "pt", "arc"].includes(kind)) return;
+  card.dataset.activated = "1";
   stopHomeReels(card);
   const box = card.querySelector(".home-video-player");
-  if (!box.firstElementChild) {
+  const preF = box.querySelector("iframe");
+  const preV = box.querySelector("video");
+  if (preV) {
+    preV.muted = true;
+    preV.play().catch(() => {});
+    setTimeout(() => { if (card.dataset.activated) card.classList.add("playing"); }, 3000);
+  } else if (preF && kind === "yt") {
+    // Preloaded: reload na, JS API play diye direct play.
+    const cmd = (func) => preF.contentWindow &&
+      preF.contentWindow.postMessage(JSON.stringify({ event: "command", func, args: [] }), "*");
+    const go = () => {
+      if (!card.dataset.activated || document.hidden) return;
+      if (preF.contentWindow) preF.contentWindow.postMessage(
+        JSON.stringify({ event: "listening", id: card.dataset.homeReel }), "*");
+      cmd("mute"); cmd("playVideo");
+    };
+    go(); [300, 900, 1800].forEach((ms) => setTimeout(go, ms));
+    setTimeout(() => { if (card.dataset.activated) card.classList.add("playing"); }, 4500);
+  } else if (!box.firstElementChild) {
     if (card.dataset.kind === "video") {
       const v = document.createElement("video");
       v.src = card.dataset.embed; v.muted = true; v.loop = true;
       v.playsInline = true; v.autoplay = true; v.preload = "auto";
       v.setAttribute("playsinline", ""); v.setAttribute("aria-label", "Reel video");
+      v.addEventListener("playing", () => card.classList.add("playing"));
       box.appendChild(v);
       v.play().catch(() => {});
+      setTimeout(() => { if (card.dataset.activated) card.classList.add("playing"); }, 3000);
     } else {
       const f = document.createElement("iframe");
       f.src = homeMutedSrc({ embedUrl: card.dataset.embed });
@@ -2485,10 +2600,16 @@ function activateHomeReel(card) {
       f.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation");
       f.allowFullscreen = true;
       f.referrerPolicy = "strict-origin-when-cross-origin";
+      f.addEventListener("load", () => {
+        if (f.contentWindow) f.contentWindow.postMessage(
+          JSON.stringify({ event: "listening", id: card.dataset.homeReel }), "*");
+        // Poster thake jotokkhon na playing state ashe (fallback 4.5s).
+        setTimeout(() => { if (card.dataset.activated) card.classList.add("playing"); }, 4500);
+      }, { once: true });
       box.appendChild(f);
+      if (kind !== "yt") card.classList.add("playing");
     }
   }
-  card.classList.add("playing");
   countReelView(card.dataset.homeReel);
 }
 function observeHomeReels() {
@@ -2496,9 +2617,10 @@ function observeHomeReels() {
     homeReelObserver = new IntersectionObserver((entries) => {
       for (const en of entries) {
         if (en.isIntersecting && en.intersectionRatio >= 0.6) activateHomeReel(en.target);
-        else if (en.intersectionRatio < 0.35) unloadHomeReel(en.target);
+        else if (en.isIntersecting && en.intersectionRatio >= 0.15) preloadHomeReel(en.target);
+        else if (en.intersectionRatio < 0.05) unloadHomeReel(en.target);
       }
-    }, { threshold: [0.35, 0.6] });
+    }, { threshold: [0.05, 0.15, 0.6], rootMargin: "600px 0px" });
   }
   document.querySelectorAll("[data-home-reel]:not([data-observed])").forEach((c) => {
     c.dataset.observed = "1"; homeReelObserver.observe(c);

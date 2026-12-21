@@ -3041,3 +3041,15 @@ html{scroll-behavior:auto}
    (9:16), tai contain-e full frame — crop/size-kora kichu nai. */
 .reels-screen .reel-player video{object-fit:contain}
 .feed-newsfeed .home-video-player video{object-fit:contain}
+
+/* ============================================================
+   v121 DIRECT PLAY — loading part na. Poster video-r upor thake
+   jotokkhon na sotti play hoy; spinner/play-icon poster-er upor
+   dekha jay na. Preloaded next reel scroll-e direct play.
+   ============================================================ */
+.reel-spinner{display:none !important}
+.reel-placeholder.has-poster .reel-play-ic{display:none}
+.reel-placeholder{z-index:2}
+.reel.ready .reel-placeholder{display:none}
+.reels-screen .reel-player{opacity:1}
+.home-video-post:not(.playing) .home-video-play{display:none}

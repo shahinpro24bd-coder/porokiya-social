@@ -716,3 +716,19 @@ majhe majhe alada follow-up message + memory callback ashe.
 Anti-repeat: sesh 24 reply-r ekta hubohu repeat hoy na. Per-AI voice
 (v103) + username-seeded pool-e ek-i script-e sobai alada bole.
 Gali/rag/block/deflect/honest line bodlay na. SW/assets/version v120.
+
+## Direct play, double load na (v121)
+Owner: "Video gulo direct play hocche na first e load hoy tarpor
+abar load hoy. Loading part ta ami chai na direct play chai".
+Root cause: preloaded player-er src-e enablejsapi chilo na, tai
+activation-e playVideo command kaj korto na ar 1.5s por iframe
+reload hoto — first load, tarpor abar load. Ekhn preload src
+autoplay src-er motoi (enablejsapi + origin, shudhu autoplay=0),
+activation-e JS API play diye direct play, reload fallback nai.
+Sound tap-eo reload/restart na, unMute command-e sound ashe.
+Next + next-next reel age thekei preload (muted+paused) ar
+preloaded player scroll-e destroy hoy na. Poster video-r upor
+thake jotokkhon na sotti play hoy — spinner/play-icon/loading
+part dekha jay na. Home inline video-o kachakachi ashle preload,
+screen-e ashle direct play. Official player intact, overlay/crop
+diye branding dhaka hoy na. SW/assets/version v121.

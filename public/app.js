@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 123;
+const APP_VERSION = 124;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -1399,7 +1399,7 @@ async function startReelMusic(card) {
   if (token !== reelMusicToken) return false;
   if (card.dataset.musicDirect && await attempt(card.dataset.musicDirect)) return true;
   if (token !== reelMusicToken) return false;
-  return attempt(card.dataset.music + "?v=123");
+  return attempt(card.dataset.music + "?v=124");
 }
 const reelUrl = () => location.origin + location.pathname + "#/reels";
 function creatorAvatarHtml(r) {

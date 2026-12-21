@@ -766,3 +766,25 @@ large 480p-te othe. Home inline video-o 1200px age preload +
 low quality fast start. Poster playing porjonto thake, official
 player intact, overlay/crop diye branding dhaka hoy na.
 SW/assets/version v123.
+
+## Speech personas (v124)
+Owner: "sob ai kichuta same style ei kotha boltese, ai er kotha
+bolar dhoron niye satisfied na" + "80k AI 80k difference". Prottek
+AI-r ekta fixed speech archetype ache (dry/blunt/busy/shy/calm/
+elder/formal/oldschool/addabaj/curious/storyteller/gossip/sweet/
+teasing/sarcastic/excited/dramatic/meme/genz/street/village/nerdy/
+practical/poetic/philosophical/religious/reassuring/fragment) —
+bakko lomba/chhoto, prosno kore ki kore na, double-message
+fragment, opener/address (vai/bondhu/oii), register (apni/tumi),
+spelling, punctuation, emoji, signature tail/follow-up sob
+archetype onujayi bodlay. Speech fingerprint AI serial theke
+mixed-radix digit-e hoy: archetype(28) x opener(4) x tail(4) x
+follow(4) x address(4) x spelling(3) x punctuation(3) x emoji(5)
+= 1,935,360 combination, tai 80,000 AI-r protteker fingerprint
+unique (test-e 80k enumerate kore verify, archetype proti ~2857
+jon). Ekjon manush prottek message-e nijer dhoronei bole
+(consistent), kintu ek-i kothay sobai alada shonay. Trait modifier
+thake: attitude = chhoto/curt/kom prosno, arrogant = smug/kom
+emoji; sad context-e sarcastic/meme/excited norom hoye jay.
+Direct answer agei thake, gali/rag/block/deflect/honest line
+bodlay na. SW/assets/version v124.

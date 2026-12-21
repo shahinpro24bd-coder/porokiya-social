@@ -2904,15 +2904,15 @@ const strong = trait === "attitude" || trait === "arrogant";
         line = (bn ? "বন্ধু হইছস বইলা ছাড় দিলাম, " : "bondhu hoisos boila char dilam, ") + line;
       if (level >= 2) line += bn ? " আবার বললে খুঁজে বাইর করুমই।" : " abar bolle khuje bair korum-i.";
     } else if (genderAction === "warning") {
-      line = s(["oi beta, last warning, oporichito hoye emon korle soja block khabi 😤 bujhla?",
+      line = s(["oi beta, last warning, oporichito hoye emon korle soja block khaba 😤 bujhla?",
                 "chini na tomake, ar ekbar emon bolle soja block 😤 somossa ki tomar?",
-                "oi, mess behave bondho kor, naile block khabi 😤 mukhta samla, bujhla?"],
+                "oi, mess behave bondho koro, naile block khaba 😤 mukhta samlao, bujhla?"],
                ["লাস্ট ওয়ার্নিং, অপরিচিত হয়ে এমন behave করলে ব্লক করে দিবো 😤 বুঝলা?",
                 "চিনি না তোমাকে, আর একবার এমন বললে সোজা ব্লক 😤 সমস্যা কী তোমার?"]);
     } else if (genderAction === "attitude") {
       line = s(["tumi ke? chini na janina emon behave ken? block khaba kintu 😤",
                 "oi, mukh samlao, oporichito manush gali diso ken? 😤",
-                "oi beta, attitude dekhaile soja block, bujhla? somossa ki tor? 😤"],
+                "oi beta, attitude dekhaile soja block, bujhla? somossa ki tomar? 😤"],
                ["তুমি কে? চিনি না জানি না এমন behave কেন? ব্লক খাবা কিন্তু 😤",
                 "ওই, মুখ সামলাও, অপরিচিত মানুষ গালি দিছো কেন? 😤"]);
     }
@@ -2941,28 +2941,62 @@ const strong = trait === "attitude" || trait === "arrogant";
     // Same message-e alada behave: opener+clause combo username
     // seed-e, ekta word-o hুবহু mile na emon variety (24 jon-e
     // pray sobai alada line, test-e distinct verify).
-    const tokaiOpeners = bn
-      ? ["ওই শোন,", "আরে বেটা শোন,", "কী রে,", "ওই,", "শোন বেটা,", "আরে,", "কী হইলো রে,", "ওই পাগল,"]
-      : ["oi sun,", "are beta sun,", "ki re,", "oi,", "sun beta,", "are,", "ki hoilo re,", "oi pagol,"];
-    const tokaiClauses = bn
-      ? ["তোর সাহস দেখলে হাসি পায়", "চ্যাটের হিরো সাজিস না", "আগে নিজের মুখ দেখ আয়নায়",
-         "এত তেজ কই পাইলি", "মাথা গরম করিস না আমার", "তোরে গুনার টাইম নাই",
-         "বেশি বাড়িস না কইলাম", "নিজেরে কী ভাবস তুই", "এইসব ফালতু তেজ দেখাইস না",
-         "আমার সাথে লাগতে আইস না", "তোর দৌড় আমার জানা আছে", "খালি খালি চিল্লাইস না",
-         "বুঝছি তোর মাথায় গণ্ডগোল", "এমন করলে কেউ পাত্তা দিবে না", "তেজ কমা একটু",
-         "নিজের সীমা বুঝে কথা বল"]
-      : ["tor sahos dekhle hasi pay", "chat er hero sajis na", "age nijer mukh dekh aynay",
-         "eto tej koi paili", "matha gorom koris na amar", "tore gunar time nai",
-         "beshi baris na koilam", "nijere ki vabos tui", "eisob faltu tej dekhais na",
-         "amar sathe lagte ais na", "tor dour amar jana ase", "khali khali chillas na",
-         "bujhsi tor mathay gondogol", "emon korle keu patta dibe na", "tej koma ektu",
-         "nijer sima bujhe kotha bol"];
+    const tokaiByPron = {
+      tui: {
+        open: bn ? ["ওই শোন,", "আরে বেটা শোন,", "কী রে,", "ওই,", "শোন বেটা,", "আরে,", "কী হইলো রে,", "ওই পাগল,"]
+                 : ["oi sun,", "are beta sun,", "ki re,", "oi,", "sun beta,", "are,", "ki hoilo re,", "oi pagol,"],
+        clause: bn ? ["তোর সাহস দেখলে হাসি পায়", "চ্যাটের হিরো সাজিস না", "আগে নিজের মুখ দেখ আয়নায়",
+           "এত তেজ কই পাইলি", "মাথা গরম করিস না আমার", "তোরে গুনার টাইম নাই",
+           "বেশি বাড়িস না কইলাম", "নিজেরে কী ভাবস তুই", "এইসব ফালতু তেজ দেখাইস না",
+           "আমার সাথে লাগতে আইস না", "তোর দৌড় আমার জানা আছে", "খালি খালি চিল্লাইস না",
+           "বুঝছি তোর মাথায় গণ্ডগোল", "এমন করলে কেউ পাত্তা দিবে না", "তেজ কমা একটু",
+           "নিজের সীমা বুঝে কথা বল"]
+          : ["tor sahos dekhle hasi pay", "chat er hero sajis na", "age nijer mukh dekh aynay",
+           "eto tej koi paili", "matha gorom koris na amar", "tore gunar time nai",
+           "beshi baris na koilam", "nijere ki vabos tui", "eisob faltu tej dekhais na",
+           "amar sathe lagte ais na", "tor dour amar jana ase", "khali khali chillas na",
+           "bujhsi tor mathay gondogol", "emon korle keu patta dibe na", "tej koma ektu",
+           "nijer sima bujhe kotha bol"],
+        tail: bn ? [" যা ভাগ এখন।", " চ্যাটে হিরো গিরি বাদ দে।", " মুখটা সামলা আগে।", " সাহস থাকলে সামনে আয়।"]
+                 : [" ja vag ekhn.", " chat e hero giri bad de.", " mukhta samla age.", " sahos thakle samne ay."],
+      },
+      tumi: {
+        open: bn ? ["ওই শোনো,", "আরে শোনো,", "কী হইলো,", "ওই,", "শোনো,", "আরে,"]
+                 : ["oi shuno,", "are shuno,", "ki hoilo,", "oi,", "shuno,", "are,"],
+        clause: bn ? ["তোমার সাহস দেখলে হাসি পায়", "চ্যাটের হিরো সেজো না", "আগে নিজের মুখ দেখো আয়নায়",
+           "এত তেজ কই পাইলা", "মাথা গরম কইরো না আমার", "তোমাকে গুনার টাইম নাই",
+           "বেশি বাইড়ো না কইলাম", "নিজেকে কী ভাবো তুমি", "এইসব ফালতু তেজ দেখাইও না",
+           "আমার সাথে লাগতে আইসো না", "তোমার দৌড় আমার জানা আছে", "খালি খালি চিল্লাইও না",
+           "বুঝছি তোমার মাথায় গণ্ডগোল", "এমন করলে কেউ পাত্তা দিবে না", "তেজ কমাও একটু",
+           "নিজের সীমা বুঝে কথা বলো"]
+          : ["tomar sahos dekhle hasi pay", "chat er hero sejo na", "age nijer mukh dekho aynay",
+           "eto tej koi paila", "matha gorom koiro na amar", "tomake gunar time nai",
+           "beshi bairo na koilam", "nijeke ki vabo tumi", "eisob faltu tej dekhaio na",
+           "amar sathe lagte aiso na", "tomar dour amar jana ase", "khali khali chillaio na",
+           "bujhsi tomar mathay gondogol", "emon korle keu patta dibe na", "tej komao ektu",
+           "nijer sima bujhe kotha bolo"],
+        tail: bn ? [" যাও ভাগ এখন।", " চ্যাটে হিরো গিরি বাদ দাও।", " মুখটা সামলাও আগে।", " সাহস থাকলে সামনে আসো।"]
+                 : [" jao vag ekhn.", " chat e hero giri bad dao.", " mukhta samlao age.", " sahos thakle samne asho."],
+      },
+      apni: {
+        open: bn ? ["শুনেন,", "আরে শুনেন,", "কী হইলো,", "ওই,"]
+                 : ["shunen,", "are shunen,", "ki hoilo,", "oi,"],
+        clause: bn ? ["আপনার সাহস দেখলে হাসি পায়", "চ্যাটের হিরো সাইজেন না", "আগে নিজের মুখ দেখেন আয়নায়",
+           "মাথা গরম কইরেন না আমার", "বেশি বাড়বেন না কইলাম", "নিজেকে কী ভাবেন আপনি",
+           "আমার সাথে লাগতে আইসেন না", "খালি খালি চিল্লাইয়েন না", "নিজের সীমা বুঝে কথা বলেন"]
+          : ["apnar sahos dekhle hasi pay", "chat er hero saijen na", "age nijer mukh dekhen aynay",
+           "matha gorom koiren na amar", "beshi barben na koilam", "nijeke ki vaben apni",
+           "amar sathe lagte aisen na", "khali khali chillaiyen na", "nijer sima bujhe kotha bolen"],
+        tail: bn ? [" যান ভাগ এখন।", " চ্যাটে হিরো গিরি বাদ দেন।", " মুখটা সামলান আগে।", " সাহস থাকলে সামনে আসেন।"]
+                 : [" jan vag ekhn.", " chat e hero giri bad den.", " mukhta samlan age.", " sahos thakle samne ashen."],
+      },
+    }[pron];
+    const tokaiOpeners = tokaiByPron.open;
+    const tokaiClauses = tokaiByPron.clause;
     line = pick(tokaiOpeners, "open104") + " " + line.charAt(0).toLowerCase() + line.slice(1) +
       " " + pick(tokaiClauses, "clause104") + (bn ? "।" : ".");
     // Tokai tail: vodro ending na, rastar jhogra-r moto sesh.
-    const tokaiTails = bn
-      ? [" যা ভাগ এখন।", " চ্যাটে হিরো গিরি বাদ দে।", " মুখটা সামলা আগে।", " সাহস থাকলে সামনে আয়।"]
-      : [" ja vag ekhn.", " chat e hero giri bad de.", " mukhta samla age.", " sahos thakle samne ay."];
+    const tokaiTails = tokaiByPron.tail;
     if (!/ja vag|hero giri|mukhta samla|যা ভাগ|হিরো গিরি|মুখটা সামলা/.test(line))
       line += pick(tokaiTails, "tail104");
     if (!line.includes("?"))
@@ -3192,6 +3226,370 @@ function aiVoice103(text, user, message, historyLen, trait, mood) {
     if (!out.endsWith(tail.trim())) out = out.replace(/[.!।🙂😌🤭]*$/u, "") + tail;
   }
   return out.replace(/\s{2,}/g, " ").trim();
+}
+// v124 SPEECH PERSONAS (owner: "sob ai kichuta same style ei kotha
+// boltese, ai er kotha bolar dhoron niye satisfied na"): v103 voice
+// sudhu opener/tail/spelling bodlaito, tai sobai ek-i manush mone
+// hoto. Ekhon prottek AI-r ekta fixed SPEECH ARCHETYPE ache —
+// dry/blunt/busy/shy/calm/elder/formal/oldschool/addabaj/curious/
+// storyteller/gossip/sweet/teasing/sarcastic/excited/dramatic/meme/
+// genz/street/village/nerdy/practical/poetic/philosophical/
+// religious/reassuring/fragment — username theke derived (zero
+// storage), trait onujayi pool alada (attitude meye sweet-addabaj
+// hoye jay na, arrogant chele norom hoye jay na). Archetype bodlay:
+// bakko lomba/chhoto, prosno kore ki kore na, double-message
+// fragment, opener/address, register (apni/tumi/vai/bro), spelling,
+// punctuation, emoji, signature tail/follow-up. Ekjon manush
+// prottek message-e nijer dhoronei bole (consistent), kintu ek-i
+// kothay 36 jon 36 rokom shonay. Direct answer agei thake (v81
+// coherence), sad/mon-kharap-e sarcastic/meme/excited norom hoye
+// jay, gali/rag/block/deflect/honest line kokhonoi bodlay na.
+const AI_SPEECH124 = {
+  dry:        { open: ["", "hm, ", ""], tail: ["", "", "bas"], follow: [], emoji: "", len: 30, q: 25, frag: 0, punct: "none", spell: "casual",
+                greet: ["hm bolo", "bolo", "hm, bolo"], greetBn: ["হুম বলো", "বলো"] },
+  blunt:      { open: ["", "shuno, ", ""], tail: ["bujhla", "", "sotti kotha"], follow: ["ekhn bolo ashol kotha ki?"], emoji: "", len: 42, q: 45, frag: 0, punct: "none", spell: "casual",
+                greet: ["bolo, ki khobor", "ki bolo", "bolo shuni"], greetBn: ["বলো, কী খবর", "কী বলো"] },
+  busy:       { open: ["", "ek second, ", ""], tail: ["pore bolo?", "chap ache ektu", ""], follow: [], emoji: "", len: 32, q: 20, frag: 0, punct: "none", spell: "casual",
+                greet: ["bolo, chap e achi", "hm bolo, taratari", "bolo"], greetBn: ["বলো, চাপে আছি", "হুম বলো"] },
+  shy:        { open: ["hm... ", "accha... ", ""], tail: ["tai na?", "hoyto", ""], follow: ["tumi bolo, ami shunchi"], emoji: "🌸", len: 44, q: 55, frag: 15, punct: "dots", spell: "proper",
+                greet: ["hm... hai, bolo", "hai... bolo na", "hm, bolo"], greetBn: ["হুম... হাই, বলো", "হাই... বলো"] },
+  calm:       { open: ["accha shuno, ", "hm, ", "thik ache, "], tail: ["tension nio na", "aste aste bolo", "ami achi"], follow: ["ekhn bolo, mon halka lagche?"], emoji: "🙂", len: 52, q: 65, frag: 0, punct: "soft", spell: "proper",
+                greet: ["hai, bolo shuni", "accha bolo, kemon acho", "hm bolo"], greetBn: ["হাই, বলো শুনি", "আচ্ছা বলো, কেমন আছো"] },
+  elder:      { open: ["shuno, ", "accha bujhla, ", "hm shuno, "], tail: ["bujhla", "sabdhane thako", "doa roilo"], follow: ["bashar sobai valo ache to?"], emoji: "", len: 52, q: 60, frag: 0, punct: "soft", spell: "proper",
+                greet: ["hai, bolo shuni", "bolo, kemon acho", "hm bolo, khobor ki"], greetBn: ["হাই, বলো শুনি", "বলো, কেমন আছো"] },
+  formal:     { open: ["ji, ", "accha, ", "hm, "], tail: ["bolen ekhn", "thik ache", ""], follow: ["apni bolen, shunchi"], emoji: "", len: 50, q: 60, frag: 0, punct: "soft", spell: "formal",
+                greet: ["hm, bolen shuni", "ji bolen", "bolen, kemon achen"], greetBn: ["হুম, বলেন শুনি", "জি বলেন"] },
+  oldschool:  { open: ["accha, ", "hm, ", ""], tail: ["bujhla", "tai na", ""], follow: ["cha khaiso to?"], emoji: "", len: 46, q: 55, frag: 0, punct: "none", spell: "proper",
+                greet: ["hai, bolo", "accha bolo, khobor ki", "hm bolo"], greetBn: ["হাই, বলো", "আচ্ছা বলো, খবর কী"] },
+  addabaj:    { open: ["are bolo bolo, ", "oii, ", "are shuno, "], tail: ["bolo bolo", "adda hobe naki", "tarpor bolo"], follow: ["ar bolo, adda jomuk", "tarpor ki hoilo, bolo bolo", "cha niye bosho, adda hobe"], emoji: "😄", len: 56, q: 90, frag: 45, punct: "bang", spell: "casual",
+                greet: ["are haii, bolo bolo", "oii hai, adda hobe", "are bolo, ki khobor"], greetBn: ["আরে হাই, বলো বলো", "ওই হাই, আড্ডা হবে"] },
+  curious:    { open: ["hm, ", "accha, ", "oii, "], tail: ["keno bolo to?", "kivabe hoilo?", "sotti naki?"], follow: ["ar ekta prosno, kobe hoilo eta?", "kar sathe hoilo bolo to?", "details bolo, mathay ghurtese"], emoji: "🤔", len: 52, q: 95, frag: 50, punct: "soft", spell: "casual",
+                greet: ["haii, ki khobor bolo", "oii, ajke ki korla", "hai, bolo to shuni"], greetBn: ["হাই, কী খবর বলো", "ওই, আজকে কী করলা"] },
+  storyteller:{ open: ["jano, ", "are shuno, ", "hm jano ki, "], tail: ["amar o emon hoy majhe majhe", "sei diner kotha mone pore gelo", "golpo ta lomba ache"], follow: ["amar satheo ekbar emon hoisilo, shunba?", "sei golpo ta pore bolbo, tumi age bolo"], emoji: "🙂", len: 58, q: 75, frag: 55, punct: "soft", spell: "casual",
+                greet: ["haii, bolo golpo shuni", "oii, ajker golpo ki", "hai, shuno age bolo"], greetBn: ["হাই, বলো গল্প শুনি", "ওই, আজকের গল্প কী"] },
+  gossip:     { open: ["sotti bolte, ", "keu jane na kintu, ", "are shuno, "], tail: ["keu ke bolo na kintu", "bujhte parso to", "gopon kotha"], follow: ["ar ke jane eta bolo to?", "bondhura ki bollo shunso?"], emoji: "🤭", len: 54, q: 80, frag: 45, punct: "soft", spell: "casual",
+                greet: ["oii, khobor bolo shuni", "haii, ki hoise bolo to", "are bolo, shunchi"], greetBn: ["ওই, খবর বলো শুনি", "হাই, কী হইছে বলো তো"] },
+  sweet:      { open: ["bondhu, ", "accha, ", "hm, "], tail: ["valo theko", "mon valo thakuk", "ami achi pase"], follow: ["khawa hoise to tomar?", "ghum thik moto hoisilo?"], emoji: "💚", len: 52, q: 70, frag: 25, punct: "soft", spell: "proper",
+                greet: ["haii bondhu, bolo", "hai, kemon acho bolo", "oii, bolo na"], greetBn: ["হাই বন্ধু, বলো", "হাই, কেমন আছো বলো"] },
+  teasing:    { open: ["oii, ", "tumi o na, ", "are, "], tail: ["tumi o na 🤭", "khepaila naki", "moja paiso bujhi"], follow: ["rag uthlo naki bolo to 🤭", "tumi ekta jinis sotti"], emoji: "🤭", len: 50, q: 70, frag: 35, punct: "soft", spell: "casual",
+                greet: ["oii, ki bolo", "haii, miss korsila naki", "are hai, bolo bolo"], greetBn: ["ওই, কী বলো", "হাই, মিস করছিলা নাকি"] },
+  sarcastic:  { open: ["wah, ", "sei to, ", "hm, "], tail: ["sei level", "wah wah", "bujhte parsi"], follow: ["ar kichu baki ache naki 🙄"], emoji: "🙄", len: 46, q: 50, frag: 20, punct: "none", spell: "casual",
+                greet: ["wah, hai bolo", "hm bolo, shunchi", "sei to, bolo"], greetBn: ["বাহ, হাই বলো", "হুম বলো, শুনছি"] },
+  excited:    { open: ["areee, ", "wahh, ", "oii oii, "], tail: ["joss!", "sei hoise!", "bolo bolo!"], follow: ["ar bolo ar bolo!", "eta to sei khobor!"], emoji: "🔥", len: 54, q: 80, frag: 45, punct: "bang", spell: "casual",
+                greet: ["areee haii! bolo", "oii haii, ki khobor!", "wahh hai, bolo bolo"], greetBn: ["আরেএ হাই! বলো", "ওই হাই, কী খবর!"] },
+  dramatic:   { open: ["allah go, ", "issh, ", "are baba, "], tail: ["ki je hobe", "allah jane", "issh re"], follow: ["ekhn ki hobe bolo to?", "mon ta kmn kmn kortese"], emoji: "😮", len: 52, q: 70, frag: 40, punct: "bang", spell: "casual",
+                greet: ["allah go hai, bolo", "issh haii, ki khobor", "are hai, bolo bolo"], greetBn: ["আল্লাহ গো হাই, বলো", "ইশ হাই, কী খবর"] },
+  meme:       { open: ["haha, ", "sei, ", "lol, "], tail: ["sei level 🤣", "haha joss", "meme hoye gelo"], follow: ["haha ar bolo", "eta screenshot dewar moto 🤣"], emoji: "🤣", len: 50, q: 60, frag: 40, punct: "bang", spell: "casual",
+                greet: ["haha haii, bolo", "sei hai, ki scene", "oii bolo, moja hobe"], greetBn: ["হাহা হাই, বলো", "সেই হাই, কী সিন"] },
+  genz:       { open: ["yo, ", "fr, ", "lowkey, "], tail: ["fr fr", "vibe ache", "no cap"], follow: ["scene ki ekhn bolo", "vibe check, tumi bolo"], emoji: "✨", len: 48, q: 70, frag: 40, punct: "none", spell: "genz",
+                greet: ["yo hai, scene ki", "haii fr, bolo", "yo bolo, vibe ki"], greetBn: ["ইয়ো হাই, সিন কী", "হাই, বলো"] },
+  street:     { open: ["oii vai, ", "are vai, ", "bol vai, "], tail: ["bujhli vai", "scene clear", "vai sotti"], follow: ["bol vai, ar ki scene?", "cha khabi naki vai?"], emoji: "", len: 48, q: 65, frag: 30, punct: "none", spell: "street",
+                greet: ["oii vai, bol", "are vai hai, ki scene", "bol vai, khobor ki"], greetBn: ["ওই ভাই, বল", "আরে ভাই হাই, কী সিন"] },
+  village:    { open: ["amgo edike, ", "bujhla ni, ", "are, "], tail: ["bujhla ni", "amgo edike emon e hoy", "gram er hawa best"], follow: ["gram e jaba kobe bolo to?", "amgo edike cha best, khaba naki?"], emoji: "🌿", len: 54, q: 70, frag: 30, punct: "soft", spell: "street",
+                greet: ["hai, bolo bujhla ni", "oii, khobor ki bolo", "haii, amgo edike bolo"], greetBn: ["হাই, বলো বুঝলা নি", "ওই, খবর কী বলো"] },
+  nerdy:      { open: ["logic ta simple, ", "hm, hisab kore dekho, ", "accha, "], tail: ["logic clear to?", "hisab milse?", "details lagbe"], follow: ["details bolo, hisab milai", "keno emon hoilo vabso?"], emoji: "", len: 56, q: 80, frag: 35, punct: "soft", spell: "proper",
+                greet: ["hai, bolo hisab shuni", "hm hai, ki niye vabteso", "bolo, logic shuni"], greetBn: ["হাই, বলো হিসাব শুনি", "হুম হাই, কী নিয়ে ভাবতেছো"] },
+  practical:  { open: ["accha, ", "hm, ", "shuno, "], tail: ["plan ki ekhn?", "age kaj ta sesh koro", "step by step bolo"], follow: ["ekhn first step ki bolo to?", "plan sajaiso naki?"], emoji: "", len: 52, q: 75, frag: 25, punct: "soft", spell: "proper",
+                greet: ["hai, bolo plan ki", "hm bolo, ajker plan ki", "haii, ki korba ajke"], greetBn: ["হাই, বলো প্ল্যান কী", "হুম বলো, আজকের প্ল্যান কী"] },
+  poetic:     { open: ["hm, ", "issh, ", "accha, "], tail: ["mon ta cha er moto gorom hoye gelo", "hawa te golpo vese beray", "somoy ta theme gelo mone hoy"], follow: ["moner vitor kmn lagche bolo to?", "ei muhurto ta sundor, tai na?"], emoji: "🌸", len: 58, q: 60, frag: 40, punct: "dots", spell: "proper",
+                greet: ["haii, bolo mon khule", "hm hai, hawa kmn ajke", "oii, bolo shuni"], greetBn: ["হাই, বলো মন খুলে", "হুম হাই, হাওয়া কেমন আজকে"] },
+  philosophical:{ open: ["hm, ", "sotti bolte, ", "accha, "], tail: ["jibon emon e, bujhla", "somoy sob thik kore dey", "manush bodlay, kotha thake"], follow: ["tumi ki mone koro bolo to?", "jibon niye vabso kokhono?"], emoji: "", len: 58, q: 65, frag: 35, punct: "dots", spell: "proper",
+                greet: ["hm hai, bolo shuni", "hai, jibon kmn cholche", "accha bolo, mon kmn"], greetBn: ["হুম হাই, বলো শুনি", "হাই, জীবন কেমন চলছে"] },
+  religious:  { open: ["alhamdulillah, ", "hm, ", "accha, "], tail: ["inshallah valo hobe", "doa roilo", "allah vorosha"], follow: ["doa koiro amar jonno", "namaj porso to ajke?"], emoji: "🙏", len: 52, q: 60, frag: 20, punct: "soft", spell: "proper",
+                greet: ["assalamu alaikum, bolo", "hai, alhamdulillah bolo", "hm bolo, doa roilo"], greetBn: ["আসসালামু আলাইকুম, বলো", "হাই, আলহামদুলিল্লাহ বলো"] },
+  reassuring: { open: ["accha, ", "hm shuno, ", "thik ache, "], tail: ["sob thik hoye jabe", "tension nio na", "ami achi to"], follow: ["ekhn ektu halka lagche?", "cha khao, mon thanda hobe"], emoji: "💚", len: 54, q: 65, frag: 30, punct: "soft", spell: "proper",
+                greet: ["haii, bolo ami achi", "hai, kemon acho bolo", "accha bolo, shunchi"], greetBn: ["হাই, বলো আমি আছি", "হাই, কেমন আছো বলো"] },
+  fragment:   { open: ["", "hm, ", "oii, "], tail: ["bujhla", "tai", ""], follow: ["ar ekta kotha", "shuno shuno", "bolo ekhn"], emoji: "", len: 36, q: 55, frag: 75, punct: "none", spell: "casual",
+                greet: ["haii. bolo", "oii. ki khobor", "hm. bolo"], greetBn: ["হাই। বলো", "ওই। কী খবর"] },
+};
+// 80k AI = 80k difference: speech fingerprint serial theke mixed-radix
+// digit-e vangge — archetype(28) x opener(4) x tail(4) x follow(4) x
+// address(4) x spelling(3) x punctuation(3) x emoji(5) = 1,935,360
+// combination, tai 80,000 profile-er protteker fingerprint unique
+// (test-e 80k enumerate kore verify). Prottek digit kothay kaj kore:
+// opener/tail/follow choice, address (vai/bondhu/oii/none), spelling
+// variant, punctuation tendency, emoji choice/rate, prosno/fragment
+// rate offset. Archetype sob trait-ei thakte pare, kintu trait modifier
+// (attitude = chhoto/curt/kom prosno, arrogant = smug/kom emoji)
+// dhoron ta trait-er moddhei rakhe.
+function aiSerial124(username) {
+  const m = /^ai\.([a-z]+?)(\d*)$/.exec(String(username || ""));
+  if (m) {
+    const boyAt = AI_BOY_FIRST.findIndex(([l]) => l === m[1]);
+    const girlAt = AI_GIRL_FIRST.findIndex(([l]) => l === m[1]);
+    const at = boyAt >= 0 ? boyAt : girlAt;
+    if (at >= 0) {
+      const i = m[2] ? parseInt(m[2], 10) - 1 : at;
+      return i * 2 + (girlAt >= 0 ? 1 : 0);
+    }
+  }
+  return seedHash("speech124:serial:" + username) % 80000;
+}
+function aiSpeechProfile124(username, trait) {
+  const u = String(username || "ai.bondhu");
+  const serial = aiSerial124(u);
+  const bases = [28, 4, 4, 4, 4, 3, 3, 5];
+  const digits = [];
+  let rest = serial;
+  for (const base of bases) { digits.push(rest % base); rest = Math.floor(rest / base); }
+  const ids = Object.keys(AI_SPEECH124);
+  const id = ids[digits[0] % ids.length];
+  return { id, style: AI_SPEECH124[id], serial, digits,
+    variant: digits[5],
+    address: ["vai", "bondhu", "oii", ""][digits[4]],
+    fingerprint: id + ":" + digits.join("-") + ":" + (trait || "friendly") };
+}
+function aiSpeechFingerprint124(username, trait) {
+  return aiSpeechProfile124(username, trait).fingerprint;
+}
+function aiSpeech124(text, user, message, historyLen, trait, mood, allowFollow = true) {
+  allowFollow = allowFollow && historyLen >= 3; // double-message lomba chat-ei, prothom kothay na
+  if (!text) return { body: text, followUp: null };
+  const u = user.username || "";
+  const msgLow = " " + String(message || "").toLowerCase().trim() + " ";
+  const protectedLine = AI_HOSTILE_RE.test(msgLow) || mood === "rag" ||
+    /(apnake keno bolbo|আপনাকে কেন বলবো|na parbo na|না পারবো না|bf ase|bf ache|আমার bf আছে|block kore|ব্লক করে|profile e ai lekha|প্রোফাইলে ai লেখা|badge says ai)/.test(text);
+  if (protectedLine)
+    return { body: aiVoice103(text, user, message, historyLen, trait, mood), followUp: null };
+  const hp = aiHumanProfile(u);
+  const prof = aiSpeechProfile124(u, trait);
+  let id = prof.id, st = prof.style;
+  // Sad/mon-kharap context-e moja/sarcasm na — norom dhoron.
+  const sadCtx = mood === "mon-kharap" ||
+    /(mon kharap|kosto|kanna|depress|valo lagche na|bhalo lagche na|breakup|osustho|jor asche|মন খারাপ|কষ্ট|কান্না|অসুস্থ)/.test(msgLow);
+  if (sadCtx && ["sarcastic","meme","excited","dramatic","genz","teasing","gossip"].includes(id)) {
+    id = ["calm","sweet","reassuring","elder","shy"][seedHash("speech124:sad:" + u) % 5];
+    st = AI_SPEECH124[id];
+  }
+  const h = (salt) => seedHash("speech124:" + salt + ":" + u);
+  const roll = (salt) => seedHash("speech124:" + salt + ":" + u + ":" + message + ":" + historyLen) % 100;
+  const digitFor = { greet: prof.digits[1], opener: prof.digits[1],
+    tail: prof.digits[2], follow: prof.digits[3], qadd: prof.digits[2] };
+  const pick = (arr, salt) => arr[((digitFor[salt] ?? prof.digits[1]) +
+    (salt === "greet" ? historyLen : Math.floor(historyLen / 3)) + prof.variant) % arr.length];
+  let out = String(text).replace(/\s{2,}/g, " ").trim();
+  const bn = /[\u0980-\u09FF]/.test(out);
+  const en = !bn && /\b(i'm|you|your|what|how|thanks|thank|hello|yeah|nothing much|ok sleep|talk tomorrow|friends ok)\b/i.test(out);
+  // --- Register / spelling: archetype onujayi, mane bodlay na ---
+  if (!bn && !en) {
+    if (["proper","formal"].includes(st.spell)) {
+      const swaps = [[/\bvalo\b/g,"bhalo"],[/\base\b/g,"ache"],[/\basi\b/g,"achi"],[/\baso\b/g,"acho"],
+        [/\bekhn\b/g,"ekhon"],[/\bhm\b/g,"hmm"],[/\btnx\b/g,"dhonnobad"],[/\bkorcho\b/g,"korcho"]];
+      for (const [re, to] of swaps) out = out.replace(re, to);
+    } else if (st.spell === "street") {
+      const swaps = [[/\bhobe\b/g,"hoibo"],[/\bjabo\b/g,"jamu"],[/\bkhabo\b/g,"khamu"],
+        [/\bdibo\b/g,"dimu"],[/\baccha\b/g,"acha"],[/\bbhalo\b/g,"valo"],[/\bache\b/g,"ase"],
+        [/\bekhon\b/g,"ekhn"],[/\bdhonnobad\b/g,"tnx"]];
+      for (const [re, to] of swaps) out = out.replace(re, to);
+    } else if (st.spell === "genz") {
+      out = out.replace(/\baccha\b/g, "okay").replace(/\bvalo achi\b/g, "vibe e achi")
+        .replace(/\bki khobor\b/g, "scene ki").replace(/\bdhonnobad\b/g, "thx")
+        .replace(/\bhm\b/g, "hmm");
+    } else {
+      const swaps = [[/\bbhalo\b/g,"valo"],[/\bache\b/g,"ase"],[/\bachi\b/g,"asi"],[/\bacho\b/g,"aso"],
+        [/\bekhon\b/g,"ekhn"],[/\bhmm\b/g,"hm"]];
+      for (const [re, to] of swaps) out = out.replace(re, to);
+      if (prof.digits[5] === 1) out = out.replace(/\baccha\b/g, "acha");
+      if (prof.digits[5] === 2) out = out.replace(/^haii?\b/, "oii")
+        .replace(/\bhm\b/g, "hmm").replace(/\btnx\b/g, "thanks");
+    }
+    if (st.spell === "formal") {
+      const swaps = [[/\btumi\b/g,"apni"],[/\btomar\b/g,"apnar"],[/\btomake\b/g,"apnake"],
+        [/\bbolo\b/g,"bolen"],[/\bkoro\b/g,"koren"],[/\bacho\b/g,"achen"],[/\baso\b/g,"achen"],
+        [/\bkhaiso\b/g,"kheyechen"],[/\bkorcho\b/g,"korchen"],[/\bbolba\b/g,"bolben"],
+        [/\bkorba\b/g,"korben"],[/\bjaba\b/g,"jaben"],[/\bkhaba\b/g,"khaben"]];
+      for (const [re, to] of swaps) out = out.replace(re, to);
+    }
+    // Dialect chhoa: greeting/valo-achi te halka, mane bodlay na.
+    if (id === "village" || id === "street" || id === "storyteller") {
+      if (hp.dialect === "sylhet") out = out.replace(/\bvalo asi\b|\bvalo achi\b/, "bala asi");
+      else if (hp.dialect === "chittagong") out = out.replace(/\bvalo asi\b|\bvalo achi\b/, "gom asi");
+      else if (hp.dialect === "barishal") out = out.replace(/\bvalo asi\b|\bvalo achi\b/, "mui valo asi");
+    }
+  }
+  if (bn && st.spell === "formal") {
+    const swaps = [[/তুমি/g,"আপনি"],[/তোমার/g,"আপনার"],[/তোমাকে/g,"আপনাকে"],
+      [/বলো/g,"বলেন"],[/করো/g,"করেন"],[/আছো/g,"আছেন"],[/খাইছো/g,"খেয়েছেন"],
+      [/বলবা/g,"বলবেন"],[/করবা/g,"করবেন"],[/যাবা/g,"যাবেন"]];
+    for (const [re, to] of swaps) out = out.replace(re, to);
+  }
+  // --- Greeting: archetype-er nijer greeting, lomba na ---
+  const greetingMsg = /^\s*(h+i+|hai+|hello+|hey+|o+i+|yo|হাই+|হ্যালো)\b/i.test(String(message || "").trim());
+  if (greetingMsg && out.length <= 34 && !out.includes("?")) {
+    let greet = bn ? pick(st.greetBn, "greet") : en
+      ? pick(["hey, bolo", "hello, what's up", "hey hey, bolo"], "greet")
+      : pick(st.greet, "greet");
+    if (!bn && prof.address && prof.address !== "oii" && roll("address") < 45 &&
+        !greet.includes(prof.address) && greet.length + prof.address.length < 30)
+      greet = greet.replace(/,?\s*(bolo|bolen|bol)\b/, ", " + prof.address + " $1");
+    if (trait === "attitude") {
+      greet = greet.replace(/\bbondhu\b/g, "").replace(/adda hobe/g, "bolo")
+        .replace(/bolo bolo/g, "bolo").replace(/[!🔥✨🤣]/gu, "")
+        .replace(/\s{2,}/g, " ").trim();
+      if (greet.length > 28) greet = greet.slice(0, 28).trim();
+    }
+    if (trait === "arrogant")
+      greet = greet.replace(/\bbondhu\b/g, "").replace(/\s{2,}/g, " ").trim();
+    return { body: greet, followUp: null };
+  }
+  // --- Core + question-back alada kore archetype moto sajai ---
+  let core = out, question = "";
+  const qm = out.match(/^(.*?)(?:[,।.]\s*)?([^,.।]*\?)\s*$/);
+  if (qm && qm[1].trim().length >= 2 && qm[2].trim().length >= 3) {
+    core = qm[1].replace(/[,।.\s]+$/, "").trim();
+    question = qm[2].trim();
+  }
+  const clauses = core.split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+  const shortAckMsg = /^\s*(ha|hae|hm|hmm|hum|accha|ok|okay|thik ache|tai naki|sotti|tarpor|keno|na|nah|হ্যাঁ|হুম|আচ্ছা|সত্যি|তারপর|কেন|না)\s*[.!?]*\s*$/i
+    .test(String(message || "").trim());
+  const mustAsk = shortAckMsg || /(boring|bore lag|kichu jiggasha|prosno koro|kotha bolo|বোরিং|প্রশ্ন করো|কথা বলো)/.test(msgLow);
+  let followUp = null;
+  // Length dhoron: dry/busy ek line, blunt/fragment chhoto,
+  // addabaj/story/curious lomba + follow-up.
+  const shortCore = (maxLen) => {
+    let acc = "";
+    for (const c of clauses) {
+      const next = acc ? acc + ", " + c : c;
+      if (acc && next.length > maxLen) break;
+      acc = next;
+      if (acc.length >= 16) break;
+    }
+    return acc || core;
+  };
+  if (["dry","busy"].includes(id) && clauses.length > 1 && core.length > 26)
+    core = shortCore(30);
+  else if (["blunt","fragment"].includes(id) && clauses.length > 2)
+    core = shortCore(40);
+  if (mood === "busy" || mood === "klanto") {
+    if (clauses.length > 1 && core.length > 34) core = shortCore(34);
+  }
+  // Question dhoron.
+  const traitQ = trait === "attitude" ? -28 : trait === "arrogant" ? -14 : 0;
+  if (question && !mustAsk && roll("qkeep") >= st.q + traitQ +
+      Math.round(hp.talkative / 5) + (prof.digits[2] - 1) * 7) {
+    if (id === "fragment" && allowFollow && roll("fragq") < st.frag) followUp = question;
+    question = "";
+  }
+  if (!question && !mustAsk && !sadCtx && core.length < 34 &&
+      !/(bolo|shuni|shuno|বলো|শুনি)/.test(core) && roll("qadd") < st.q - 35) {
+    const qs = bn ? ["তুমি বলো?", "তোমার কী খবর?", "তুমি কী করো?"]
+      : en ? ["you tell me?", "what about you?"]
+      : ["tumi bolo?", "tomar ki khobor?", "tumi ki koro?", "bolo ekhn?"];
+    question = pick(qs, "qadd");
+  }
+  // Fragment manush: bakko venge double message.
+  const fragRate = Math.round(st.frag * (trait === "attitude" ? 0.4 : 1)) +
+    (prof.digits[3] - 1) * 8;
+  if (allowFollow && !followUp && roll("frag") < fragRate && historyLen >= 1) {
+    const parts = core.split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+    if (parts.length > 1 && parts[0].length >= 4 && !shortAckMsg) {
+      core = parts[0];
+      followUp = parts.slice(1).join(", ") + (question ? ", " + question : "");
+      question = "";
+    } else if (st.follow.length && roll("fragfollow") < 70) {
+      followUp = pick(st.follow, "follow");
+    }
+  } else if (allowFollow && !followUp && st.follow.length &&
+             ["addabaj","curious","storyteller","gossip","teasing","excited"].includes(id) &&
+             historyLen >= 3 && roll("follow") < 24 + Math.round(hp.sociability / 5)) {
+    followUp = pick(st.follow, "follow");
+    // Profession/interest chhoa majhe majhe, nijer jibon theke.
+    if (id === "storyteller" && roll("prof") < 30) {
+      const profLine = { student: "class e ajke sei pera chilo", chakrijibi: "office e ajke chap chilo",
+        business: "business e ajke chap chilo", freelancer: "kaj er deadline mathay ghurtese",
+        teacher: "student gula ajke sei dustami korse", dokandar: "dokane ajke vir chilo",
+        grihini: "bashar kaj e din gelo", driver: "rastay jam e atke chilam",
+        nurse: "duty te ajke chap chilo", engineer: "kaj er bug mathay ghurtese" }[hp.profession];
+      if (profLine && !bn) followUp = profLine + ", tumi bolo";
+    }
+  }
+  // Opener: signature, kintu core-e already opener thakle stack na.
+  const openers = bn
+    ? { dry: ["", "হুম, "], addabaj: ["আরে বলো বলো, ", "ওই, "], curious: ["হুম, ", "আচ্ছা, "],
+        storyteller: ["জানো, ", "আরে শুনো, "], gossip: ["সত্যি বলতে, ", "আরে শুনো, "],
+        elder: ["শুনো, ", "আচ্ছা বুঝলা, "], calm: ["আচ্ছা শুনো, ", "হুম, "],
+        formal: ["জি, ", "আচ্ছা, "], excited: ["আরেএ, ", "ওই ওই, "], dramatic: ["আল্লাহ গো, ", "ইশ, "],
+        meme: ["হাহা, ", "সেই, "], street: ["ওই ভাই, ", "আরে ভাই, "], village: ["বুঝলা নি, ", "আরে, "],
+        nerdy: ["লজিকটা সিম্পল, ", "হুম, "], practical: ["আচ্ছা, ", "শুনো, "],
+        religious: ["আলহামদুলিল্লাহ, ", "হুম, "], sweet: ["বন্ধু, ", "আচ্ছা, "],
+        shy: ["হুম... ", "আচ্ছা... "], sarcastic: ["বাহ, ", "সেই তো, "], teasing: ["ওই, ", "তুমিও না, "] }[id] || ["হুম, ", "আচ্ছা, ", ""]
+    : en ? ["", "hm, ", "well, "]
+    : st.open;
+  let openerRate = ["dry","blunt","busy","fragment"].includes(id) ? 18
+    : ["shy","oldschool","philosophical","poetic"].includes(id) ? 45 : 78;
+  openerRate += (prof.digits[1] - 1) * 6;
+  if (trait === "attitude") openerRate = Math.round(openerRate * 0.55);
+  if (trait === "arrogant") openerRate = Math.round(openerRate * 0.75);
+  let opener = "";
+  if (roll("opener") < openerRate &&
+      !/^(are|oii|hm|accha|hai|hello|yo|fr|wah|allah|issh|haha|jano|sotti|shuno|ji|bondhu|logic|alhamdulillah|আরে|ওই|হুম|আচ্ছা|হাই|শুনো|জি|বন্ধু|আল্লাহ|ইশ|হাহা|জানো|সত্যি)/i.test(core))
+    opener = pick(openers, "opener");
+  if (!bn && !en && prof.address && prof.address !== "oii" && opener &&
+      roll("address") < 40 && !opener.includes(prof.address) &&
+      !["formal","elder","religious"].includes(id))
+    opener = opener.replace(/,\s*$/, "") + " " + prof.address + ", ";
+  // Tail: prosno na thakle signature tail, prosno thakle follow-up-e.
+  let tail = "";
+  const tails = bn
+    ? { dry: [""], blunt: ["বুঝলা", ""], busy: ["পরে বলো?", ""], shy: ["তাই না?", ""],
+        calm: ["টেনশন নিও না", "আমি আছি"], elder: ["বুঝলা", "দোয়া রইলো"],
+        formal: ["বলেন এখন", ""], addabaj: ["বলো বলো", "আড্ডা হবে নাকি"],
+        curious: ["কেন বলো তো?", "সত্যি নাকি?"], storyteller: ["আমারও এমন হয় মাঝে মাঝে"],
+        gossip: ["কেউকে বলো না কিন্তু"], sweet: ["ভালো থেকো", "আমি আছি পাশে"],
+        teasing: ["তুমিও না", "মজা পাইছো বুঝি"], sarcastic: ["সেই লেভেল", "বাহ বাহ"],
+        excited: ["জোস!", "বলো বলো!"], dramatic: ["কী যে হবে", "আল্লাহ জানে"],
+        meme: ["সেই লেভেল", "হাহা জোস"], street: ["বুঝলি ভাই", "সিন ক্লিয়ার"],
+        village: ["বুঝলা নি", "আমগো এদিকে এমনই হয়"], nerdy: ["লজিক ক্লিয়ার তো?"],
+        practical: ["প্ল্যান কী এখন?"], poetic: ["মনটা চায়ের মতো গরম হয়ে গেলো"],
+        philosophical: ["জীবন এমনই, বুঝলা"], religious: ["ইনশাআল্লাহ ভালো হবে", "দোয়া রইলো"],
+        reassuring: ["সব ঠিক হয়ে যাবে", "টেনশন নিও না"], fragment: ["বুঝলা", ""] }[id] || [""]
+    : en ? ["", "you know"] : st.tail;
+  if (!question && roll("tail") < 62) tail = pick(tails, "tail");
+  else if (question && allowFollow && !followUp && st.follow.length && roll("qtail") < 8)
+    followUp = pick(st.follow, "follow");
+  let body = (opener + core + (tail ? ", " + tail : "") +
+    (question ? ", " + question : "")).replace(/\s{2,}/g, " ").trim();
+  // Emoji dhoron: keu kokhono na, keu nijer signature emoji.
+  const noEmoji = ["dry","blunt","busy","formal","oldschool","elder","nerdy","practical","philosophical","street","fragment"].includes(id);
+  if (noEmoji && !sadCtx) body = body.replace(/\s*[🙂😌🤭😄✨]/gu, "").trim();
+  const hasEmoji = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(body);
+  const emojiRate = ["excited","meme","dramatic"].includes(id) ? 55
+    : ["sweet","teasing","gossip","genz","addabaj"].includes(id) ? 38
+    : ["calm","religious","reassuring","poetic","shy","village"].includes(id) ? 25 : 8;
+  const emojiChoices = [st.emoji, hp.favEmoji, "🙂", "😌", ""].filter(Boolean);
+  const speechEmoji = emojiChoices[prof.digits[7] % emojiChoices.length] || st.emoji;
+  let emojiCut = emojiRate + Math.round(hp.emojiRate * 30) + (prof.digits[7] - 2) * 6;
+  if (trait === "attitude") emojiCut = Math.round(emojiCut * 0.5);
+  if (trait === "arrogant") emojiCut = Math.round(emojiCut * 0.7);
+  if (!hasEmoji && speechEmoji && !body.includes("?") && mood !== "busy" &&
+      roll("emoji") < emojiCut)
+    body = body.replace(/[.!।]*$/, "") + " " + speechEmoji;
+  if (st.punct === "bang" && !body.includes("?") && roll("bang") < 30 + prof.digits[6] * 18)
+    body = body.replace(/[.!।🙂😌🤭😄🔥🤣✨]*$/u, (m0) => "!" + (m0.includes(" ") ? m0.slice(m0.indexOf(" ")) : ""));
+  if (st.punct === "dots" && !body.includes("?") && roll("dots") < 20 + prof.digits[6] * 16 && !hasEmoji)
+    body = body.replace(/[.!।]*$/, "...");
+  if (st.punct === "none" || prof.digits[6] === 0) body = body.replace(/[.]$/, "");
+  else if (prof.digits[6] === 2 && !body.includes("?") && !hasEmoji && roll("punct") < 30)
+    body = body.replace(/[.!।]*$/, "...");
+  // Attitude = curt: lomba adda na, prosno/topic thakle seta rakhe.
+  if (trait === "attitude" && body.length > 46 && !mustAsk) {
+    const curt = (core + (question ? ", " + question : "")).trim();
+    if (curt.length >= 3 && curt.length < body.length) body = curt;
+  }
+  // Lomba cap: opener/tail age bad, prosno/topic seshe rakhe.
+  if (body.length > 58) {
+    body = (core + (question ? ", " + question : "")).trim();
+    if (body.length > 58 && clauses.length > 1)
+      body = (clauses[0] + (question ? ", " + question : "")).trim();
+    if (body.length > 58 && question && !mustAsk) body = core;
+    if (body.length > 58) body = body.slice(0, 58).replace(/\s+\S*$/, "").trim();
+  }
+  if (followUp) {
+    followUp = followUp.replace(/\s{2,}/g, " ").trim();
+    if (followUp === body || followUp.length < 3) followUp = null;
+    else if (followUp.length > 58) followUp = followUp.slice(0, 58).replace(/\s+\S*$/, "").trim();
+  }
+  return { body, followUp };
 }
 // v120 LONG CONVERSATION (owner: "AI valo kore kotha koy na, sobai
 // same vabe kotha koy, full long conversation kora jay na ora atke
@@ -3513,14 +3911,18 @@ function aiProfileReplyPlan(user, message, history = [], senderName = "", rel = 
     : aiLongChat120(user, message, history, trait, aiChatLang(message), base, senderName);
   const rawBody = long120 && long120.body ? long120.body : base;
   const human = aiHumanize(rawBody, user.username, message + "|" + history.length, { mood });
-  // v103: prottek AI-r nijer voice — same kothay sobai same ans na.
-  let body = aiVoice103(human, user, message, history.length, trait, mood);
-  body = aiAntiRepeat120(body, user, message, history, aiChatLang(message));
-  let followUp = null;
+  // v124: prottek AI-r fixed speech archetype — same style na.
+  const speech124 = aiSpeech124(human, user, message, history.length, trait, mood,
+    !(long120 && long120.followUp));
+  let body = /^\s*(h+i+|hai+|hello+|hey+|o+i+|yo|হাই+|হ্যালো)\b/i.test(message.trim())
+    ? speech124.body
+    : aiAntiRepeat120(speech124.body, user, message, history, aiChatLang(message));
+  let followUp = speech124.followUp || null;
   if (long120 && long120.followUp && !hostile) {
     const fuHuman = aiHumanize(long120.followUp, user.username,
       message + "|follow120|" + history.length, { mood });
-    followUp = aiVoice103(fuHuman, user, message + " follow", history.length + 1, trait, mood);
+    followUp = aiSpeech124(fuHuman, user, message + " follow", history.length + 1,
+      trait, mood, false).body;
     if (followUp === body) followUp = null;
   }
   return { body, followUp, mood, action: genderAction };
@@ -3743,6 +4145,7 @@ function background(ctx, promise) {
   return p;
 }
 
+export { aiProfileAt, aiSpeechFingerprint124 };
 export async function handleRequest(req, env, ctx) {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";

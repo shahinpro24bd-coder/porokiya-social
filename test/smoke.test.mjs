@@ -1,7 +1,7 @@
 // Smoke test: real API handler + in-memory D1 (node:sqlite) / KV shims.
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import { handleRequest } from "../functions/_lib/app.js";
+import { handleRequest, aiProfileAt, aiSpeechFingerprint124 } from "../functions/_lib/app.js";
 
 const root = new URL("..", import.meta.url).pathname;
 const sqlite = new DatabaseSync(":memory:");
@@ -769,8 +769,8 @@ check("cache: shell no-cache, versioned code immutable + SW v89/assets v89",
   readFileSync(root + "public/_headers", "utf8").includes("/index.html") &&
   readFileSync(root + "public/_headers", "utf8").includes("Cache-Control: no-cache") &&
   readFileSync(root + "public/_headers", "utf8").includes("immutable") &&
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v123") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=123"));
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v124") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=124"));
 check("speed v58/v59: schema marker fast-path, background AI work, light polling", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
@@ -2178,7 +2178,7 @@ check("v86 boot splash in index: logo/spinner/watchdog reload, never blank", (()
   const idx = readFileSync(root + "public/index.html", "utf8");
   return idx.includes('id="boot-splash"') && idx.includes("boot-spin") &&
     idx.includes("__dnjBootTimer") && idx.includes('id="boot-reload"') &&
-    idx.includes("styles.css?v=123") && idx.includes("config.js?v=123");
+    idx.includes("styles.css?v=124") && idx.includes("config.js?v=124");
 })());
 check("v86 api timeout + me retry + booted flag on first paint", (() => {
   return appJs.includes("AbortController") && appJs.includes("timeoutMs = 15000") &&
@@ -2192,8 +2192,8 @@ check("v86 guest reels: retry, error+Retry, No videos only on true empty", (() =
 })());
 check("v86 SW resilient install + navigation falls back to cached shell", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
-  return sw.includes("dnjbook-shell-v123") && sw.includes("Promise.allSettled") &&
-    sw.includes('caches.match("/index.html")') && sw.includes("/app.js?v=123");
+  return sw.includes("dnjbook-shell-v124") && sw.includes("Promise.allSettled") &&
+    sw.includes('caches.match("/index.html")') && sw.includes("/app.js?v=124");
 })());
 check("v86 server cold-start: parallel PRAGMA, marker stays 85 (no full reseed)", (() => {
   const srv = readFileSync(root + "functions/_lib/app.js", "utf8");
@@ -2213,7 +2213,7 @@ check("v87 SW photo+image runtime cache, shell v108", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
   return sw.includes("dnjbook-img-v90") && sw.includes('url.pathname.startsWith("/api/photo/")') &&
     sw.includes('e.request.destination === "image"') && sw.includes("trimImgCache") &&
-    sw.includes("/app.js?v=123") && sw.includes("/styles.css?v=123");
+    sw.includes("/app.js?v=124") && sw.includes("/styles.css?v=124");
 })());
 check("v87 cached feed instant paint + save", (() =>
   appJs.includes("dnjbook-feed-cache") && appJs.includes("cached.userId === me.id"))());
@@ -2228,7 +2228,7 @@ check("v87 lazy images + smaller avatar/photo on slow net", (() =>
 check("v87 preload + headers long-cache static", (() => {
   const idx = readFileSync(root + "public/index.html", "utf8");
   const hdrs = readFileSync(root + "public/_headers", "utf8");
-  return idx.includes('rel="preload" href="/app.js?v=123"') &&
+  return idx.includes('rel="preload" href="/app.js?v=124"') &&
     hdrs.includes("/icons/*") && hdrs.includes("max-age=604800");
 })());
 r = await call("GET", "/api/me?lite=1", { cookie: shahinCookie });
@@ -2281,8 +2281,8 @@ check("v88 daily posts: mundane FB style, motivational poster na",
   new Set(v88daily).size >= 15,
   JSON.stringify(v88daily.slice(0, 5)));
 check("v89 guards: SW/assets v105 + comment version v88 (no replace flood) + audit rule",
-  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v123") &&
-  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=123") &&
+  readFileSync(root + "public/sw.js", "utf8").includes("dnjbook-shell-v124") &&
+  readFileSync(root + "public/index.html", "utf8").includes("app.js?v=124") &&
   readFileSync(root + "functions/_lib/app.js", "utf8").includes('AI_COMMENT_VERSION = "v88"') &&
   readFileSync(root + "README.md", "utf8").includes("Human audit (v88)"));
 
@@ -2331,21 +2331,21 @@ check("v89 budget reported in activity response",
 check("v91 force update: SW skipWaiting/claim/postMessage + version.json", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
   const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
-  return sw.includes("const VERSION = 123") && sw.includes("self.skipWaiting()") &&
+  return sw.includes("const VERSION = 124") && sw.includes("self.skipWaiting()") &&
     sw.includes("self.clients.claim()") && sw.includes('"dnjbook-update"') &&
     sw.includes('e.data.type === "SKIP_WAITING"') &&
-    sw.includes('cache: "reload"') && ver.version === 123;
+    sw.includes('cache: "reload"') && ver.version === 124;
 })());
 check("v91 force update: inline version check + cache-bust reload guard", (() => {
   const idx = readFileSync(root + "public/index.html", "utf8");
-  return idx.includes("window.__dnjVersion=123") &&
+  return idx.includes("window.__dnjVersion=124") &&
     idx.includes('fetch("/version.json?ts="') && idx.includes('cache:"no-store"') &&
     idx.includes("dnjbook-force-") && idx.includes('location.replace("/?v="') &&
     idx.includes('updateViaCache:"none"') &&
-    idx.indexOf("__dnjVersion") < idx.indexOf('<script src="/app.js?v=123">');
+    idx.indexOf("__dnjVersion") < idx.indexOf('<script src="/app.js?v=124">');
 })());
 check("v91 force update: app.js updateViaCache none + periodic version check", (() =>
-  appJs.includes("const APP_VERSION = 123") &&
+  appJs.includes("const APP_VERSION = 124") &&
   appJs.includes('register("/sw.js", { updateViaCache: "none" })') &&
   appJs.includes("updatefound") && appJs.includes('postMessage({ type: "SKIP_WAITING" })') &&
   appJs.includes("Number(d.version) > APP_VERSION"))());
@@ -2393,10 +2393,10 @@ check("v98 guards: SW/assets/version 104", (() => {
   const sw = readFileSync(root + "public/sw.js", "utf8");
   const idx = readFileSync(root + "public/index.html", "utf8");
   const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
-  return sw.includes("const VERSION = 123") && sw.includes("dnjbook-shell-v123") &&
-    sw.includes("/styles.css?v=123") && sw.includes("/app.js?v=123") &&
-    idx.includes("window.__dnjVersion=123") && idx.includes("styles.css?v=123") &&
-    appJs.includes("const APP_VERSION = 123") && ver.version === 123;
+  return sw.includes("const VERSION = 124") && sw.includes("dnjbook-shell-v124") &&
+    sw.includes("/styles.css?v=124") && sw.includes("/app.js?v=124") &&
+    idx.includes("window.__dnjVersion=124") && idx.includes("styles.css?v=124") &&
+    appJs.includes("const APP_VERSION = 124") && ver.version === 124;
 })());
 
 // --- v95: ager UI back (owner: "Ager Ui back an") ---
@@ -2500,14 +2500,14 @@ check("v98 profile premium scoped + SW/assets/version 104", (() => {
   const idx = readFileSync(root + "public/index.html", "utf8");
   const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
   return appJs.includes("profile-hero profile-premium") &&
-    appJs.includes("profile-premium-seg") && appJs.includes("const APP_VERSION = 123") &&
+    appJs.includes("profile-premium-seg") && appJs.includes("const APP_VERSION = 124") &&
     css.includes(".profile-premium .cover{height:296px") &&
     css.includes(".profile-premium .stat-row{grid-template-columns:repeat(5,1fr)") &&
     css.includes(".profile-premium .ai-badge-profile{font-size:10px") &&
     css.includes(".profile-premium-seg button.active{color:#fff}") &&
-    sw.includes("const VERSION = 123") && sw.includes("dnjbook-shell-v123") &&
-    sw.includes("/styles.css?v=123") && idx.includes("/app.js?v=123") &&
-    idx.includes("window.__dnjVersion=123") && ver.version === 123;
+    sw.includes("const VERSION = 124") && sw.includes("dnjbook-shell-v124") &&
+    sw.includes("/styles.css?v=124") && idx.includes("/app.js?v=124") &&
+    idx.includes("window.__dnjVersion=124") && ver.version === 124;
 })());
 // --- v99: whole UI decent photo-first (inspired style, no brand) ---
 check("v99 whole UI decent + readable AI badge + no share + SW/assets/version 104", (() => {
@@ -2542,11 +2542,11 @@ check("v99 whole UI decent + readable AI badge + no share + SW/assets/version 10
     !layer.includes("Instagram") && !appJs.includes(">Instagram<") &&
     !appJs.includes("data-share") && !appJs.includes('data-act="share"') &&
     !appJs.includes("navigator.share") && !appJs.includes('icon("share")') &&
-    appJs.includes("const APP_VERSION = 123") &&
-    sw.includes("const VERSION = 123") && sw.includes("dnjbook-shell-v123") &&
-    sw.includes("/styles.css?v=123") && sw.includes("/app.js?v=123") &&
-    idx.includes("window.__dnjVersion=123") && idx.includes("styles.css?v=123") &&
-    idx.includes("app.js?v=123") && ver.version === 123;
+    appJs.includes("const APP_VERSION = 124") &&
+    sw.includes("const VERSION = 124") && sw.includes("dnjbook-shell-v124") &&
+    sw.includes("/styles.css?v=124") && sw.includes("/app.js?v=124") &&
+    idx.includes("window.__dnjVersion=124") && idx.includes("styles.css?v=124") &&
+    idx.includes("app.js?v=124") && ver.version === 124;
 })());
 // --- v100: newsfeed photo-first, no reels shelf, inline video post ---
 check("v100 newsfeed: stories circle + full-width post + no shelf + inline video + SW/assets/version 104", (() => {
@@ -2574,11 +2574,11 @@ check("v100 newsfeed: stories circle + full-width post + no shelf + inline video
     appJs.includes('class="card post home-video-post"') &&
     appJs.includes("(homeInlineIdx + 1) * 4") &&
     !appJs.includes("data-share") && !appJs.includes('icon("share")') &&
-    appJs.includes("const APP_VERSION = 123") &&
-    sw.includes("const VERSION = 123") && sw.includes("dnjbook-shell-v123") &&
-    sw.includes("/styles.css?v=123") && sw.includes("/app.js?v=123") &&
-    idx.includes("window.__dnjVersion=123") && idx.includes("styles.css?v=123") &&
-    idx.includes("app.js?v=123") && ver.version === 123;
+    appJs.includes("const APP_VERSION = 124") &&
+    sw.includes("const VERSION = 124") && sw.includes("dnjbook-shell-v124") &&
+    sw.includes("/styles.css?v=124") && sw.includes("/app.js?v=124") &&
+    idx.includes("window.__dnjVersion=124") && idx.includes("styles.css?v=124") &&
+    idx.includes("app.js?v=124") && ver.version === 124;
 })());
 
 // --- v101: stories kom + status post clean, color combo same ---
@@ -2610,11 +2610,11 @@ check("v101 newsfeed: stories 6ta chhoto + status plain text + label action + SW
     layer.includes(".feed-composer .composer-photo-btn svg") &&
     layer.includes(".feed-stories .story-plus{background:var(--blue);color:#fff}") &&
     !layer.includes("Instagram") && !appJs.includes("data-share") &&
-    appJs.includes("const APP_VERSION = 123") &&
-    sw.includes("const VERSION = 123") && sw.includes("dnjbook-shell-v123") &&
-    sw.includes("/styles.css?v=123") && sw.includes("/app.js?v=123") &&
-    idx.includes("window.__dnjVersion=123") && idx.includes("styles.css?v=123") &&
-    idx.includes("app.js?v=123") && ver.version === 123;
+    appJs.includes("const APP_VERSION = 124") &&
+    sw.includes("const VERSION = 124") && sw.includes("dnjbook-shell-v124") &&
+    sw.includes("/styles.css?v=124") && sw.includes("/app.js?v=124") &&
+    idx.includes("window.__dnjVersion=124") && idx.includes("styles.css?v=124") &&
+    idx.includes("app.js?v=124") && ver.version === 124;
 })());
 // --- v102: AI lekha normal text, badge/chip background na ---
 check("v102 AI normal text: no chip/background/border + SW/assets/version 104", (() => {
@@ -2630,11 +2630,11 @@ check("v102 AI normal text: no chip/background/border + SW/assets/version 104", 
     layer.includes("font-weight:600") && !layer.includes("border-radius:999px") &&
     !layer.includes("background:var(--surface-2)") &&
     appJs.includes('>AI</span>') && !appJs.includes('>AI profile</span>') &&
-    appJs.includes("const APP_VERSION = 123") &&
-    sw.includes("const VERSION = 123") && sw.includes("dnjbook-shell-v123") &&
-    sw.includes("/styles.css?v=123") && sw.includes("/app.js?v=123") &&
-    idx.includes("window.__dnjVersion=123") && idx.includes("styles.css?v=123") &&
-    idx.includes("app.js?v=123") && ver.version === 123;
+    appJs.includes("const APP_VERSION = 124") &&
+    sw.includes("const VERSION = 124") && sw.includes("dnjbook-shell-v124") &&
+    sw.includes("/styles.css?v=124") && sw.includes("/app.js?v=124") &&
+    idx.includes("window.__dnjVersion=124") && idx.includes("styles.css?v=124") &&
+    idx.includes("app.js?v=124") && ver.version === 124;
 })());
 
 // --- v103: AI same reply fix + infinite scroll + stable router ---
@@ -2687,11 +2687,11 @@ check("v103 stable router: persistent shell + token + skeleton skip + loading ba
     appJs.includes("key === currentRouteKey") &&
     !appJs.includes('view.classList.add("view-enter")') &&
     css.includes(".route-loading{") &&
-    appJs.includes("const APP_VERSION = 123") &&
-    sw.includes("const VERSION = 123") && sw.includes("dnjbook-shell-v123") &&
-    sw.includes("/styles.css?v=123") && sw.includes("/app.js?v=123") &&
-    idx.includes("window.__dnjVersion=123") && idx.includes("styles.css?v=123") &&
-    idx.includes("app.js?v=123") && ver.version === 123;
+    appJs.includes("const APP_VERSION = 124") &&
+    sw.includes("const VERSION = 124") && sw.includes("dnjbook-shell-v124") &&
+    sw.includes("/styles.css?v=124") && sw.includes("/app.js?v=124") &&
+    idx.includes("window.__dnjVersion=124") && idx.includes("styles.css?v=124") &&
+    idx.includes("app.js?v=124") && ver.version === 124;
 })());
 
 // --- v104 NEW stories: real photo/video, 1000 song, effects, size ---
@@ -2857,7 +2857,7 @@ check("v103 stable router: persistent shell + token + skeleton skip + loading ba
     appJs.includes("story-music-cover") && appJs.includes("story-trend") &&
     appJs.includes("0:30 preview") && appJs.includes("musicCategory") &&
     css106.includes(".se-music-cats{") && css106.includes(".story-music-cover{") &&
-    appJs.includes("const APP_VERSION = 123"));
+    appJs.includes("const APP_VERSION = 124"));
   const jpeg3 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xd9]);
   const up3 = await call("POST", "/api/photos", { cookie: shahinCookie, raw: jpeg3, headers: { "content-type": "image/jpeg" } });
   const posted106 = await call("POST", "/api/stories", { cookie: shahinCookie,
@@ -2901,7 +2901,7 @@ check("v103 stable router: persistent shell + token + skeleton skip + loading ba
     !appJs.includes("loadedmetadata") &&
     appJs.includes("audio: false") && appJs.includes("micStream") &&
     sw107.includes('destination === "audio"') && sw107.includes("/api/story-audio/") &&
-    appJs.includes("const APP_VERSION = 123"));
+    appJs.includes("const APP_VERSION = 124"));
 }
 
 // --- v108 reels: onno site promotion na + size perfect ---
@@ -2950,10 +2950,10 @@ check("v103 stable router: persistent shell + token + skeleton skip + loading ba
     css108.includes("aspect-ratio:9/16") &&
     css108.includes(".reel-poster,.reels-screen .reel-player iframe,.reels-screen .reel-player video{object-fit:contain}") &&
     css108.includes("width:min(100%,calc(78dvh * 9 / 16),430px)") &&
-    appJs.includes("const APP_VERSION = 123") &&
-    sw108.includes("const VERSION = 123") && sw108.includes("dnjbook-shell-v123") &&
-    sw108.includes("/styles.css?v=123") && idx108.includes("/app.js?v=123") &&
-    idx108.includes("window.__dnjVersion=123") && ver108.version === 123);
+    appJs.includes("const APP_VERSION = 124") &&
+    sw108.includes("const VERSION = 124") && sw108.includes("dnjbook-shell-v124") &&
+    sw108.includes("/styles.css?v=124") && idx108.includes("/app.js?v=124") &&
+    idx108.includes("window.__dnjVersion=124") && ver108.version === 124);
 }
 
 
@@ -2969,11 +2969,11 @@ check("v109 AI lekha 9px readable (12px theke choto, chip na) + version", (() =>
     !layer.includes("font-size:6px") && !layer.includes("font-size:12px") &&
     css.indexOf("v109 AI LEKHA CHOTO") > css.indexOf("v102 AI NORMAL TEXT") &&
     appJs.includes('>AI</span>') && !appJs.includes('>AI profile</span>') &&
-    appJs.includes("const APP_VERSION = 123") &&
-    sw.includes("const VERSION = 123") && sw.includes("dnjbook-shell-v123") &&
-    sw.includes("/styles.css?v=123") && sw.includes("/app.js?v=123") &&
-    idx.includes("window.__dnjVersion=123") && idx.includes("styles.css?v=123") &&
-    idx.includes("app.js?v=123") && ver.version === 123;
+    appJs.includes("const APP_VERSION = 124") &&
+    sw.includes("const VERSION = 124") && sw.includes("dnjbook-shell-v124") &&
+    sw.includes("/styles.css?v=124") && sw.includes("/app.js?v=124") &&
+    idx.includes("window.__dnjVersion=124") && idx.includes("styles.css?v=124") &&
+    idx.includes("app.js?v=124") && ver.version === 124;
 })());
 
 // --- v110: reels onno website theke direct, player-e logo/branding nai ---
@@ -2989,11 +2989,11 @@ check("v110 direct reels swap + version 110, overlay/crop na", (() => {
     srv.includes("youtube-nocookie.com/embed") &&
     appJs.includes("ytimg") && !appJs.includes("modestbranding") &&
     css.includes("object-fit:contain") &&
-    appJs.includes("const APP_VERSION = 123") &&
-    sw.includes("const VERSION = 123") && sw.includes("dnjbook-shell-v123") &&
-    sw.includes("/styles.css?v=123") && sw.includes("/app.js?v=123") &&
-    idx.includes("window.__dnjVersion=123") && idx.includes("styles.css?v=123") &&
-    idx.includes("app.js?v=123") && ver.version === 123;
+    appJs.includes("const APP_VERSION = 124") &&
+    sw.includes("const VERSION = 124") && sw.includes("dnjbook-shell-v124") &&
+    sw.includes("/styles.css?v=124") && sw.includes("/app.js?v=124") &&
+    idx.includes("window.__dnjVersion=124") && idx.includes("styles.css?v=124") &&
+    idx.includes("app.js?v=124") && ver.version === 124;
 })());
 
 // --- v117: Facebook chola moto Bangla natok/waaz/funny reels ---
@@ -3009,11 +3009,11 @@ check("v117 Bangla natok/waaz/funny reels + version 119", (() => {
     srv.includes("NATOK_REELS") && srv.includes("WAAZ_REELS") && srv.includes("FUNNY_REELS") &&
     !srv.includes("trendReel(") && !srv.includes("archive.org/download") &&
     css.includes("aspect-ratio:9/16") &&
-    appJs.includes("const APP_VERSION = 123") &&
-    sw.includes("const VERSION = 123") && sw.includes("dnjbook-shell-v123") &&
-    sw.includes("/styles.css?v=123") && sw.includes("/app.js?v=123") &&
-    idx.includes("window.__dnjVersion=123") && idx.includes("styles.css?v=123") &&
-    idx.includes("app.js?v=123") && ver.version === 123;
+    appJs.includes("const APP_VERSION = 124") &&
+    sw.includes("const VERSION = 124") && sw.includes("dnjbook-shell-v124") &&
+    sw.includes("/styles.css?v=124") && sw.includes("/app.js?v=124") &&
+    idx.includes("window.__dnjVersion=124") && idx.includes("styles.css?v=124") &&
+    idx.includes("app.js?v=124") && ver.version === 124;
 })());
 
 // --- v119: Settings Credit tab remove, UI credit hide ---
@@ -3029,11 +3029,11 @@ check("v119 Settings Credit tab removed + AI profile readable + version 119", ((
     !css.includes(".credit-list") && !css.includes(".credit-row") &&
     appJs.includes('aiBadge(u, "ai-badge-profile")') &&
     css.includes(".ai-badge,.ai-badge-profile,.profile-premium .ai-badge-profile{\n  font-size:9px") &&
-    appJs.includes("const APP_VERSION = 123") &&
-    sw.includes("const VERSION = 123") && sw.includes("dnjbook-shell-v123") &&
-    sw.includes("/styles.css?v=123") && sw.includes("/app.js?v=123") &&
-    idx.includes("window.__dnjVersion=123") && idx.includes("styles.css?v=123") &&
-    idx.includes("app.js?v=123") && ver.version === 123;
+    appJs.includes("const APP_VERSION = 124") &&
+    sw.includes("const VERSION = 124") && sw.includes("dnjbook-shell-v124") &&
+    sw.includes("/styles.css?v=124") && sw.includes("/app.js?v=124") &&
+    idx.includes("window.__dnjVersion=124") && idx.includes("styles.css?v=124") &&
+    idx.includes("app.js?v=124") && ver.version === 124;
 })());
 
 // --- v120: long conversation memory/topic/follow-up, same kotha na ---
@@ -3104,11 +3104,11 @@ check("v119 Settings Credit tab removed + AI profile readable + version 119", ((
       src.includes("function aiAntiRepeat120") && src.includes("AI_TOPICS120") &&
       src.includes("ORDER BY created_at DESC LIMIT 80") &&
       readme.includes("Long conversation (v120)") &&
-      appJs.includes("const APP_VERSION = 123") &&
-      sw.includes("const VERSION = 123") && sw.includes("dnjbook-shell-v123") &&
-      sw.includes("/styles.css?v=123") && sw.includes("/app.js?v=123") &&
-      idx.includes("window.__dnjVersion=123") && idx.includes("styles.css?v=123") &&
-      idx.includes("app.js?v=123") && ver.version === 123;
+      appJs.includes("const APP_VERSION = 124") &&
+      sw.includes("const VERSION = 124") && sw.includes("dnjbook-shell-v124") &&
+      sw.includes("/styles.css?v=124") && sw.includes("/app.js?v=124") &&
+      idx.includes("window.__dnjVersion=124") && idx.includes("styles.css?v=124") &&
+      idx.includes("app.js?v=124") && ver.version === 124;
   })());
 }
 
@@ -3135,17 +3135,17 @@ check("v121 home inline preload + direct play, poster playing porjonto",
   appJs.includes("function preloadHomeReel(card)") &&
   appJs.includes('rootMargin: "1200px 0px"') &&
   appJs.includes("Preloaded: reload na, JS API play diye direct play"));
-check("v121 guards (README + version 123)", (() => {
+check("v121 guards (README + version 124)", (() => {
   const readme = readFileSync(root + "README.md", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
   const idx = readFileSync(root + "public/index.html", "utf8");
   const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
   return readme.includes("Direct play, double load na (v121)") &&
-    appJs.includes("const APP_VERSION = 123") &&
-    sw.includes("const VERSION = 123") && sw.includes("dnjbook-shell-v123") &&
-    sw.includes("/styles.css?v=123") && sw.includes("/app.js?v=123") &&
-    idx.includes("window.__dnjVersion=123") && idx.includes("styles.css?v=123") &&
-    idx.includes("app.js?v=123") && ver.version === 123;
+    appJs.includes("const APP_VERSION = 124") &&
+    sw.includes("const VERSION = 124") && sw.includes("dnjbook-shell-v124") &&
+    sw.includes("/styles.css?v=124") && sw.includes("/app.js?v=124") &&
+    idx.includes("window.__dnjVersion=124") && idx.includes("styles.css?v=124") &&
+    idx.includes("app.js?v=124") && ver.version === 124;
 })());
 
 // --- v122: shorts full screen, poster small/black bar/overlap fix ---
@@ -3175,17 +3175,17 @@ check("v122 head/rail/sound-pill overlap na, tap shorts pause/play", (() => {
     appJs.includes('func: "pauseVideo"') &&
     !appJs.includes("modestbranding");
 })());
-check("v122 guards (README + version 123)", (() => {
+check("v122 guards (README + version 124)", (() => {
   const readme = readFileSync(root + "README.md", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
   const idx = readFileSync(root + "public/index.html", "utf8");
   const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
   return readme.includes("Shorts full screen (v122)") &&
-    appJs.includes("const APP_VERSION = 123") &&
-    sw.includes("const VERSION = 123") && sw.includes("dnjbook-shell-v123") &&
-    sw.includes("/styles.css?v=123") && sw.includes("/app.js?v=123") &&
-    idx.includes("window.__dnjVersion=123") && idx.includes("styles.css?v=123") &&
-    idx.includes("app.js?v=123") && ver.version === 123;
+    appJs.includes("const APP_VERSION = 124") &&
+    sw.includes("const VERSION = 124") && sw.includes("dnjbook-shell-v124") &&
+    sw.includes("/styles.css?v=124") && sw.includes("/app.js?v=124") &&
+    idx.includes("window.__dnjVersion=124") && idx.includes("styles.css?v=124") &&
+    idx.includes("app.js?v=124") && ver.version === 124;
 })());
 
 
@@ -3219,18 +3219,116 @@ check("v123 home inline earlier preload + low quality + poster",
   appJs.includes("warmReelOrigins(homeReels.slice(0, 4))") &&
   appJs.includes("applyReelStartQuality(card, true)") &&
   appJs.includes("if (poster) v.poster = poster"));
-check("v123 guards (README + version 123)", (() => {
+check("v123 guards (README + version 124)", (() => {
   const readme = readFileSync(root + "README.md", "utf8");
   const sw = readFileSync(root + "public/sw.js", "utf8");
   const idx = readFileSync(root + "public/index.html", "utf8");
   const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
   return readme.includes("Play slow fix (v123)") &&
-    appJs.includes("const APP_VERSION = 123") &&
-    sw.includes("const VERSION = 123") && sw.includes("dnjbook-shell-v123") &&
-    sw.includes("/styles.css?v=123") && sw.includes("/app.js?v=123") &&
-    idx.includes("window.__dnjVersion=123") && idx.includes("styles.css?v=123") &&
-    idx.includes("app.js?v=123") && ver.version === 123;
+    appJs.includes("const APP_VERSION = 124") &&
+    sw.includes("const VERSION = 124") && sw.includes("dnjbook-shell-v124") &&
+    sw.includes("/styles.css?v=124") && sw.includes("/app.js?v=124") &&
+    idx.includes("window.__dnjVersion=124") && idx.includes("styles.css?v=124") &&
+    idx.includes("app.js?v=124") && ver.version === 124;
 })());
+
+
+
+// --- v124: radically different per-AI speech styles ---
+{
+  const sample124 = sqlite.prepare(
+    "SELECT id, username FROM users WHERE is_ai=1 ORDER BY rowid LIMIT 1400").all()
+    .filter((_, k) => k % 29 === 0).slice(0, 36);
+  const script124 = ["hai", "kemon acho? ki koro ekhn",
+    "ajke office e boss onek chap dise", "hm"];
+  const transcripts124 = [];
+  for (const u of sample124) {
+    const turns = [];
+    for (const msg of script124) {
+      const d = (await call("POST", `/api/messages/${u.id}`,
+        { cookie: rinaC, body: { body: msg } })).data;
+      turns.push({ body: d.aiReply?.body || "", follow: d.aiReply2?.body || "" });
+    }
+    transcripts124.push({ u: u.username, turns });
+  }
+  const freq124 = (arr) => Math.max(...[...new Set(arr)].map((x) =>
+    arr.filter((y) => y === x).length));
+  const perPrompt124 = script124.map((_, i) =>
+    transcripts124.map((t) => t.turns[i].body));
+  const distinct124 = perPrompt124.map((arr) => new Set(arr).size);
+  const maxFreq124 = perPrompt124.map(freq124);
+  check("v124 same kotha, radically alada ans: prottek prompt-e onek distinct, keu dominate kore na",
+    perPrompt124.every((arr) => arr.every((x) => x.length >= 2)) &&
+    distinct124[0] >= 18 && distinct124[1] >= 22 && distinct124[2] >= 22 &&
+    distinct124[3] >= 16 && maxFreq124.every((n) => n <= 5),
+    JSON.stringify({ distinct124, maxFreq124,
+      sample: transcripts124.slice(0, 8).map((t) => [t.u, t.turns.map((x) => x.body)]) }));
+  const full124 = transcripts124.map((t) =>
+    t.turns.map((x) => x.body + "|" + x.follow).join(" || "));
+  check("v124 full conversation transcript sobar alada (ekjon-er dhoron onno jon-er na)",
+    new Set(full124).size >= 32,
+    JSON.stringify({ distinctTranscripts: new Set(full124).size }));
+  const allText124 = transcripts124.map((t) =>
+    t.turns.map((x) => x.body + " " + x.follow).join(" ")).join("\n");
+  const markers124 = [
+    /bolen|apni|apnar/, /oii vai|are vai|bujhli vai|hoibo|jamu/,
+    /\bfr\b|vibe|scene ki|lowkey|\byo\b/, /shuno|bujhla/,
+    /sotti bolte|keu jane na|gopon/, /logic|hisab/,
+    /plan ki|step by step/, /alhamdulillah|inshallah|doa roilo/,
+    /bujhla ni|amgo edike|bala asi|gom asi|mui valo/,
+    /allah go|issh/, /sei level|haha|🤣/, /wah|sei to/,
+    /bondhu|valo theko|ami achi/, /jano|golpo|amar o emon hoy/,
+    /are bolo bolo|adda/, /keno bolo to|details bolo|kar sathe/,
+    /mon ta cha|jibon emon|somoy sob/, /tension nio na|sob thik hoye jabe/,
+    /\.\.\./, /!/, /🌸|💚|🔥|✨|🤭|🙄/,
+  ];
+  const markerHits124 = markers124.filter((re) => re.test(allText124)).length;
+  const avgLen124 = transcripts124.map((t) =>
+    t.turns.reduce((a, x) => a + x.body.length, 0) / t.turns.length);
+  const followUsers124 = transcripts124.filter((t) =>
+    t.turns.some((x) => x.follow)).length;
+  const emojiUsers124 = transcripts124.filter((t) =>
+    t.turns.some((x) => /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(x.body))).length;
+  const questionUsers124 = transcripts124.filter((t) =>
+    t.turns.some((x) => x.body.includes("?") || x.follow.includes("?"))).length;
+  check("v124 speech signature variety: marker/length/follow-up/emoji/prosno sob dike alada",
+    markerHits124 >= 12 &&
+    Math.min(...avgLen124) <= 26 && Math.max(...avgLen124) >= 36 &&
+    followUsers124 >= 4 && followUsers124 <= 30 &&
+    emojiUsers124 >= 3 && emojiUsers124 <= 30 &&
+    questionUsers124 >= 18,
+    JSON.stringify({ markerHits124, minAvg: Math.min(...avgLen124),
+      maxAvg: Math.max(...avgLen124), followUsers124, emojiUsers124,
+      questionUsers124 }));
+  const fps124 = new Set(); const arch124 = new Map();
+  for (let i = 0; i < 80000; i++) {
+    const prof124 = aiProfileAt(i);
+    const fp124 = aiSpeechFingerprint124(prof124.username, prof124.trait);
+    fps124.add(fp124);
+    const archKey124 = fp124.split(":")[0];
+    arch124.set(archKey124, (arch124.get(archKey124) || 0) + 1);
+  }
+  check("v124 80k AI 80k difference: 80000 speech fingerprint sob unique, 28 archetype",
+    fps124.size === 80000 && arch124.size === 28 &&
+    Math.min(...arch124.values()) >= 2800,
+    JSON.stringify({ unique: fps124.size, archetypes: arch124.size,
+      minArchetype: Math.min(...arch124.values()) }));
+  check("v124 guards (speech archetype code + README + version 124)", (() => {
+    const src = readFileSync(root + "functions/_lib/app.js", "utf8");
+    const readme = readFileSync(root + "README.md", "utf8");
+    const sw = readFileSync(root + "public/sw.js", "utf8");
+    const idx = readFileSync(root + "public/index.html", "utf8");
+    const ver = JSON.parse(readFileSync(root + "public/version.json", "utf8"));
+    return src.includes("AI_SPEECH124") && src.includes("function aiSpeechProfile124") &&
+      src.includes("function aiSpeech124") && src.includes("aiSpeechFingerprint124") &&
+      readme.includes("Speech personas (v124)") &&
+      appJs.includes("const APP_VERSION = 124") &&
+      sw.includes("const VERSION = 124") && sw.includes("dnjbook-shell-v124") &&
+      sw.includes("/styles.css?v=124") && sw.includes("/app.js?v=124") &&
+      idx.includes("window.__dnjVersion=124") && idx.includes("styles.css?v=124") &&
+      idx.includes("app.js?v=124") && ver.version === 124;
+  })());
+}
 
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -699,3 +699,20 @@ remove. Reel rail/player/home/profile-eo credit overlay/button nai;
 official player intact, overlay/crop diye in-player branding dhaka
 hoy na. AI lekha profile-e readable-i thake (9px). SW/assets/
 version v119.
+
+## Long conversation (v120)
+Owner: "AI valo kore kotha koy na, sobai same vabe kotha koy, full
+long conversation kora jay na ora atke jay". Conversation state ekhn
+history thekei derive hoy (zero storage, handler 80 message history
+dey): user-er naam/shohor/pochondo/plan mone rakhe ("amar nam ki"
+bolle uttor dey), cholti topic (porashona/kaj/poribar/bondhu/
+ghuraghuri/khawa/khela/gan-movie/phone-net/shorir/weather/prem/
+mon-kharap/sopno/gram/kenakata/dinkal) dhore short ack ("hm/accha/
+tarpor")-eo topic-specific prosno kore, generic "tarpor ki hoilo/
+details bolo" fallback user-er nijer detail dhore bodle jay,
+repeat message-e same ans na diye notun angle, kotha atke gele
+("boring/kotha bolo") nije topic tule adda egoy, lomba chat-e
+majhe majhe alada follow-up message + memory callback ashe.
+Anti-repeat: sesh 24 reply-r ekta hubohu repeat hoy na. Per-AI voice
+(v103) + username-seeded pool-e ek-i script-e sobai alada bole.
+Gali/rag/block/deflect/honest line bodlay na. SW/assets/version v120.

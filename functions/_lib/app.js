@@ -2666,7 +2666,7 @@ function aiPronounOf(text) {
 const AI_APOLOGY_RE = /(sorry|maf kor|maaf|ক্ষমা|মাফ কর|সরি|rag koro na|রাগ করো না|moja kore bolsi|moja kore bollam|মজা করে বলছি|মজা করে বললাম)/;
 // v81 long mood memory: purano gali bhule giye bhalo behave na —
 // history-te gali thakle ar tarpor sorry na ashle rag thakei, jotokhon
-// na sorry bole. Handler ekhn 40 message history dey.
+// na sorry bole. Handler ekhn 80 message history dey (v120 long conversation memory).
 function aiUnresolvedHostile(history) {
   let hostileAt = -1, apologyAt = -1;
   history.forEach((h, i) => {
@@ -3172,7 +3172,7 @@ function aiVoice103(text, user, message, historyLen, trait, mood) {
   if (hasQ && p.talkative < 30 && roll("dry") < 55) {
     const cut = out.replace(/[,।.]?\s*[^,।.]*\?\s*$/, "").trim();
     if (cut.length >= 3) out = cut;
-  } else if (!hasQ && p.talkative >= 62 && roll("qback") < 60 && out.length < 70) {
+  } else if (!hasQ && p.talkative >= 62 && roll("qback") < 60 && out.length < 42) {
     const tails = bn
       ? ["তুমি বলো?", "তোমার কী খবর?", "তুমি কী করো?", "বলো এখন?"]
       : ["tumi bolo?", "tomar ki khobor?", "tumi ki koro?", "bolo ekhn?", "tumi kemon acho?"];
@@ -3186,12 +3186,283 @@ function aiVoice103(text, user, message, historyLen, trait, mood) {
       !/^(are|oii|hm|accha|hai|hello|আরে|ওই|হুম|আচ্ছা|হাই)/i.test(out) && !out.includes("?"))
     out = opener + out;
   // Tail particle: keu "vai", keu "bujhla", keu "tai na?", keu na.
-  if (!out.includes("?") && out.length < 60 && roll("tail") < 30) {
+  if (!out.includes("?") && out.length < 45 && roll("tail") < 30) {
     const tails = bn ? [" ভাই", " বুঝলা", " তাই না?"] : [" vai", " bujhla", " tai na?"];
     const tail = tails[h("tail") % tails.length];
     if (!out.endsWith(tail.trim())) out = out.replace(/[.!।🙂😌🤭]*$/u, "") + tail;
   }
   return out.replace(/\s{2,}/g, " ").trim();
+}
+// v120 LONG CONVERSATION (owner: "AI valo kore kotha koy na, sobai
+// same vabe kotha koy, full long conversation kora jay na ora atke
+// jay"): age history sudhu seed/length chilo, topic/fact memory chilo
+// na, short ack/generic statement-e eki "tarpor ki hoilo/details bolo"
+// ghure asto, followUp kokhonoi asto na. Ekhon conversation state
+// history thekei derive hoy (zero storage): user-er naam/shohor/
+// pochondo/plan, cholti topic, AI-r sesh prosno, repeat message.
+// Short ack-e topic dhore kotha egoy, generic fallback-e user-er
+// nijer detail dhore specific prosno, lomba chat-e majhe majhe
+// alada follow-up message + memory callback. Per-AI voice (v103)
+// thakei, pool pick username-seeded bole ek-i script-e sobai alada.
+// Gali/rag/block/deflect/honest line kokhonoi bodlay na.
+const AI_TOPICS120 = [
+  ["study", /(porashona|porikkha|exam|school|college|university|class|result|পড়াশোনা|পরীক্ষা|স্কুল|কলেজ|ক্লাস)/, "porashona", "পড়াশোনা",
+    ["porashona niye chap kemon ekhn?", "kon subject ta sobcheye pera dey?", "porikkha kobe, preparation kemon?", "class e moja hoy naki bore lage?"],
+    ["পড়াশোনা নিয়ে চাপ কেমন এখন?", "কোন সাবজেক্টটা সবচেয়ে প্যারা দেয়?"]],
+  ["job", /(chakri|office|boss|kajer chap|salary|beton|business|dokan|চাকরি|অফিস|বেতন|ব্যবসা)/, "kaj", "কাজ",
+    ["kaj niye chap kemon jacche?", "boss manush ta kemon, pera dey naki?", "kaj seshe free time pao to?", "ei kaj ta valo lage naki change korte chao?"],
+    ["কাজ নিয়ে চাপ কেমন যাচ্ছে?", "কাজ শেষে ফ্রি টাইম পাও তো?"]],
+  ["money", /(taka|tk\b|dhar|loan|khoro|dam beshi|টাকা|ধার|খরচ)/, "taka-poisa", "টাকা-পয়সা",
+    ["taka niye tension hocche naki?", "khoroch komanor plan ache?", "koto lagbe motamuti, hisab korsila?", "ei mashe chap ta beshi naki?"],
+    ["টাকা নিয়ে টেনশন হচ্ছে নাকি?", "খরচ কমানোর প্ল্যান আছে?"]],
+  ["family", /(amma|abba|ma\b|baba|bhai|bon\b|poribar|bashar lok|আম্মা|আব্বা|মা|বাবা|ভাই|বোন|পরিবার)/, "poribar", "পরিবার",
+    ["bashar sobai valo ache to?", "amma ki bole ei niye?", "poribar er sathe somoy katao to majhe majhe?", "bashay kar sathe sobcheye beshi adda hoy?"],
+    ["বাসার সবাই ভালো আছে তো?", "আম্মা কী বলে এই নিয়ে?"]],
+  ["friend", /(bondhu|friend|best friend|adda|বন্ধু|আড্ডা)/, "bondhu-adda", "বন্ধু-আড্ডা",
+    ["bondhura ki bole ei niye?", "adda kothay boshe tomader?", "best friend ta kemon manush?", "bondhuder sathe last kobe dekha hoilo?"],
+    ["বন্ধুরা কী বলে এই নিয়ে?", "আড্ডা কোথায় বসে তোমাদের?"]],
+  ["travel", /(ghurte|travel|tour|cox|bandarban|sajek|somudro|pahar|gram e jabo|ঘুরতে|ভ্রমণ|সাজেক|সমুদ্র|পাহাড়)/, "ghuraghuri", "ঘুরাঘুরি",
+    ["kobe jaba plan korsila?", "kar sathe jaba, bondhura naki eka?", "oikhane giye first ki korba?", "budget kemon rakhso trip er jonno?"],
+    ["কবে যাবা প্ল্যান করছিলা?", "কার সাথে যাবা, বন্ধুরা নাকি একা?"]],
+  ["food", /(bhaat|biryani|khichuri|cha\b|coffee|fuchka|burger|pizza|khawa|khaisi|ভাত|বিরিয়ানি|খিচুড়ি|চা|ফুচকা|খাওয়া)/, "khawa-dawa", "খাওয়া-দাওয়া",
+    ["khabar ta kemon chilo, moja hoise?", "bashar ranna naki baire theke?", "abar khaba naki ekbarei sesh?", "kar ranna sobcheye valo lage tomar?"],
+    ["খাবারটা কেমন ছিলো, মজা হইছে?", "বাসার রান্না নাকি বাইরে থেকে?"]],
+  ["game", /(cricket|football|match|game|free fire|pubg|khela|ক্রিকেট|ফুটবল|ম্যাচ|খেলা)/, "khela", "খেলা",
+    ["khela ta kemon hoilo seshe?", "tumi kar support e chila?", "last moment e tension chilo naki?", "abar kobe khelba/dekhba?"],
+    ["খেলাটা কেমন হইলো শেষে?", "তুমি কার সাপোর্টে ছিলা?"]],
+  ["media", /(gan|gaan|music|song|movie|cinema|natok|reel|video dekh|গান|মুভি|সিনেমা|নাটক)/, "gan-movie", "গান-মুভি",
+    ["konta dekhla/shunla, nam bolo to?", "valo lagse naki time waste?", "abar dekhba naki onno kichu?", "tomar favourite konta ei type er?"],
+    ["কোনটা দেখলা/শুনলা, নাম বলো তো?", "ভালো লাগছে নাকি টাইম ওয়েস্ট?"]],
+  ["tech", /(phone|mobile|internet|net slow|wifi|app|website|computer|laptop|ফোন|মোবাইল|ইন্টারনেট|অ্যাপ)/, "phone-net", "ফোন-নেট",
+    ["phone/net niye pera khaccho naki?", "problem ta ki hocche exactly?", "ageo emon hoisilo naki first time?", "thik hoile first ki korba bolo to?"],
+    ["ফোন/নেট নিয়ে প্যারা খাচ্ছো নাকি?", "প্রবলেমটা কী হচ্ছে ঠিক করে বলো তো?"]],
+  ["health", /(osustho|jor\b|matha betha|pet betha|doctor|oshudh|ghum hoi na|অসুস্থ|জ্বর|মাথা ব্যথা|ডাক্তার|ওষুধ)/, "shorir", "শরীর",
+    ["ekhn shorir kemon, ektu valo lagche?", "doctor dekhaisila naki bashay rest?", "ghum thik moto hocche to?", "pani khao beshi kore, rest nao age"],
+    ["এখন শরীর কেমন, একটু ভালো লাগছে?", "ডাক্তার দেখাইছিলা নাকি বাসায় রেস্ট?"]],
+  ["weather", /(bristi|gorom|thanda|weather|abohawa|বৃষ্টি|গরম|ঠান্ডা|আবহাওয়া)/, "weather", "আবহাওয়া",
+    ["tomader oikhane ekhn weather kemon?", "bristi/gorom e baire jawa hocche naki bashay?", "ei weather e cha naki ghum, konta best bolo?", "kalkeo emon thakbe mone hoy?"],
+    ["তোমাদের ওইখানে এখন আবহাওয়া কেমন?", "এই আবহাওয়ায় চা নাকি ঘুম, কোনটা বেস্ট?"]],
+  ["love", /(prem|valobasha|crush|bf\b|gf\b|breakup|প্রেম|ভালোবাসা|ক্রাশ)/, "prem", "প্রেম",
+    ["manush ta kemon, valo to?", "kotha hoy regular naki majhe majhe?", "ei bepare mon ki bole tomar?", "bondhura jane naki secret ekhono?"],
+    ["মানুষটা কেমন, ভালো তো?", "কথা হয় রেগুলার নাকি মাঝে মাঝে?"]],
+  ["sad", /(mon kharap|kosto|kanna|depress|valo lagche na|মন খারাপ|কষ্ট|কান্না)/, "mon kharap", "মন খারাপ",
+    ["ki hoise bolo, ami shunchi", "kar kothay kosto paiso bolo to?", "ekhn ektu halka lagche naki same?", "cha khao age, tarpor aste aste bolo"],
+    ["কী হইছে বলো, আমি শুনছি", "কার কথায় কষ্ট পাইছো বলো তো?"]],
+  ["dream", /(sopno|dream|future|boro hobo|iccha ache|লক্ষ্য|স্বপ্ন|ভবিষ্যৎ|ইচ্ছা)/, "sopno", "স্বপ্ন",
+    ["sopno ta puron hoile first ki korba?", "ei niye ekhn ki korteso step by step?", "ke support dey tomake ei bepare?", "koto diner moddhe korte chao eta?"],
+    ["স্বপ্নটা পূরণ হইলে ফার্স্ট কী করবা?", "এই নিয়ে এখন কী করতেছো?"]],
+  ["village", /(gram|bari jabo|desher bari|গ্রাম|বাড়ি যাবো|দেশের বাড়ি)/, "gram-bari", "গ্রাম-বাড়ি",
+    ["gram e gele kar sathe dekha hobe first?", "gram er kon jinish ta sobcheye miss koro?", "koydin thakba oikhane?", "bashar lok khushi hobe to gele?"],
+    ["গ্রামে গেলে কার সাথে দেখা হবে ফার্স্ট?", "গ্রামের কোন জিনিসটা সবচেয়ে মিস করো?"]],
+  ["shopping", /(kinbo|kinlam|shopping|bazar|dam koto|কিনবো|কিনলাম|বাজার|দাম)/, "kenakata", "কেনাকাটা",
+    ["koto diye kinla, dam thik chilo?", "jinish ta kemon hoise use kore?", "kar jonno kinla, nijer naki gift?", "abar kinba naki ekta tei hobe?"],
+    ["কত দিয়ে কিনলা, দাম ঠিক ছিলো?", "জিনিসটা কেমন হইছে?"]],
+  ["daily", /(ajke|kalke|bashay|ghum|cha kha|boshe achi|আজকে|কালকে|বাসায়|ঘুম)/, "din-kal", "দিনকাল",
+    ["ajker din ta kemon gelo overall?", "kalke plan ki tomar?", "bashay thakle somoy kate kivabe?", "ghum thik moto hoisilo kal rate?"],
+    ["আজকের দিনটা কেমন গেলো?", "কালকে প্ল্যান কী তোমার?"]],
+];
+function aiTopic120(text) {
+  const t = " " + String(text || "").toLowerCase() + " ";
+  for (const topic of AI_TOPICS120) if (topic[1].test(t)) return topic;
+  return null;
+}
+const AI_STOP120 = new Set(("ami tumi tui apni amar tomar tor ajke kalke ekhn ekhon khub onek ektu ki keno kivabe kobe kothay ache ase achi acho hobe hoise hoilo kore koro korchi kortesi bolsi bollo bolo bole na hae hm accha tarpor sotti tai naki the theke diye jonno sathe moddhe abar ekta ekhn o to ar r je ja jeta seta eta oita".split(" ")));
+function aiDetail120(text) {
+  const clean = String(text || "").toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, " ");
+  const words = clean.split(/\s+/).filter((w) => w.length >= 3 && !AI_STOP120.has(w) &&
+    !AI_HOSTILE_RE.test(w));
+  if (!words.length) return "";
+  // Sesh diker content word gula-i usually ashol detail.
+  return words.slice(-3).join(" ");
+}
+function aiMemory120(user, message, history, senderName = "") {
+  const userTexts = history.filter((h) => !h.fromAi).map((h) => h.body || "");
+  const aiTexts = history.filter((h) => h.fromAi).map((h) => h.body || "");
+  const joined = userTexts.join("\n");
+  const low = joined.toLowerCase();
+  let name = "";
+  const nameM = low.match(/(?:amar nam|ami hocchi|ami holo|my name is)\s+([a-z\u0980-\u09FF]{2,20})/) ||
+    joined.match(/আমার নাম\s+([\u0980-\u09FF]{2,20})/);
+  if (nameM && !AI_STOP120.has(nameM[1])) name = nameM[1];
+  if (!name && senderName) name = String(senderName).split(" ")[0].toLowerCase();
+  let city = "";
+  for (const [bnCity, romanCity] of Object.entries(AI_CITY_ROMAN))
+    if (low.includes(romanCity) || joined.includes(bnCity)) { city = romanCity; break; }
+  let like = "";
+  const likeM = low.match(/([a-z\u0980-\u09FF][a-z\u0980-\u09FF -]{1,28}?)\s+(?:khub\s+|onek\s+)?(?:valo lage|bhalo lage|pochondo|favourite|favorite)/) ||
+    joined.match(/([\u0980-\u09FF ]{2,28}?)\s+(?:খুব\s+|অনেক\s+)?(?:ভালো লাগে|পছন্দ)/);
+  if (likeM) like = likeM[1].trim().split(/\s+/).slice(-3).join(" ");
+  let plan = "";
+  const planLine = [...userTexts].reverse().find((x) =>
+    /(kalke|ajke|porshu|সামনে|কালকে|আজকে)/i.test(x) && /(jabo|korbo|kinbo|dekha|যাবো|করবো)/i.test(x));
+  if (planLine) plan = aiDetail120(planLine);
+  let topic = aiTopic120(message);
+  if (!topic) for (let i = history.length - 1; i >= 0 && !topic; i--)
+    topic = aiTopic120(history[i].body);
+  const topicsSeen = [];
+  for (const h of history) { const tp = aiTopic120(h.body); if (tp && !topicsSeen.includes(tp[0])) topicsSeen.push(tp[0]); }
+  const lastAiQuestion = [...aiTexts].reverse().find((x) => x.includes("?")) || "";
+  const norm = (x) => String(x || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const repeatCount = userTexts.filter((x) => norm(x) && norm(x) === norm(message)).length;
+  return { name, city, like, plan, topic, topicsSeen, lastAiQuestion,
+    repeatCount, userTexts, aiTexts, detail: aiDetail120(message) };
+}
+function aiLongChat120(user, message, history, trait, lang, base, senderName = "") {
+  const m = " " + message.toLowerCase().trim() + " ";
+  if (AI_HOSTILE_RE.test(m) || AI_APOLOGY_RE.test(m)) return null;
+  if (/(tumi ki (ai|robot|bot)|are you (an? )?(ai|robot|bot|real|human)|তুমি কি (ai|রোবট|মানুষ))/.test(m)) return null;
+  if (/(apnake keno bolbo|আপনাকে কেন বলবো|na parbo na|না পারবো না|bf ase|আমার bf আছে|block kore|ব্লক করে)/.test(base || "")) return null;
+  const mem = aiMemory120(user, message, history, senderName);
+  const bn = lang === "bn";
+  const seed = "long120:" + user.username + ":" + message + ":" + history.length;
+  const prevNorm = new Set(mem.aiTexts.slice(-24).map((x) =>
+    x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()));
+  const pick = (pool, salt = "") => {
+    const fresh = pool.filter((x) =>
+      !prevNorm.has(x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()));
+    return pickBySeed(fresh.length ? fresh : pool, seed + "|" + salt);
+  };
+  const topicQ = (salt = "tq") => mem.topic
+    ? pick(bn ? mem.topic[5] : mem.topic[4], salt) : "";
+  const topicLabel = mem.topic ? (bn ? mem.topic[3] : mem.topic[2]) : "";
+  const hp = aiHumanProfile(user.username);
+  // 1) Memory recall: age bola kotha mone rakhe.
+  if (/(amar nam ki|ami ke bol|mone ache amar|আমার নাম কী|আমি কে বল)/.test(m))
+    return { body: mem.name
+      ? pick(bn ? [`${mem.name}, mone thakbe na ken`, `তুমি ${mem.name}, ভুলি নাই`]
+                : [`${mem.name}, mone thakbe na ken`, `tumi ${mem.name}, vuli nai to`,
+                   `${mem.name} 🙂 ekhn bolo`], "recall-name")
+      : pick(bn ? ["নামটা তো বলো নাই এখনো, বলো শুনি"] : ["nam ta to bolo nai ekhono, bolo shuni"], "recall-name0") };
+  if (/(kothay thaki|ami kothay|mone ache kothay|আমি কোথায় থাকি)/.test(m))
+    return { body: mem.city
+      ? pick(bn ? [`${mem.city} te thako bolsila, mone ache`]
+                : [`${mem.city} te thako bolsila, mone ache`, `${mem.city}, vulbo ken`], "recall-city")
+      : pick(bn ? ["কোথায় থাকো বলো নাই তো, বলো"] : ["kothay thako bolo nai to, bolo"], "recall-city0") };
+  if (/(ki bolsilam|age ki bolsi|mone ache ki|কী বলছিলাম|মনে আছে কী)/.test(m)) {
+    const lastFact = mem.plan || mem.like || mem.city || topicLabel;
+    return { body: lastFact
+      ? pick(bn ? [`${lastFact} niye bolsila, mone ache. tarpor ki hoilo?`]
+                : [`${lastFact} niye bolsila, mone ache. tarpor ki hoilo?`,
+                   `hm, ${lastFact} er kothai bolsila. ekhn bolo update ki`], "recall-fact")
+      : pick(bn ? ["অনেক কথাই হইলো, কোনটা বলতেছো?"] : ["onek kothai hoilo, konta bolteso bolo to"], "recall-fact0") };
+  }
+  // 2) Kotha atke gele nije topic tule adda egiye ney.
+  if (/(kotha bolo|adda dao|boring|bore lagche|ki niye kotha|kotha bolbo ki|চুপ কেন|কথা বলো|আড্ডা দাও|বোরিং)/.test(m)) {
+    const interest = (hp.interests && hp.interests[0]) || "adda";
+    const openerTopic = mem.topic || aiTopic120(interest) || AI_TOPICS120[4];
+    const q = pick(bn ? openerTopic[5] : openerTopic[4], "stall-q");
+    return { body: pick(bn
+      ? [`আচ্ছা বলো, ${q}`, `হুম, ${q}`, `তাইলে শুনো, ${q}`]
+      : [`accha bolo, ${q}`, `hm, ${q}`, `taile shuno, ${q}`,
+         `oii, ${q}`, `bolo to, ${q}`], "stall") };
+  }
+  // 3) Ek-i message repeat: same ans na, bujhe notun angle.
+  if (mem.repeatCount >= 1 && message.trim().length >= 3 &&
+      !/^\s*(hm|hmm|accha|ok|ha|hae|হুম|আচ্ছা)\s*[.!?]*\s*$/i.test(message) &&
+      !/^\s*(h+i+|hai+|hello+|hey+|o+i+|kemon acho|ki koro)\b/i.test(message.trim())) {
+    const q = topicQ("repeat-q");
+    return { body: pick(bn
+      ? [`এইটা আগেও বললা, ${q || "নতুন কিছু বলো তো"}`,
+         `হুম শুনছি আগেই, ${q || "তারপরেরটা বলো"}`]
+      : [`eta ageo bolla, ${q || "notun kichu bolo to"}`,
+         `hm shunsi agei, ${q || "tarporer ta bolo"}`,
+         `abar same kotha 🤭 ${q || "update dao ekhn"}`], "repeat") };
+  }
+  // 4) Short ack: generic "hm/accha" na, cholti topic dhore egoy.
+  const shortAck = /^\s*(ha|hae|hm|hmm|hum|accha|ok|okay|thik ache|tai naki|sotti|tarpor|keno|na|nah|হ্যাঁ|হুম|আচ্ছা|সত্যি|তারপর|কেন|না)\s*[.!?]*\s*$/i.test(message.trim());
+  if (shortAck && history.length >= 2) {
+    const q = topicQ("ack-q");
+    if (q) return { body: pick(bn
+      ? [`হুম, ${q}`, `আচ্ছা, ${q}`, `তাইলে বলো, ${q}`]
+      : [`hm, ${q}`, `accha, ${q}`, `taile bolo, ${q}`, `sotti? ${q}`,
+         `o accha, ${q}`], "ack") };
+    if (mem.lastAiQuestion)
+      return { body: pick(bn
+        ? ["হুম বুঝলাম, তুমি বলো এখন", "আচ্ছা, তারপর তোমার কী খবর বলো"]
+        : ["hm bujhlam, tumi bolo ekhn", "accha, tarpor tomar ki khobor bolo",
+           "o accha, ekhn bolo ajke ki korla"], "ack-no-topic") };
+  }
+  // 5) Opinion chaile nijer mot dey, topic dhore.
+  if (/(tumi ki mone koro|tomar ki mone hoy|tumar mot|তুমি কী মনে করো|তোমার কী মনে হয়)/.test(m)) {
+    const q = topicQ("opinion-q");
+    return { body: pick(bn
+      ? [`আমার মনে হয় ${topicLabel || "এইটা"} নিয়ে তাড়াহুড়া না করাই ভালো, ${q || "তুমি কী ভাবতেছো?"}`
+        ]
+      : [`amar mone hoy ${topicLabel || "eta"} niye tarahura na korai valo, ${q || "tumi ki vabteso?"}`,
+         `sotti bolte ${topicLabel || "eta"} amar kase valoi lage, ${q || "tomar kase kemon?"}`,
+         `hm, ami hoile age bujhe nitam, ${q || "tumi ki korba vabso?"}`], "opinion") };
+  }
+  // 6) Generic fallback replace: user-er detail/topic dhore specific.
+  const genericBase = /(tarpor ki hoilo|details bolo|eta sure jani na|jana nai amar|confused, details|তারপর কী হইলো|ডিটেইলস বলো|সিওর জানি না)/.test(base || "");
+  const substantive = message.trim().length >= 12 || mem.detail.split(" ").filter(Boolean).length >= 2;
+  if (genericBase && substantive) {
+    const q = topicQ("generic-q");
+    const detail = mem.detail;
+    if (q) return { body: pick(bn
+      ? [`${detail ? detail + " — " : ""}বুঝলাম, ${q}`, `হুম, ${q}`]
+      : [`${detail ? detail + " — " : ""}bujhlam, ${q}`,
+         `o accha, ${q}`, `hm, ${detail ? detail + " niye " : ""}bolo to, ${q}`,
+         `sei to, ${q}`], "generic-topic") };
+    if (detail && message.trim().endsWith("?")) return { body: pick(bn
+      ? [`${detail} sure জানি না, ডিটেইলস বলো তো`]
+      : [`${detail} sure jani na, details bolo to`,
+         `hm, ${detail} jana nai amar, ektu bujhaye bolo`], "generic-unknown") };
+    if (detail) return { body: pick(bn
+      ? [`${detail} নিয়ে বলতেছো, এইটা কবে হইলো?`, `হুম, ${detail} — তারপর কী হইলো বলো তো`]
+      : [`${detail} niye bolteso, eta kobe hoilo?`,
+         `hm, ${detail} — tarpor ki hoilo bolo to`,
+         `o accha, ${detail} er bepar ta details bolo, kar sathe hoilo?`], "generic-detail") };
+  }
+  // 7) Lomba chat-e direct ans-er pore alada follow-up message +
+  //    majhe majhe memory callback, jeno kotha theme na jay.
+  if (history.length >= 8 && substantive && !message.trim().endsWith("?")) {
+    const roll120 = seedHash(seed + "|follow") % 100;
+    const talkCut = hp.talkative >= 60 ? 45 : hp.talkative >= 35 ? 32 : 18;
+    if (roll120 < talkCut) {
+      let followUp = "";
+      if (mem.like && roll120 < 14 && !m.includes(mem.like))
+        followUp = pick(bn
+          ? [`btw ${mem.like} to tomar khub pochondo, ekhono same naki?`]
+          : [`btw ${mem.like} to tomar khub pochondo, ekhono same naki?`,
+             `ar ha, ${mem.like} niye ar kichu hoilo naki?`], "memory-like");
+      else if (mem.plan && roll120 < 14)
+        followUp = pick(bn
+          ? [`আর ${mem.plan} এর প্ল্যানটা আছে তো?`]
+          : [`ar ${mem.plan} er plan ta ache to?`,
+             `btw ${mem.plan} niye update ki bolo to`], "memory-plan");
+      else followUp = topicQ("follow-q");
+      if (followUp && followUp !== base) return { body: base, followUp };
+    }
+  }
+  return null;
+}
+function aiAntiRepeat120(body, user, message, history, lang) {
+  if (!body) return body;
+  if (/(apnake keno bolbo|আপনাকে কেন বলবো|na parbo na|না পারবো না|bf ase|আমার bf আছে|block kore|ব্লক করে|samne ay|সামনে আয়|khuje bair|খুঁজে বাইর)/.test(body))
+    return body;
+  const norm = (x) => String(x || "").toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const prev = history.filter((h) => h.fromAi).slice(-24).map((h) => norm(h.body));
+  if (!prev.includes(norm(body))) return body;
+  const mem = aiMemory120(user, message, history);
+  const bn = lang === "bn";
+  const q = mem.topic ? pickBySeed(bn ? mem.topic[5] : mem.topic[4],
+    "antirepeat120:" + user.username + ":" + message + ":" + history.length) : "";
+  const tails = bn
+    ? [q || "তুমি বলো এখন?", "নতুন কিছু বলো তো?", "তোমার কী খবর বলো?"]
+    : [q || "tumi bolo ekhn?", "notun kichu bolo to?", "tomar ki khobor bolo?",
+       "ajke ki korla bolo to?"];
+  const freshTails = tails.filter((x) => !body.toLowerCase().includes(x.replace("?", "")));
+  const tail = pickBySeed(freshTails.length ? freshTails : tails,
+    "antirepeat-tail:" + user.username + ":" + history.length);
+  // Lomba na kore: sesh prosno clause bodle dey, na thakle chhoto tail.
+  if (body.includes("?")) {
+    const cut = body.replace(/[,।.]?\s*[^,।.]*\?\s*$/, "").trim();
+    if (cut.length >= 3 && cut.length + tail.length <= 52) return cut + ", " + tail;
+    const first = body.split(/[.।]/)[0].trim();
+    if (first.length >= 3) return first + ", " + tail;
+  }
+  return body.replace(/[.!।]*$/, "") + ", " + tail;
 }
 function aiRagAction(user, message, history = []) {
   const m = " " + String(message || "").toLowerCase().trim() + " ";
@@ -3236,10 +3507,23 @@ function aiProfileReplyPlan(user, message, history = [], senderName = "", rel = 
   if (emojiOnlyIn && !hostile && roll < 12)
     return { body: pickBySeed(["🤣", "😄", hp.favEmoji], user.username + message + history.length),
              followUp: null, mood };
-  const human = aiHumanize(base, user.username, message + "|" + history.length, { mood });
+  // v120 long conversation: memory/topic/follow-up layer. Gali/rag/
+  // deflect/honest line layer nijei chhare na (protected).
+  const long120 = hostile ? null
+    : aiLongChat120(user, message, history, trait, aiChatLang(message), base, senderName);
+  const rawBody = long120 && long120.body ? long120.body : base;
+  const human = aiHumanize(rawBody, user.username, message + "|" + history.length, { mood });
   // v103: prottek AI-r nijer voice — same kothay sobai same ans na.
-  const body = aiVoice103(human, user, message, history.length, trait, mood);
-  return { body, followUp: null, mood, action: genderAction };
+  let body = aiVoice103(human, user, message, history.length, trait, mood);
+  body = aiAntiRepeat120(body, user, message, history, aiChatLang(message));
+  let followUp = null;
+  if (long120 && long120.followUp && !hostile) {
+    const fuHuman = aiHumanize(long120.followUp, user.username,
+      message + "|follow120|" + history.length, { mood });
+    followUp = aiVoice103(fuHuman, user, message + " follow", history.length + 1, trait, mood);
+    if (followUp === body) followUp = null;
+  }
+  return { body, followUp, mood, action: genderAction };
 }
 function aiProfileReply(user, message, history = [], senderName = "", rel = null) {
   return aiProfileReplyPlan(user, message, history, senderName, rel).body || "";
@@ -4673,7 +4957,7 @@ async function route(req, env, url, method, seg, ctx) {
         other.is_ai ? db.prepare(
           `SELECT sender_id, body FROM messages WHERE ((sender_id=? AND receiver_id=?) OR (sender_id=? AND receiver_id=?)) AND id<>? AND unsent_at IS NULL
            AND NOT ((sender_id=? AND COALESCE(deleted_by_sender,0)=1) OR (receiver_id=? AND COALESCE(deleted_by_receiver,0)=1))
-           ORDER BY created_at DESC LIMIT 40`).bind(me.id, other.id, other.id, me.id, id, me.id, me.id).all()
+           ORDER BY created_at DESC LIMIT 80`).bind(me.id, other.id, other.id, me.id, id, me.id, me.id).all()
           .then((x) => x.results.reverse()) : Promise.resolve([]),
         other.is_ai ? db.prepare(
           "SELECT status FROM friendships WHERE ((requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?)) AND status='accepted'")

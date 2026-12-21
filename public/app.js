@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 122;
+const APP_VERSION = 123;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -1296,7 +1296,7 @@ function renderCommentThreads(comments) {
    player is shown intact (no overlay/crop over its own branding).
    Only the active/nearby reel loads its player; others unload.
    ============================================================ */
-let reelsObserver = null, reelsCursor = null, reelsLoadingMore = false, reelsPreloadTimer = null, reelsSeed = "";
+let reelsObserver = null, reelsCursor = null, reelsLoadingMore = false, reelsPreloadTimer = null, reelsPreloadTimers = [], reelsSeed = "";
 // Freshness: every account + guest shares one global pool. Track the
 // server total; poll lightly so newly added videos reach everyone
 // without a manual refresh.
@@ -1399,7 +1399,7 @@ async function startReelMusic(card) {
   if (token !== reelMusicToken) return false;
   if (card.dataset.musicDirect && await attempt(card.dataset.musicDirect)) return true;
   if (token !== reelMusicToken) return false;
-  return attempt(card.dataset.music + "?v=122");
+  return attempt(card.dataset.music + "?v=123");
 }
 const reelUrl = () => location.origin + location.pathname + "#/reels";
 function creatorAvatarHtml(r) {
@@ -1424,12 +1424,75 @@ function reelPosterUrl(embedUrl) {
   } catch {}
   return "";
 }
+
+// v123 play slow fix: connection/poster age thekei warm, player
+// low quality-te start (buffer kom), play confirm hole quality
+// aste aste bare. Official player intact, overlay/crop nai.
+const warmedReelOrigins = new Set();
+function warmReelOrigins(items) {
+  for (const item of items || []) {
+    const urls = [item && (item.embedUrl || item.dataset?.embed),
+      item && reelPosterUrl(item.embedUrl || item.dataset?.embed || "")];
+    for (const raw of urls) {
+      try {
+        const origin = new URL(raw).origin;
+        if (!origin || origin === location.origin || warmedReelOrigins.has(origin)) continue;
+        warmedReelOrigins.add(origin);
+        const link = document.createElement("link");
+        link.rel = "preconnect"; link.href = origin;
+        document.head.appendChild(link);
+      } catch {}
+    }
+  }
+}
+function reelStartQuality() {
+  const c = netConn();
+  // small=240p, medium=360p: first frame/buffer fast. Slow net-e
+  // aro halka; fast net-eo high quality diye start na.
+  return slowNet() || (c.downlink && c.downlink < 1.5) ? "small" : "medium";
+}
+function applyReelStartQuality(card, force = false) {
+  if (!card || reelPlayerKind(card.dataset.embed) !== "yt" ||
+      !card.querySelector("iframe")) return;
+  if (card.dataset.startQuality && !force) return;
+  card.dataset.startQuality = reelStartQuality();
+  const q = card.dataset.startQuality;
+  postToPlayer(card, JSON.stringify({ event: "command",
+    func: "setPlaybackQualityRange", args: [q, "hd720"] }));
+  postToPlayer(card, JSON.stringify({ event: "command",
+    func: "setPlaybackQuality", args: [q] }));
+}
+function scheduleReelQualityUpgrade(card) {
+  if (!card || slowNet() || card.dataset.qualityUpgradeScheduled) return;
+  card.dataset.qualityUpgradeScheduled = "1";
+  setTimeout(() => {
+    if (!card.classList.contains("active") || document.hidden ||
+        !card.dataset.playing || card.dataset.pausedByTap) return;
+    // Play stable hole 480p-te uthbe; start-er buffer-e badha na.
+    postToPlayer(card, JSON.stringify({ event: "command",
+      func: "setPlaybackQualityRange", args: ["large", "hd720"] }));
+    postToPlayer(card, JSON.stringify({ event: "command",
+      func: "setPlaybackQuality", args: ["large"] }));
+  }, 6000);
+}
+function warmReelPosters(cards, idx) {
+  // Samner 8ta + ager 1ta poster age thekei cache-e: scroll korlei
+  // full-screen poster instant, black/blank frame na. Priority low,
+  // tai active video-r bandwidth khabe na.
+  for (let i = Math.max(0, idx - 1); i <= Math.min(cards.length - 1, idx + 8); i++) {
+    const img = cards[i].querySelector(".reel-poster");
+    if (!img || img.complete) continue;
+    img.loading = "eager";
+    img.fetchPriority = i === idx + 1 ? "auto" : "low";
+    img.decoding = "async";
+  }
+}
 function reelCard(r, idx = 99) {
   const poster = reelPosterUrl(r.embedUrl);
   return `<article class="reel" data-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}"${r.music && r.music.url ? ` data-music="${esc(r.music.url)}" data-music-direct="${esc(r.music.directUrl || "")}"` : ""}>
     <div class="reel-stage">
       <div class="reel-placeholder${poster ? " has-poster" : ""}" aria-hidden="true">
-        ${poster ? `<img class="reel-poster" src="${esc(poster)}" alt="" loading="${idx < 3 ? "eager" : "lazy"}"${idx < 3 ? ' fetchpriority="high"' : ""} decoding="async" referrerpolicy="no-referrer" onerror="if(this.src.includes('oardefault'))this.src=this.src.replace('oardefault','hqdefault');else this.remove()">` : ""}
+        ${poster ? `<img class="reel-poster" src="${esc(poster)}" alt="" loading="${idx < 6 ? "eager" : "lazy"}" fetchpriority="${idx < 2 ? "high" : "low"}" decoding="async" referrerpolicy="no-referrer" onerror="if(this.src.includes('oardefault'))this.src=this.src.replace('oardefault','hqdefault');else this.remove()">` : ""}
         <span class="reel-spinner" hidden></span>
         <span class="reel-play-ic">${icon("play")}</span>
       </div>
@@ -1479,6 +1542,7 @@ function reelAutoplaySrc(r) {
     url.searchParams.set("fs", "0");
     url.searchParams.set("disablekb", "1");
     url.searchParams.set("loop", "1");
+    url.searchParams.set("vq", reelStartQuality()); // v123 low quality fast start
     if (id) url.searchParams.set("playlist", id);
     // v121: JS API on thaklei preloaded player reload charai play hoy.
     url.searchParams.set("enablejsapi", "1");
@@ -1524,6 +1588,7 @@ function reelPreloadSrc(embedUrl) {
     url.searchParams.set("fs", "0");
     url.searchParams.set("disablekb", "1");
     url.searchParams.set("loop", "1");
+    url.searchParams.set("vq", reelStartQuality()); // v123 preload-o halka quality
     if (id) url.searchParams.set("playlist", id);
     url.searchParams.set("enablejsapi", "1");
     url.searchParams.set("origin", location.origin);
@@ -1573,6 +1638,8 @@ function loadReelPlayer(card, autoplay) {
     const v = document.createElement("video");
     v.src = embedUrl; v.playsInline = true; v.loop = true; v.autoplay = !!autoplay; v.setAttribute("playsinline", "");
     v.muted = true; v.volume = 1; // preload always muted; activation sets real state
+    const poster = reelPosterUrl(embedUrl);
+    if (poster) v.poster = poster; // v123 direct file-eo instant poster
     v.preload = "auto"; // v121: next reel age thekei buffer, direct play
     v.setAttribute("aria-label", "Reel video");
     v.addEventListener("timeupdate", () => {
@@ -1589,16 +1656,20 @@ function loadReelPlayer(card, autoplay) {
     const f = document.createElement("iframe");
     f.src = autoplay ? reelAutoplaySrc({ embedUrl }) : reelPreloadSrc(embedUrl);
     f.title = "Reel video";
-    f.loading = autoplay ? "eager" : "lazy";
+    f.loading = "eager"; // v123: lazy hole preloaded iframe scroll-er age load-i hoto na
     f.addEventListener("load", () => {
       // v121: iframe load manei video ready na — poster thake jotokkhon
       // na playing state ashe, tai player-er loading part dekha jay na.
       if (reelPlayerKind(embedUrl) !== "yt") ready();
       // Handshake so the player reports state (incl. muted) back to us.
       postToPlayer(card, JSON.stringify({ event: "listening", id: card.dataset.reel }));
+      applyReelStartQuality(card, true); // v123 player ready holei low quality
       if (card.classList.contains("active")) {
         sendPlayCommands(card);
         revealReelWhenPlaying(card);
+      } else {
+        // Preloaded player ready + paused thakbe, sound/play na.
+        postToPlayer(card, JSON.stringify({ event: "command", func: "pauseVideo", args: [] }));
       }
       // Sound-on autoplay blocked hole RELOAD na: mute command diye
       // ek-i player-e muted play, Sound pill dekhabe.
@@ -1630,6 +1701,9 @@ function unloadReelPlayer(card) {
   // "active" is managed by setActiveReel/visibility, not here, so a hidden
   // tab can unload everything and still know which reel to resume.
   card.classList.remove("loaded", "ready", "blocked");
+  delete card.dataset.playing;
+  delete card.dataset.startQuality;
+  delete card.dataset.qualityUpgradeScheduled;
   const spinner = card.querySelector(".reel-spinner");
   if (spinner) spinner.hidden = true;
 }
@@ -1639,12 +1713,14 @@ function unloadReelPlayer(card) {
 function stopAllReels(except = null, keepPreloaded = null) {
   stopReelMusic();
   clearTimeout(reelsPreloadTimer);
+  reelsPreloadTimers.forEach(clearTimeout); reelsPreloadTimers = [];
+  const keep = new Set(Array.isArray(keepPreloaded) ? keepPreloaded : [keepPreloaded]);
   document.querySelectorAll(".reel[data-reel]").forEach((c) => {
     if (c === except) return;
     c.classList.remove("active");
     // v121: preloaded next reel (muted+paused, sound nai) destroy na —
     // age destroy hoto bole scroll-e giye abar first theke load hoto.
-    if (c === keepPreloaded && c.querySelector(".reel-player").firstElementChild) {
+    if (keep.has(c) && c.querySelector(".reel-player").firstElementChild) {
       delete c.dataset.playing;
       const v = c.querySelector("video");
       if (v) { v.pause(); v.muted = true; }
@@ -1675,8 +1751,13 @@ window.addEventListener("message", (e) => {
   if (!active) return;
   if (d.event === "infoDelivery" && d.info && d.info.muted === false)
     active.dataset.soundConfirmed = "1";
+  if (d.event === "onReady" && active) {
+    applyReelStartQuality(active, true);
+    if (!active.dataset.pausedByTap) sendPlayCommands(active);
+  }
   if (isPlaying) {
     active.dataset.playing = "1";
+    scheduleReelQualityUpgrade(active); // v123 stable play hole quality bare
     active.classList.add("ready"); // v121: ekhn-i poster sore, direct play
     const sp = active.querySelector(".reel-spinner");
     if (sp) sp.hidden = true;
@@ -1688,6 +1769,7 @@ function sendPlayCommands(card) {
   // short player: JS API diye play + mute/unmute, player intact.
   if (reelPlayerKind(card.dataset.embed) !== "yt") return;
   postToPlayer(card, JSON.stringify({ event: "listening", id: card.dataset.reel }));
+  applyReelStartQuality(card); // v123 play-er agei halka quality
   const cmd = (func) => postToPlayer(card, JSON.stringify({ event: "command", func, args: [] }));
   cmd(reelsEffectiveMuted() ? "mute" : "unMute");
   cmd("playVideo");
@@ -1708,7 +1790,7 @@ function playReel(card) {
   }
   sendPlayCommands(card);
   // Commands sent before the player is ready get lost; retry while active.
-  [300, 800, 1600, 3000].forEach((ms) => setTimeout(() => {
+  [150, 400, 900, 1800].forEach((ms) => setTimeout(() => {
     if (card.classList.contains("active") && !document.hidden) sendPlayCommands(card);
   }, ms));
 }
@@ -1763,28 +1845,41 @@ function setReelsMuted(muted) {
   toast(muted ? "Sound off" : "Sound on 🔊");
 }
 function setActiveReel(card) {
+  if (card.classList.contains("active") &&
+      card.querySelector(".reel-player").firstElementChild) return;
   const cards = [...document.querySelectorAll(".reel[data-reel]")];
   const idx = cards.indexOf(card);
   // FIRST destroy every other player (previous sound stops instantly),
   // THEN start this one — never two videos/sounds at the same time.
-  const next = cards[idx + 1];
-  stopAllReels(card, next);
+  // v123 preload more: ager 1ta + samner 3ta (slow net-e 2ta)
+  // player ready thake; age next-next scroll-e destroy hoye jeto.
+  const ahead = slowNet() ? 2 : 3;
+  const keep = cards.slice(Math.max(0, idx - 1), idx + ahead + 1)
+    .filter((c) => c !== card);
+  stopAllReels(card, keep);
   delete card.dataset.pausedByTap;
   const pausedIc = card.querySelector(".reel-paused-ic");
   if (pausedIc) pausedIc.hidden = true;
   card.classList.add("active");
   countReelView(card.dataset.reel);
+  warmReelOrigins(keep);
+  warmReelPosters(cards, idx);
   loadReelPlayer(card, true);
-  // v121: next + next-next age thekei preload (muted+paused), scroll
-  // korlei direct play — first load / loading part dekha jabe na.
-  if (next) reelsPreloadTimer = setTimeout(() => {
-    if (!card.classList.contains("active")) return;
-    loadReelPlayer(next, false);
-    const next2 = cards[idx + 2];
-    if (next2) setTimeout(() => {
-      if (card.classList.contains("active")) loadReelPlayer(next2, false);
-    }, 900);
-  }, 120);
+  // Stagger preload: active video age bandwidth pabe, tarpor
+  // next/next-next/next-next-next muted+paused ready hobe.
+  const delays = slowNet() ? [350, 1200] : [180, 700, 1500];
+  for (let n = 1; n <= ahead; n++) {
+    const target = cards[idx + n];
+    if (!target) continue;
+    const timer = setTimeout(() => {
+      if (card.classList.contains("active") && !document.hidden)
+        loadReelPlayer(target, false);
+    }, delays[n - 1]);
+    reelsPreloadTimers.push(timer);
+    if (n === 1) reelsPreloadTimer = timer;
+  }
+  // Shesh-er kachakachi gele agei next page: data/poster ready.
+  if (idx >= cards.length - 7) loadMoreReels();
   syncReelSoundUI();
 }
 // Tab/app hidden: unload ALL players so no audio can continue in the
@@ -1795,7 +1890,7 @@ document.addEventListener("visibilitychange", () => {
   const active = document.querySelector(".reel.active");
   if (!active) { if (!document.hidden) checkForNewReels(); return; }
   if (document.hidden) { stopAllReels(active); unloadReelPlayer(active); }
-  else if (location.hash.startsWith("#/reels")) loadReelPlayer(active, true);
+  else if (location.hash.startsWith("#/reels")) setActiveReel(active);
   if (!document.hidden) checkForNewReels();
 });
 window.addEventListener("pagehide", () => stopAllReels());
@@ -1810,7 +1905,8 @@ async function loadMoreReels() {
     const feed = document.getElementById("reels-feed");
     if (feed && d.reels.length) {
       const sentinel = document.getElementById("reels-sentinel");
-      const html = d.reels.map(reelCard).join("");
+      warmReelOrigins(d.reels.slice(0, 4));
+      const html = d.reels.map((r, i) => reelCard(r, i + 6)).join("");
       if (sentinel) sentinel.insertAdjacentHTML("beforebegin", html);
       else feed.insertAdjacentHTML("beforeend", html);
       wireReelCards(feed);
@@ -2479,6 +2575,7 @@ async function loadHomeReels() {
   if (!d) { homeReelsState = "error"; return false; }
   noteReelsTotal(d); startReelsFreshness();
   homeReels = d.reels || [];
+  warmReelOrigins(homeReels.slice(0, 4)); // v123 inline play fast
   homeReelsState = homeReels.length ? "ok" : "empty";
   insertInlineReels();
   return true;
@@ -2524,6 +2621,7 @@ function homeMutedSrc(r) {
     url.searchParams.set("controls", "0");
     url.searchParams.set("iv_load_policy", "3");
     url.searchParams.set("loop", "1");
+    url.searchParams.set("vq", reelStartQuality()); // v123 home inline-o fast start
     if (id) url.searchParams.set("playlist", id);
     url.searchParams.set("enablejsapi", "1");
     url.searchParams.set("origin", location.origin);
@@ -2545,6 +2643,8 @@ function preloadHomeReel(card) {
     const v = document.createElement("video");
     v.src = card.dataset.embed; v.muted = true; v.loop = true;
     v.playsInline = true; v.preload = "auto";
+    const poster = reelPosterUrl(card.dataset.embed);
+    if (poster) v.poster = poster;
     v.setAttribute("playsinline", ""); v.setAttribute("aria-label", "Reel video");
     v.addEventListener("playing", () => card.classList.add("playing"));
     box.appendChild(v);
@@ -2559,6 +2659,9 @@ function preloadHomeReel(card) {
     f.addEventListener("load", () => {
       if (f.contentWindow) f.contentWindow.postMessage(
         JSON.stringify({ event: "listening", id: card.dataset.homeReel }), "*");
+      applyReelStartQuality(card, true);
+      if (f.contentWindow) f.contentWindow.postMessage(
+        JSON.stringify({ event: "command", func: "pauseVideo", args: [] }), "*");
     }, { once: true });
     box.appendChild(f);
   }
@@ -2572,6 +2675,7 @@ function unloadHomeReel(card) {
   box.innerHTML = "";
   card.classList.remove("playing");
   delete card.dataset.activated;
+  delete card.dataset.startQuality;
 }
 function stopHomeReels(except = null) {
   document.querySelectorAll("[data-home-reel]").forEach((c) => {
@@ -2601,6 +2705,7 @@ function activateHomeReel(card) {
       if (!card.dataset.activated || document.hidden) return;
       if (preF.contentWindow) preF.contentWindow.postMessage(
         JSON.stringify({ event: "listening", id: card.dataset.homeReel }), "*");
+      applyReelStartQuality(card);
       cmd("mute"); cmd("playVideo");
     };
     go(); [300, 900, 1800].forEach((ms) => setTimeout(go, ms));
@@ -2643,7 +2748,7 @@ function observeHomeReels() {
         else if (en.isIntersecting && en.intersectionRatio >= 0.15) preloadHomeReel(en.target);
         else if (en.intersectionRatio < 0.05) unloadHomeReel(en.target);
       }
-    }, { threshold: [0.05, 0.15, 0.6], rootMargin: "600px 0px" });
+    }, { threshold: [0.05, 0.15, 0.6], rootMargin: "1200px 0px" });
   }
   document.querySelectorAll("[data-home-reel]:not([data-observed])").forEach((c) => {
     c.dataset.observed = "1"; homeReelObserver.observe(c);
@@ -2791,6 +2896,7 @@ async function viewReels(view) {
     if (ub) ub.onclick = openUploadReel;
     return;
   }
+  warmReelOrigins(d.reels.slice(0, 5)); // v123 first play-er age connection warm
   feed.innerHTML = d.reels.map(reelCard).join("") +
     (reelsCursor ? `<div id="reels-sentinel" class="reels-sentinel" aria-hidden="true"></div>` : "");
   wireReelCards(feed);

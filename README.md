@@ -750,3 +750,19 @@ title/controls overlay tole na. Official player intact,
 overlay/crop diye branding dhaka hoy na; landscape source
 video player-er bhitore letterbox hote pare, oita source-er.
 SW/assets/version v122.
+
+
+## Play slow fix (v123)
+Owner: "Play hocche onek slow". Root cause: preloaded iframe
+loading=lazy chilo bole scroll-er age load-i hoto na, next-next
+preload scroll-e destroy hoye jeto, ar player high quality-te
+start kore buffer-e somoy nito. Ekhn ager 1ta + samner 3ta reel
+(slow net-e 2ta) staggered preload (muted+paused, iframe eager),
+samner 8ta poster + player/poster origin age thekei warm,
+shesh-er kachakachi gele next page agei load. Player low
+quality-te start kore (medium 360p, slow net-e small 240p;
+vq param + setPlaybackQualityRange), play stable hole 6s por
+large 480p-te othe. Home inline video-o 1200px age preload +
+low quality fast start. Poster playing porjonto thake, official
+player intact, overlay/crop diye branding dhaka hoy na.
+SW/assets/version v123.

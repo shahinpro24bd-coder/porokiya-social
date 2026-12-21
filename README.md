@@ -732,3 +732,21 @@ thake jotokkhon na sotti play hoy — spinner/play-icon/loading
 part dekha jay na. Home inline video-o kachakachi ashle preload,
 screen-e ashle direct play. Official player intact, overlay/crop
 diye branding dhaka hoy na. SW/assets/version v121.
+
+## Shorts full screen (v122)
+Owner video-te dekha gelo: poster choto majhkhane, upore-niche
+boro black bar, amader Reels title/Upload/Add player-er
+title-er upor, rail player-er like/share-er upor boshe overlap.
+Root cause: stage exact 9:16 center kora chilo lomba phone-e
+(black bar), poster 4:3 hqdefault contain (choto majhkhane).
+Ekhn mobile-e stage topbar-bottomnav-er majher puro jayga
+full width/height, poster vertical oardefault (fallback
+hqdefault) cover full screen, direct video cover. Head-e
+mobile-e "Reels" title hide, Upload/Add dan-pashe solid pill;
+rail player-er niche channel/share zone-er upore; sound pill
+head-er niche. Tap shorts-er moto: muted hole sound on, sound
+on thakle pause/play toggle JS API diye — tap player-e giye
+title/controls overlay tole na. Official player intact,
+overlay/crop diye branding dhaka hoy na; landscape source
+video player-er bhitore letterbox hote pare, oita source-er.
+SW/assets/version v122.

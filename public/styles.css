@@ -3053,3 +3053,53 @@ html{scroll-behavior:auto}
 .reel.ready .reel-placeholder{display:none}
 .reels-screen .reel-player{opacity:1}
 .home-video-post:not(.playing) .home-video-play{display:none}
+
+/* ============================================================
+   v122 SHORTS FULL SCREEN — owner video-te dekha gelo: poster
+   choto majhkhane, upore-niche boro black bar, amader head/rail
+   player-er title/share-er upor boshe overlap. Fix: stage
+   topbar-bottomnav-er majher puro jayga full width/height
+   (black bar nai), poster/direct video cover full screen,
+   head shudhu dan-pashe solid pill (title overlap na), rail
+   player-er niche channel/share zone-er upore. Official
+   player intact — overlay/crop diye branding dhaka hoy na.
+   ============================================================ */
+.reel-poster{object-fit:cover}
+.reels-screen .reel-player video{object-fit:cover}
+.feed-newsfeed .home-video-poster img{object-fit:cover}
+.feed-newsfeed .home-video-player video{object-fit:cover}
+.reel-paused-ic{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  z-index:4;width:72px;height:72px;border-radius:50%;display:flex;
+  align-items:center;justify-content:center;color:#fff;pointer-events:none;
+  background:rgba(0,0,0,.45)}
+.reel-paused-ic[hidden]{display:none}
+.reel-paused-ic svg{width:34px;height:34px}
+.reels-head .reels-add{background:rgba(0,0,0,.55);border-color:rgba(255,255,255,.45)}
+@media(max-width:900px){
+  /* Stage = topbar (52px) theke bottomnav-er upor porjonto puro
+     screen, exact 9:16 center kore black bar rakha hobe na. */
+  .reels-screen .reel{align-items:flex-start;justify-content:center}
+  .reels-screen .reel-stage{
+    width:100vw;max-width:none;aspect-ratio:auto;
+    height:calc(100dvh - 52px - 76px - env(safe-area-inset-bottom));
+    margin:52px 0 0}
+  /* Head: "Reels" title player title-er upor boshe bole mobile-e
+     hide (bottomnav-e label achei), Upload/Add dan-pashe solid
+     pill — video-r upor porleo pora jay, overlap mone hoy na. */
+  .reels-head{width:100vw;top:52px;justify-content:flex-end;
+    padding:8px 10px;background:none}
+  .reels-head h1{display:none}
+  .reels-add{min-height:40px;padding:8px 14px;font-size:13px}
+  /* Rail player-er niche like/share/channel zone-er upore. */
+  .reels-screen .reel-rail{right:6px;bottom:118px;gap:14px}
+  .reel-act-ic{width:46px;height:46px}
+  /* Sound pill head-er niche, title-er upor na. */
+  .reel-sound-pill{top:112px;min-height:44px;padding:10px 18px;font-size:15px}
+}
+@media(min-width:901px){
+  .reels-screen .reel-stage{
+    width:min(480px,calc(100dvh * 9 / 16));max-width:480px;
+    height:min(100dvh,calc(480px * 16 / 9));aspect-ratio:9/16}
+  .reels-head{width:min(480px,calc(100dvh * 9 / 16));top:8px}
+  .reel-sound-pill{top:76px}
+}

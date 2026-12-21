@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = 121;
+const APP_VERSION = 122;
 const APP_NAME = (window.APP_CONFIG && window.APP_CONFIG.APP_NAME) || "dnjbook";
 const TAGLINE = (window.APP_CONFIG && window.APP_CONFIG.TAGLINE) || "";
 document.title = APP_NAME;
@@ -1399,7 +1399,7 @@ async function startReelMusic(card) {
   if (token !== reelMusicToken) return false;
   if (card.dataset.musicDirect && await attempt(card.dataset.musicDirect)) return true;
   if (token !== reelMusicToken) return false;
-  return attempt(card.dataset.music + "?v=121");
+  return attempt(card.dataset.music + "?v=122");
 }
 const reelUrl = () => location.origin + location.pathname + "#/reels";
 function creatorAvatarHtml(r) {
@@ -1419,7 +1419,7 @@ function reelPosterUrl(embedUrl) {
     if (u.hostname.includes("youtube")) {
       const id = u.pathname.split("/").filter(Boolean).pop();
       if (/^[A-Za-z0-9_-]{11}$/.test(id || ""))
-        return `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+        return `https://i.ytimg.com/vi/${id}/oardefault.jpg`; // v122: vertical poster, full screen
     }
   } catch {}
   return "";
@@ -1429,12 +1429,13 @@ function reelCard(r, idx = 99) {
   return `<article class="reel" data-reel="${r.id}" data-kind="${r.kind}" data-embed="${esc(r.embedUrl)}"${r.music && r.music.url ? ` data-music="${esc(r.music.url)}" data-music-direct="${esc(r.music.directUrl || "")}"` : ""}>
     <div class="reel-stage">
       <div class="reel-placeholder${poster ? " has-poster" : ""}" aria-hidden="true">
-        ${poster ? `<img class="reel-poster" src="${esc(poster)}" alt="" loading="${idx < 3 ? "eager" : "lazy"}"${idx < 3 ? ' fetchpriority="high"' : ""} decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
+        ${poster ? `<img class="reel-poster" src="${esc(poster)}" alt="" loading="${idx < 3 ? "eager" : "lazy"}"${idx < 3 ? ' fetchpriority="high"' : ""} decoding="async" referrerpolicy="no-referrer" onerror="if(this.src.includes('oardefault'))this.src=this.src.replace('oardefault','hqdefault');else this.remove()">` : ""}
         <span class="reel-spinner" hidden></span>
         <span class="reel-play-ic">${icon("play")}</span>
       </div>
       <div class="reel-player"></div>
       <button type="button" class="reel-tap" data-reel-tap aria-label="Play with sound"></button>
+      <span class="reel-paused-ic" hidden>${icon("play")}</span>
       <button type="button" class="reel-sound-pill" data-reel-sound-pill hidden>🔊 Sound chalaw</button>
       <div class="reel-progress" hidden><span></span></div>
       <div class="reel-rail">
@@ -1730,8 +1731,11 @@ function syncReelSoundUI() {
     // so a tap reaches their player directly.
     const controllable = card.dataset.kind === "video" ||
       ["yt", "pt", "arc"].includes(reelPlayerKind(card.dataset.embed));
-    if (tap) tap.hidden = !(controllable && card.classList.contains("active") &&
-      (reelsEffectiveMuted() || card.classList.contains("blocked")));
+    // v122: tap surface hamesha active (transparent) — tap player-e
+    // giye title/controls overlay tulbe na; shorts-er moto tap-e
+    // sound / pause / play amader JS API diye hoy. Branding dhaka
+    // hoy na, player intact thake.
+    if (tap) tap.hidden = !(controllable && card.classList.contains("active"));
   });
 }
 function applyReelSound(card) {
@@ -1765,6 +1769,9 @@ function setActiveReel(card) {
   // THEN start this one — never two videos/sounds at the same time.
   const next = cards[idx + 1];
   stopAllReels(card, next);
+  delete card.dataset.pausedByTap;
+  const pausedIc = card.querySelector(".reel-paused-ic");
+  if (pausedIc) pausedIc.hidden = true;
   card.classList.add("active");
   countReelView(card.dataset.reel);
   loadReelPlayer(card, true);
@@ -1847,7 +1854,23 @@ function wireReelCards(scope) {
     card.querySelector("[data-reel-mute]").onclick = () => setReelsMuted(!reelsMuted || !reelsSoundUnlocked ? false : true);
     const soundOn = () => { if (reelsEffectiveMuted()) setReelsMuted(false); else playReel(card); };
     card.querySelector("[data-reel-sound-pill]").onclick = soundOn;
-    card.querySelector("[data-reel-tap]").onclick = soundOn;
+    card.querySelector("[data-reel-tap]").onclick = () => {
+      // v122 shorts tap: muted hole sound on, sound on thakle
+      // pause/play toggle — player-er nijer controls overlay ashe na.
+      if (reelsEffectiveMuted() || card.classList.contains("blocked")) { soundOn(); return; }
+      const ic = card.querySelector(".reel-paused-ic");
+      const v = card.querySelector("video");
+      if (card.dataset.pausedByTap) {
+        delete card.dataset.pausedByTap; if (ic) ic.hidden = true;
+        playReel(card);
+      } else {
+        card.dataset.pausedByTap = "1"; delete card.dataset.playing;
+        if (ic) ic.hidden = false;
+        if (v) v.pause();
+        else postToPlayer(card, JSON.stringify({ event: "command", func: "pauseVideo", args: [] }));
+        stopReelMusic();
+      }
+    };
     card.querySelector("[data-reel-comments]").onclick = () => me ? openReelComments(card, id) : promptLogin();
   });
 }
@@ -2424,7 +2447,7 @@ function homePosterImg(r, cls) {
   const poster = reelPosterUrl(r.embedUrl);
   const hue = hueOf({ displayName: r.creatorName });
   return `<span class="${cls}" style="background:linear-gradient(160deg,hsl(${hue},62%,42%),hsl(${(hue + 70) % 360},68%,30%))">
-    ${poster ? `<img src="${esc(poster)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : `<span class="home-reel-initial" aria-hidden="true">${esc((r.caption || r.creatorName || "?").trim()[0] || "?").toUpperCase()}</span>`}
+    ${poster ? `<img src="${esc(poster)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="if(this.src.includes('oardefault'))this.src=this.src.replace('oardefault','hqdefault');else this.remove()">` : `<span class="home-reel-initial" aria-hidden="true">${esc((r.caption || r.creatorName || "?").trim()[0] || "?").toUpperCase()}</span>`}
   </span>`;
 }
 function profileVideoCard(r) {

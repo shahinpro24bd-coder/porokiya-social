@@ -1,0 +1,53 @@
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change-me-root}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-dnjbook}
+      MYSQL_USER: ${MYSQL_USER:-dnjbook}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change-me-app}
+    ports:
+      - "${MYSQL_PORT:-3307}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-change-me-root}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  go-api:
+    build: ./go-api
+    restart: unless-stopped
+    environment:
+      PORT: "8080"
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: ${MYSQL_DATABASE:-dnjbook}
+      DB_USER: ${MYSQL_USER:-dnjbook}
+      DB_PASSWORD: ${MYSQL_PASSWORD:-change-me-app}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8788,https://dnjbook.pages.dev}
+      SESSION_DAYS: ${SESSION_DAYS:-30}
+      REALTIME_URL: http://node-realtime:8081
+      REALTIME_SECRET: ${REALTIME_SECRET:-change-me-realtime-secret}
+    ports:
+      - "${GO_API_PORT:-8080}:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  node-realtime:
+    build: ./node-realtime
+    restart: unless-stopped
+    environment:
+      PORT: "8081"
+      GO_API_URL: http://go-api:8080
+      REALTIME_SECRET: ${REALTIME_SECRET:-change-me-realtime-secret}
+    ports:
+      - "${REALTIME_PORT:-8081}:8081"
+    depends_on:
+      - go-api
+
+volumes:
+  mysql-data:

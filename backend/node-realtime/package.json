@@ -1,0 +1,1 @@
+{"dependencies":{"ws":"^8.18.0"},"description":"dnjbook realtime WebSocket service (chat + notification push)","engines":{"node":">=18"},"main":"server.js","name":"dnjbook-node-realtime","private":true,"scripts":{"start":"node server.js"},"version":"1.0.0"}
